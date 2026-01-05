@@ -184,7 +184,7 @@ async def query_rag(
     llm_model = None
     try:
         api_key = os.getenv("OPENROUTER_API_KEY")
-        model = os.getenv("OPENROUTER_MODEL", "openai/gpt-3.5-turbo")
+        model = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
         
         if api_key:
             logger.info(f"🔑 Using LLM model: {model}")
