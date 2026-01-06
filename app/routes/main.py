@@ -2,10 +2,17 @@
 Main routes - home, health, diagnostics (FastAPI).
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Depends, Body
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from typing import Dict, List
 import logging
 import platform
 from datetime import datetime
+
+from app.database import get_db
+from app import models, crud
+from app.services.monitoring import monitoring
 
 logger = logging.getLogger("fintax")
 
@@ -111,4 +118,87 @@ def diagnostics(request: Request):
     }
 
     return diag
+
+
+@router.get("/monitoring/metrics")
+def get_monitoring_metrics():
+    """Get all monitoring metrics."""
+    return monitoring.get_metrics()
+
+
+@router.get("/monitoring/resources")
+def get_resources_info(db: Session = Depends(get_db)):
+    """Get information about knowledge base resources."""
+    # Query the database for actual counts
+    total_chunks = db.query(models.DocumentChunk).count()
+    
+    # Count files and types
+    file_counts = db.query(
+        models.DocumentChunk.file_type,
+        func.count(func.distinct(models.DocumentChunk.file_path))
+    ).group_by(models.DocumentChunk.file_type).all()
+    
+    file_types = {ftype: count for ftype, count in file_counts}
+    total_files = sum(file_types.values())
+    
+    # Get KB source names and chunk counts
+    kb_source_counts = db.query(
+        models.DocumentChunk.source_name,
+        func.count(models.DocumentChunk.id)
+    ).group_by(models.DocumentChunk.source_name).all()
+    
+    kb_source_names = {source: count for source, count in kb_source_counts}
+    
+    monitoring.update_resources(
+        total_chunks=total_chunks,
+        total_files=total_files,
+        file_types=file_types,
+        kb_source_names=kb_source_names
+    )
+    return monitoring.resources.copy()
+
+
+@router.post("/monitoring/rag-settings")
+def update_rag_settings(settings: Dict = Body(...)):
+    """Update RAG settings."""
+    monitoring.update_rag_settings(**settings)
+    return {"status": "updated", "settings": monitoring.rag_settings.copy()}
+
+
+@router.post("/monitoring/model-settings")
+def update_model_settings(settings: Dict = Body(...)):
+    """Update model settings."""
+    monitoring.update_model_settings(**settings)
+    return {"status": "updated", "settings": monitoring.model_settings.copy()}
+
+
+@router.get("/monitoring/response-log")
+def get_response_log(db: Session = Depends(get_db), limit: int = 20):
+    """Get recent query responses from the database."""
+    from sqlalchemy import desc
+    from datetime import datetime, timedelta
+    
+    cutoff_time = datetime.utcnow() - timedelta(hours=24)
+    responses = (
+        db.query(models.QueryResponse)
+        .filter(models.QueryResponse.created_at >= cutoff_time)
+        .order_by(desc(models.QueryResponse.created_at))
+        .limit(limit)
+        .all()
+    )
+    
+    return [
+        {
+            "id": r.id,
+            "query_id": r.query_id,
+            "response_text": r.response_text,
+            "llm_model": r.llm_model,
+            "latency_ms": r.latency_ms,
+            "created_at": r.created_at.isoformat(),
+            "prompt_tokens": r.response_metadata.get("prompt_tokens") if r.response_metadata else None,
+            "completion_tokens": r.response_metadata.get("completion_tokens") if r.response_metadata else None,
+            "total_tokens": r.response_metadata.get("total_tokens") if r.response_metadata else None
+        }
+        for r in responses
+    ]
 

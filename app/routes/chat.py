@@ -5,6 +5,8 @@ import os
 import time
 import asyncio
 import logging
+import uuid
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
@@ -14,6 +16,7 @@ from app import schemas, crud
 from app.vector_search import semantic_search
 from app.services.llm_service import create_prompt
 from app.services.openrouter import call_openrouter_chat
+from app.services.monitoring import monitoring
 
 logger = logging.getLogger("fintax")
 
@@ -58,6 +61,8 @@ async def chat(
         "question": "What is GST?"
     }
     """
+    start_time = time.time()
+    question = None
     try:
         question = payload.get("question") or payload.get("query_text")
         if not question:
@@ -65,9 +70,21 @@ async def chat(
         
         logger.info(f"📨 Chat request: {question[:100]}")
         
+        # Generate session_id if not provided (format: DDMMYYYY)
+        session_id = payload.get("session_id")
+        if not session_id:
+            # Generate session ID in format: DDMMYYYY + short UUID
+            date_str = datetime.now().strftime("%d%m%Y")
+            short_uuid = str(uuid.uuid4())[:8]
+            session_id = f"{date_str}-{short_uuid}"
+        
         # Use query endpoint logic
         # Preserve optional language hint from payload (e.g. 'english' or 'tamil')
-        query_create = schemas.QueryCreate(query_text=question, language=payload.get("language"))
+        query_create = schemas.QueryCreate(
+            query_text=question, 
+            language=payload.get("language"),
+            session_id=session_id
+        )
         result = await query_rag(
             payload=query_create,
             db=db,
@@ -84,6 +101,17 @@ async def chat(
         raise
     except Exception as e:
         logger.error(f"❌ Chat error: {e}", exc_info=True)
+        # Record failed request
+        latency_ms = int((time.time() - start_time) * 1000)
+        try:
+            monitoring.record_request(
+                query_text=question or "Unknown",
+                latency_ms=latency_ms,
+                success=False,
+                error=str(e)
+            )
+        except:
+            pass
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -107,6 +135,12 @@ async def query_rag(
     question = payload.get_question_text()
     if not question:
         raise HTTPException(status_code=400, detail="Missing 'question' or 'query_text' field")
+    
+    # 1️⃣ Generate session_id if not provided
+    if not payload.session_id:
+        date_str = datetime.now().strftime("%d%m%Y")
+        short_uuid = str(uuid.uuid4())[:8]
+        payload.session_id = f"{date_str}-{short_uuid}"
     
     # 1️⃣ Save query
     query_row = crud.create_query(db, payload)
@@ -139,6 +173,20 @@ async def query_rag(
         logger.error(f"❌ Semantic search failed: {e}", exc_info=True)
         db.rollback()
         chunks = []
+        # Record failed request
+        latency_ms = int((time.time() - start_time) * 1000)
+        try:
+            monitoring.record_request(
+                query_text=question,
+                expanded_query=expanded_query if query_expansion_enabled else None,
+                chunks_retrieved=0,
+                latency_ms=latency_ms,
+                success=False,
+                error=f"Semantic search failed: {str(e)}"
+            )
+        except:
+            pass
+        raise HTTPException(status_code=500, detail=f"Retrieval failed: {str(e)}")
     
     # 5️⃣ Reranking (optional)
     if reranking_enabled and chunks:
@@ -182,16 +230,17 @@ async def query_rag(
     logger.info(f"🤖 Calling LLM...")
     answer = ""
     llm_model = None
+    llm_result = None
     try:
         api_key = os.getenv("OPENROUTER_API_KEY")
-        model = os.getenv("OPENROUTER_MODEL", "openai/gpt-3.5-turbo")
+        model = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
         
         if api_key:
             logger.info(f"🔑 Using LLM model: {model}")
             try:
-                result = call_openrouter_chat(prompt, api_key, model)
-                answer = result.get("content", "")
-                llm_model = result.get("model", model)
+                llm_result = call_openrouter_chat(prompt, api_key, model)
+                answer = llm_result.get("content", "")
+                llm_model = llm_result.get("model", model)
                 logger.info(f"✅ LLM response received ({len(answer)} chars)")
             except HTTPException as http_err:
                 logger.error(f"❌ LLM HTTP error: {http_err.detail}")
@@ -215,6 +264,41 @@ async def query_rag(
         latency_ms=latency_ms
     )
     crud.create_response(db, response_create)
+    
+    # 🔟 Record monitoring metrics
+    try:
+        # Get token counts from LLM result if available
+        prompt_tokens = 0
+        completion_tokens = 0
+        if llm_result and isinstance(llm_result, dict):
+            usage = llm_result.get("usage", {})
+            if isinstance(usage, dict):
+                prompt_tokens = usage.get("prompt_tokens", 0) or 0
+                completion_tokens = usage.get("completion_tokens", 0) or 0
+        
+        # Extract source names from chunks
+        source_names = []
+        for c in chunks:
+            source = c.get('metadata', {}).get('source', '') or c.get('source_name', '')
+            if source and source not in source_names:
+                source_names.append(source)
+        
+        monitoring.record_request(
+            query_text=question,
+            expanded_query=expanded_query if query_expansion_enabled and expanded_query != question else None,
+            chunks_retrieved=len(chunks),
+            chunks_reranked=len(chunks) if reranking_enabled else 0,
+            llm_model=llm_model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=latency_ms,
+            success=True,
+            session_id=getattr(query_row, "session_id", None) or getattr(payload, "session_id", None),
+            response_text=answer,
+            source_names=source_names
+        )
+    except Exception as e:
+        logger.warning(f"Failed to record monitoring metrics: {e}")
     
     return {
         "question": question,

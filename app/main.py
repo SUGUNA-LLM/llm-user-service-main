@@ -57,7 +57,7 @@ def init_app_state(app: FastAPI):
     
     # LLM configuration
     app.state.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-    app.state.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-3.5-turbo")
+    app.state.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
     
     # Response cache (simple dict-based cache)
     class SimpleCache:
@@ -245,6 +245,7 @@ def monitor_page(request: Request):
 
 @app.get("/api/history")
 @app.get("/api/user/history")
+@app.get("/api/query-history")
 def history_api(db: Session = Depends(get_db)):
     """Get recent query history (API endpoint)."""
     queries = crud.get_recent_queries(db)
