@@ -14,7 +14,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, func, desc
+from datetime import datetime, timedelta
 
 from app.database import get_db, engine
 from app import models, crud
@@ -57,7 +58,7 @@ def init_app_state(app: FastAPI):
     
     # LLM configuration
     app.state.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-    app.state.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
+    app.state.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-3.5-turbo")
     
     # Response cache (simple dict-based cache)
     class SimpleCache:
@@ -145,12 +146,9 @@ app.mount(
 # -------------------------------------------------
 # INCLUDE ROUTERS
 # -------------------------------------------------
-# Include main routes under both the new service prefix and the original /api prefix
 app.include_router(main_routes.router, prefix="/api/user")
+# Also include main routes under `/api` to support legacy frontend calls
 app.include_router(main_routes.router, prefix="/api")
-
-# Include chat/query routes under both new service prefix and original root paths
-app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
 
 # -------------------------------------------------
@@ -214,16 +212,6 @@ def health(request: Request):
         "llm_configured": bool(state.OPENROUTER_API_KEY)
     }
 
-
-# Minimal manifest for Chrome DevTools app-specific discovery
-@app.get('/.well-known/appspecific/com.chrome.devtools.json')
-def chrome_devtools_manifest():
-    return {
-        "name": "LLM User Service",
-        "description": "DevTools app manifest",
-        "manifest_version": 1
-    }
-
 # -------------------------------------------------
 # HISTORY
 # -------------------------------------------------
@@ -244,17 +232,120 @@ def monitor_page(request: Request):
     )
 
 @app.get("/api/history")
-@app.get("/api/user/history")
-def history_api(db: Session = Depends(get_db)):
-    """Get recent query history (API endpoint)."""
-    queries = crud.get_recent_queries(db)
-    return [
-        {
-            "id": q.id,
-            "query_text": q.query_text,
-            "created_at": q.created_at.isoformat(),
-            "language": q.language
+def history_api(db: Session = Depends(get_db), limit: int = 100):
+    """
+    Get recent query history with KB and LLM contribution statistics.
+    Returns queries with their answers and contribution breakdown.
+    """
+    try:
+        # Get recent queries with their responses
+        cutoff_time = datetime.utcnow() - timedelta(days=30)
+        queries = (
+            db.query(models.UserQuery)
+            .filter(models.UserQuery.created_at >= cutoff_time)
+            .order_by(desc(models.UserQuery.created_at))
+            .limit(limit)
+            .all()
+        )
+        
+        result_queries = []
+        
+        for query in queries:
+            # Get response for this query
+            response = (
+                db.query(models.QueryResponse)
+                .filter(models.QueryResponse.query_id == query.id)
+                .first()
+            )
+            
+            # Get KB contribution (chunks used)
+            kb_chunks_count = 0
+            kb_context_chars = 0
+            kb_sources = []
+            
+            if response and response.retrieved_context_ids:
+                chunk_ids = response.retrieved_context_ids
+                kb_chunks_count = len(chunk_ids)
+                
+                # Get chunks to calculate context length and sources
+                chunks = (
+                    db.query(models.DocumentChunk)
+                    .filter(models.DocumentChunk.id.in_(chunk_ids))
+                    .all()
+                )
+                
+                for chunk in chunks:
+                    if chunk.chunk_text:
+                        kb_context_chars += len(chunk.chunk_text)
+                    if chunk.source_name and chunk.source_name not in kb_sources:
+                        kb_sources.append(chunk.source_name)
+            
+            # Get LLM contribution
+            llm_response_chars = len(response.response_text) if response and response.response_text else 0
+            llm_tokens = 0
+            llm_model = response.llm_model if response else "Unknown"
+            
+            # Calculate total contribution
+            total_chars = kb_context_chars + llm_response_chars
+            kb_percentage = (kb_context_chars / total_chars * 100) if total_chars > 0 else 0
+            llm_percentage = (llm_response_chars / total_chars * 100) if total_chars > 0 else 0
+            
+            # If no response, assume 100% LLM (fallback)
+            if not response:
+                kb_percentage = 0
+                llm_percentage = 100
+            
+            result_queries.append({
+                "id": query.id,
+                "question": query.query_text,
+                "answer": response.response_text if response and response.response_text else "No answer available",
+                "timestamp": query.created_at.isoformat() if query.created_at else datetime.utcnow().isoformat(),
+                "kb_contribution": {
+                    "percentage": kb_percentage,
+                    "chunks_count": kb_chunks_count,
+                    "context_chars": kb_context_chars,
+                    "sources": kb_sources[:10]  # Limit to 10 sources
+                },
+                "llm_contribution": {
+                    "percentage": llm_percentage,
+                    "response_chars": llm_response_chars,
+                    "total_tokens": llm_tokens,
+                    "model": llm_model
+                }
+            })
+        
+        # Get overall statistics
+        total_queries = db.query(func.count(models.UserQuery.id)).scalar() or 0
+        total_responses = db.query(func.count(models.QueryResponse.id)).scalar() or 0
+        total_chunks = db.query(func.count(models.DocumentChunk.id)).scalar() or 0
+        
+        # Get distinct source files
+        distinct_sources = (
+            db.query(models.DocumentChunk.source_name)
+            .filter(models.DocumentChunk.source_name.isnot(None))
+            .distinct()
+            .all()
+        )
+        kb_files_count = len([s[0] for s in distinct_sources if s[0]])
+        
+        return {
+            "queries": result_queries,
+            "statistics": {
+                "total_queries": total_queries,
+                "total_responses": total_responses,
+                "total_kb_chunks": total_chunks,
+                "kb_files": kb_files_count
+            }
         }
-        for q in queries
-    ]
-
+    except Exception as e:
+        logger.error(f"Error fetching history: {e}", exc_info=True)
+        return {
+            "queries": [],
+            "statistics": {
+                "total_queries": 0,
+                "total_responses": 0,
+                "total_kb_chunks": 0,
+                "kb_files": 0
+            },
+            "error": str(e)
+        }

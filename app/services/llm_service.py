@@ -112,6 +112,7 @@ INSTRUCTIONS (FOLLOW THESE CAREFULLY):
    - Use numbered sections (1., 2., 3.) for main categories/topics - make these BOLD titles like **1. Topic Name:**
    - Under each numbered section, use bullet points (-, •, or ●) for sub-items
    - Use **bold** formatting for important terms, key concepts, and section titles
+4a. **NO MARKDOWN HEADER SYMBOLS**: Do NOT use Markdown header syntax (any lines starting with `#`, e.g., `#`, `##`, `###`). Use bold (`**Title**`) or plain text lines for section titles instead.
 5. **HIGHLIGHT IMPORTANT WORDS**: Use **bold** markdown formatting (**text**) for:
    - Section titles (like **1. Types of GST:**)
    - Important terms and concepts

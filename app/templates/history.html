@@ -284,7 +284,7 @@
 
         async function loadHistory() {
             try {
-                const response = await fetch('/api/query-history');
+                const response = await fetch('/api/history');
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
