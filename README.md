@@ -1,202 +1,100 @@
-# LLM User Service
+# LLM User Service — User Query & RAG Service
 
-Query and chat service for RAG system. Handles user queries, retrieves relevant documents, and generates responses using LLM.
+This repository implements the User Query & RAG Service: a FastAPI application
+that accepts user questions, retrieves relevant document context (hybrid
+retrieval), and produces LLM-powered answers. It is designed to run as a
+standalone service or inside Kubernetes (EKS).
 
-## Description
+Key responsibilities:
+- Accept user chat and query requests
+- Perform hybrid retrieval (semantic search + optional reranking)
+- Call an LLM via OpenRouter for final answer generation
+- Serve a small frontend UI for chat and history
+- Expose health and metrics endpoints for orchestration
 
-This service provides query and chat endpoints that use RAG (Retrieval-Augmented Generation) pipeline: semantic search, reranking, and LLM-based response generation.
+## High-level Architecture
+- FastAPI application exposing JSON APIs under `/api/user/*`.
+- Router modules implement API endpoints (no new route files were added).
+- PostgreSQL (with `pgvector`) stores embeddings and document chunks.
+- OpenRouter (configured via `OPENROUTER_API_KEY`) is used for LLM calls.
 
-## Setup
+## API Endpoints (namespaced)
+All API endpoints are available under the `/api/user` prefix.
 
-1. Create a `.env` file with your configuration:
+- `GET  /api/user/health` — Lightweight health check (suitable for liveness/readiness probes).
+- `POST /api/user/chat` — Chat endpoint (RAG pipeline; returns answer only).
+- `POST /api/user/query` — Full RAG pipeline (returns answer + chunks + metadata).
+- `GET  /api/user/history` — Recent queries and responses (JSON).
+- `GET  /api/user/metrics` — Small, inexpensive operational metrics (queries last 30 days, chunk count).
+- `GET  /api/user/info` — Service info.
 
-```bash
-cp .env.example .env
-# Edit .env and set your DATABASE_URL and OPENROUTER_API_KEY
-```
+## UI Endpoints
+The UI is served under `/api/user/ui` to keep frontend routes namespaced from APIs:
 
-The `.env.example` file contains example formats for:
+- `GET /api/user/ui/chat` — Chat UI (HTML)
+- `GET /api/user/ui/history` — History UI (HTML)
 
-- Database connection (PostgreSQL with pgvector)
-- OpenRouter API key for LLM access
+Note: The application root (`/`) redirects to `/api/user/ui/chat`.
 
-2. Install dependencies:
+## Environment Variables
+Create a `.env` file or set environment variables in your deployment.
+
+Required:
+- `DATABASE_URL` — PostgreSQL connection string (pgvector enabled). Example:
+  `postgresql://user:pass@host:5432/dbname`
+- `OPENROUTER_API_KEY` — API key for OpenRouter (used for LLM calls).
+
+Optional:
+- `OPENROUTER_MODEL` — LLM model to use (default set in code).
+
+## Run Locally
+Install dependencies and start the service using the included launcher:
 
 ```bash
 pip install -r requirements.txt
-```
-
-3. Start the service:
-
-```bash
 python run.py
 ```
 
-Or with uvicorn directly:
+The UI will be reachable at `http://localhost:8001/api/user/ui/chat`.
 
-```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8001
+## Monitoring & Additional Endpoints
+The project exposes a small monitoring UI and a few lightweight JSON endpoints used by that UI.
+
+- Monitor UI:
+  - `/monitor` (legacy)
+  - `/api/user/monitor` (namespaced)
+
+- Monitoring JSON endpoints (available under both legacy and namespaced paths):
+  - `/api/metrics/system` and `/api/user/metrics/system` — realtime system snapshot (CPU/memory/disk).
+  - `/api/metrics/system-info` and `/api/user/metrics/system-info` — static system info (CPU counts, memory, uptime).
+  - `/api/metrics/performance` and `/api/user/metrics/performance` — DB-derived performance metrics (total responses, avg latency, accuracy estimate, token totals).
+
+These are intentionally lightweight and safe to poll frequently. `psutil` is used when available; otherwise the endpoints return safe default values.
+
+## Kubernetes / EKS Notes
+- Use `/api/user/health` for liveness and readiness probes. The endpoint is lightweight and returns HTTP 200 when the database connection check succeeds.
+- Ensure the deployment sets `DATABASE_URL` and `OPENROUTER_API_KEY` as secrets or environment variables.
+- Configure your Ingress to forward requests to the service; the application expects to be served under root, but all APIs are namespaced under `/api/user`.
+
+Example probe configuration (Deployment YAML):
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /api/user/health
+    port: 80
+  initialDelaySeconds: 10
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /api/user/health
+    port: 80
+  initialDelaySeconds: 5
+  periodSeconds: 10
 ```
 
-Service runs on `http://localhost:8001`
+## Notes and Best Practices
+- This service is the "User Query & RAG Service" and should be paired with an ingestion pipeline that populates `document_chunks`.
+- Keep `OPENROUTER_API_KEY` secret and rotate keys as needed.
+- The `/api/user/metrics` endpoint is intentionally lightweight; for Prometheus metrics, integrate a proper metrics exporter.
 
-## Environment Variables
-
-Create a `.env` file in the root directory with the following variables:
-
-### Required
-
-- `DATABASE_URL` - PostgreSQL connection string with pgvector extension
-
-  - Format: `postgresql://username:password@host:port/database_name`
-  - Example (local): `postgresql://postgres:password@localhost:5432/llm_user`
-  - Example (AWS RDS): `postgresql://admin:password@your-rds-endpoint.region.rds.amazonaws.com:5432/postgres`
-
-- `OPENROUTER_API_KEY` - OpenRouter API key for LLM access
-  - Get your API key from https://openrouter.ai/
-  - Example: `sk-or-v1-xxxxxxxxxxxxx`
-
-### Optional
-
-- `OPENROUTER_MODEL` - LLM model to use (default: `openai/gpt-3.5-turbo`)
-  - Example: `openai/gpt-4`, `anthropic/claude-3-haiku`, etc.
-
-## Check Health
-
-```bash
-curl http://localhost:8001/api/health
-```
-
-Expected response:
-
-```json
-{
-  "status": "healthy",
-  "database_connected": true,
-  "query_expansion_available": false,
-  "reranking_available": true,
-  "llm_configured": true
-}
-```
-
-## Test API Endpoints
-
-### Get Service Info
-
-```bash
-curl http://localhost:8001/api/info
-```
-
-Expected response:
-
-```json
-{
-  "service": "LLM User Service",
-  "status": "running",
-  "description": "Query and chat service for RAG system"
-}
-```
-
-### Chat Endpoint
-
-Simple chat interface that returns just the answer:
-
-```bash
-curl -X POST http://localhost:8001/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question": "What is GST?"}'
-```
-
-Expected response:
-
-```json
-{
-  "status": "success",
-  "answer": "GST (Goods and Services Tax) is..."
-}
-```
-
-### Query Endpoint (Full RAG Pipeline)
-
-Returns detailed response with retrieved chunks and metadata:
-
-```bash
-curl -X POST http://localhost:8001/query \
-  -H "Content-Type: application/json" \
-  -d '{"query_text": "What is GST?"}'
-```
-
-Query parameters:
-
-- `query_expansion_enabled` (default: `false`) - Enable query expansion (requires query_expansion module)
-- `reranking_enabled` (default: `true`) - Enable reranking of results
-- `limit` (default: `5`) - Number of chunks to retrieve
-
-Example with parameters:
-
-```bash
-curl -X POST "http://localhost:8001/query?reranking_enabled=true&limit=5" \
-  -H "Content-Type: application/json" \
-  -d '{"query_text": "What is GST?"}'
-```
-
-Expected response:
-
-```json
-{
-  "question": "What is GST?",
-  "answer": "GST (Goods and Services Tax) is...",
-  "chunks": [
-    {
-      "id": 1,
-      "content": "GST is a comprehensive indirect tax...",
-      "metadata": {...}
-    }
-  ],
-  "query_expansion_enabled": false,
-  "reranking_enabled": true,
-  "latency_ms": 1234
-}
-```
-
-## Features
-
-- Query documents using semantic search (pgvector)
-- Chat endpoint with RAG pipeline
-- Reranking for improved relevance (optional)
-- LLM-based response generation (OpenRouter)
-- Query history tracking
-- Language detection (supports Tamil and English)
-- Multi-language responses
-
-## API Endpoints
-
-- `POST /chat` - Chat endpoint (returns answer only)
-- `POST /query` - Query endpoint with full RAG pipeline (returns answer + chunks + metadata)
-- `GET /api/health` - Health check
-- `GET /api/info` - Service info
-- `GET /api/diagnostics` - Detailed diagnostics
-
-## Database Requirements
-
-The service requires PostgreSQL with the `pgvector` extension. Ensure your database has:
-
-1. `pgvector` extension installed:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS vector;
-```
-
-2. Required tables:
-
-- `document_chunks` - Stores document chunks with embeddings
-- `user_queries` - Stores user queries
-- `query_responses` - Stores query responses
-
-Tables are created automatically on first run if using `app/__init__.py` initialization.
-
-## Notes
-
-- Query expansion is optional and requires the `query_expansion` module (not included by default)
-- Reranking uses CrossEncoder model which is downloaded automatically on first use
-- The service requires documents to be ingested via `llm-ingestion-service` before queries can return results

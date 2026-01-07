@@ -230,7 +230,8 @@
     <div class="container">
         <div class="header">
             <h1>Query History & Source Contributions</h1>
-            <a href="/" class="btn-back">← Back to Home</a>
+            <!-- Fixed: Link back to namespaced Chat UI -->
+            <a href="/api/user/ui/chat" class="btn-back">← Back to Chat</a>
         </div>
 
         <div class="history-container">
@@ -284,21 +285,31 @@
 
         async function loadHistory() {
             try {
-                const response = await fetch('/api/history');
-                if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                const data = await response.json();
-                
-                // Update statistics panel
-                if (data.statistics) {
-                    document.getElementById('totalQueries').textContent = data.statistics.total_queries || 0;
-                    document.getElementById('totalKBChunks').textContent = data.statistics.total_kb_chunks || 0;
-                    document.getElementById('totalKBFiles').textContent = data.statistics.kb_files || 0;
-                    document.getElementById('totalResponses').textContent = data.statistics.total_responses || 0;
-                }
-                
-                const historyContent = document.getElementById('historyContent');
+                    // Fetch metrics and history in parallel to populate the statistics panel
+                    const [metricsResp, historyResp] = await Promise.all([
+                        fetch('/api/user/metrics'),
+                        fetch('/api/user/history')
+                    ]);
+
+                    let metrics = {};
+                    if (metricsResp && metricsResp.ok) {
+                        try { metrics = await metricsResp.json(); } catch(e){ metrics = {}; }
+                    }
+
+                    let data = { queries: [] };
+                    if (historyResp && historyResp.ok) {
+                        try { data = await historyResp.json(); } catch(e){ data = { queries: [] }; }
+                    }
+
+                    // Update statistics panel from metrics endpoint (preferred)
+                    const stats = metrics || {};
+                    document.getElementById('totalQueries').textContent = stats.queries_last_30d || 0;
+                    document.getElementById('totalKBChunks').textContent = stats.document_chunks || 0;
+                    // KB files and total responses are not yet provided by metrics; fall back to 0
+                    document.getElementById('totalKBFiles').textContent = stats.kb_files || 0;
+                    document.getElementById('totalResponses').textContent = stats.total_responses || 0;
+
+                    const historyContent = document.getElementById('historyContent');
                 
                 if (!data.queries || data.queries.length === 0) {
                     historyContent.innerHTML = '<div class="empty-state">No queries yet. Ask a question to see the history with KB/LLM contributions.</div>';
@@ -308,8 +319,28 @@
                 let html = '';
                 data.queries.forEach(query => {
                     const timestamp = new Date(query.timestamp).toLocaleString();
-                    const kbPercent = query.kb_contribution?.percentage || 0;
-                    const llmPercent = query.llm_contribution?.percentage || 0;
+                    // Use percentages provided by backend, do not recompute relevance.
+                    // Ensure display sum to 100 by fixing minor rounding error.
+                    let kbRaw = typeof query.kb_contribution?.percentage === 'number' ? query.kb_contribution.percentage : (query.kb_percentage || null);
+                    let llmRaw = typeof query.llm_contribution?.percentage === 'number' ? query.llm_contribution.percentage : (query.llm_percentage || null);
+
+                    // If neither exists, set to 0/100 fallback
+                    if (kbRaw === null && llmRaw === null) {
+                        kbRaw = 0; llmRaw = 100;
+                    } else if (kbRaw === null && llmRaw !== null) {
+                        kbRaw = Math.max(0, 100 - llmRaw);
+                    } else if (llmRaw === null && kbRaw !== null) {
+                        llmRaw = Math.max(0, 100 - kbRaw);
+                    }
+
+                    // Round to one decimal place and adjust second value to ensure sum=100
+                    let kbRounded = Math.round(kbRaw * 10) / 10;
+                    let llmRounded = Math.round(llmRaw * 10) / 10;
+                    const sum = Math.round((kbRounded + llmRounded) * 10) / 10;
+                    if (sum !== 100) {
+                        // Adjust llm to make the sum exactly 100 (preserve kbRounded)
+                        llmRounded = Math.max(0, Math.round((100 - kbRounded) * 10) / 10);
+                    }
                     const kbChunks = query.kb_contribution?.chunks_count || 0;
                     const kbContextLength = query.kb_contribution?.context_chars || 0;
                     const kbSources = query.kb_contribution?.sources || [];
@@ -329,7 +360,7 @@
                             <div class="contributions">
                                 <div class="contribution-card kb">
                                     <div class="contribution-header">Knowledge Base</div>
-                                    <div class="contribution-percentage">${kbPercent.toFixed(1)}%</div>
+                                    <div class="contribution-percentage">${kbRounded.toFixed(1)}%</div>
                                     <div class="contribution-details">
                                         <div class="contribution-detail-item">
                                             <span class="contribution-detail-label">Chunks Used:</span>
@@ -347,7 +378,7 @@
                                 </div>
                                 <div class="contribution-card llm">
                                     <div class="contribution-header">LLM Model</div>
-                                    <div class="contribution-percentage">${llmPercent.toFixed(1)}%</div>
+                                    <div class="contribution-percentage">${llmRounded.toFixed(1)}%</div>
                                     <div class="contribution-details">
                                         <div class="contribution-detail-item">
                                             <span class="contribution-detail-label">Response Length:</span>

@@ -78,7 +78,10 @@ async def chat(
         
         return {
             "status": "success",
-            "answer": result["answer"]
+            "answer": result["answer"],
+            "kb_contribution": result.get("kb_contribution"),
+            "llm_contribution": result.get("llm_contribution"),
+            "chunks": result.get("chunks"),
         }
     except HTTPException:
         raise
@@ -215,7 +218,51 @@ async def query_rag(
         latency_ms=latency_ms
     )
     crud.create_response(db, response_create)
-    
+    # Compute contribution details for this response (backend-driven heuristic)
+    CHAR_PER_TOKEN = 4.0
+    chunks_count = len(chunks)
+    kb_context_chars = sum(len(c.get("text", c.get("content", "")) or "") for c in chunks)
+    sources = []
+    for c in chunks:
+        src = (c.get("metadata") or {}).get("source") or (c.get("metadata") or {}).get("file_path")
+        if src:
+            sources.append(src)
+    # Deduplicate sources
+    seen = set()
+    dedup_sources = []
+    for s in sources:
+        if s not in seen:
+            seen.add(s)
+            dedup_sources.append(s)
+
+    response_chars = len(answer or "")
+    total_tokens = int(response_chars / CHAR_PER_TOKEN) if response_chars > 0 else 0
+
+    if chunks_count <= 0:
+        kb_pct = 0.0
+        llm_pct = 100.0
+    else:
+        llm_equiv = (response_chars / CHAR_PER_TOKEN) if response_chars > 0 else 0.0
+        kb_weight = float(chunks_count)
+        llm_weight = float(llm_equiv)
+        total_weight = kb_weight + llm_weight if (kb_weight + llm_weight) > 0 else 1.0
+        kb_pct = max(0.0, min(100.0, (kb_weight / total_weight) * 100.0))
+        llm_pct = max(0.0, min(100.0, 100.0 - kb_pct))
+
+    kb_contribution = {
+        "percentage": round(kb_pct, 1),
+        "chunks_count": chunks_count,
+        "context_chars": kb_context_chars,
+        "sources": dedup_sources,
+    }
+
+    llm_contribution = {
+        "percentage": round(llm_pct, 1),
+        "response_chars": response_chars,
+        "total_tokens": total_tokens,
+        "model": llm_model,
+    }
+
     return {
         "question": question,
         "answer": answer,
@@ -229,6 +276,8 @@ async def query_rag(
         ],
         "query_expansion_enabled": query_expansion_enabled,
         "reranking_enabled": reranking_enabled,
-        "latency_ms": latency_ms
+        "latency_ms": latency_ms,
+        "kb_contribution": kb_contribution,
+        "llm_contribution": llm_contribution,
     }
 

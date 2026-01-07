@@ -934,7 +934,8 @@
 
         <!-- Query History Button -->
         <div class="card" style="margin-top: 20px; text-align: center;">
-            <a href="/history" class="btn-upload-train" style="text-decoration: none; padding: 12px 24px; font-size: 1em; display: inline-block;">
+            <!-- Fixed: navigate to namespaced History UI under /api/user/ui/history -->
+            <a href="/api/user/ui/history" class="btn-upload-train" style="text-decoration: none; padding: 12px 24px; font-size: 1em; display: inline-block;">
                 🚀 View Full History
             </a>
         </div>
@@ -968,7 +969,7 @@
             if (!statusContent) return;
             
             try {
-                const response = await fetchWithTimeout('/health', {}, 5000);
+                const response = await fetchWithTimeout('/api/user/health', {}, 5000);
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}`);
                 }
@@ -1067,7 +1068,7 @@
             responseDiv.innerHTML = '<div class="loading">Thinking...</div>';
             
             try {
-                const response = await fetch('/chat', {
+                const response = await fetch('/api/user/chat', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -1109,6 +1110,29 @@
                         html += `<br><small><em>Note: Answer generated from general knowledge (context unavailable)</em></small>`;
                     } else if (data.chunks && data.chunks.length > 0) {
                         html += `<br><small><em>Answer based on ${data.chunks.length} document chunk(s) from knowledge base</em></small>`;
+                    }
+
+                    // If backend returns contribution percentages, display them (do not recompute relevance)
+                    try {
+                        const kbRaw = data.kb_contribution?.percentage ?? data.kb_percentage ?? null;
+                        const llmRaw = data.llm_contribution?.percentage ?? data.llm_percentage ?? null;
+                        if (kbRaw !== null || llmRaw !== null) {
+                            // Normalize minor rounding so displayed values sum to 100
+                            let kb = kbRaw !== null ? Number(kbRaw) : null;
+                            let llm = llmRaw !== null ? Number(llmRaw) : null;
+                            if (kb === null && llm !== null) kb = Math.max(0, 100 - llm);
+                            if (llm === null && kb !== null) llm = Math.max(0, 100 - kb);
+                            kb = Math.round(kb * 10) / 10;
+                            llm = Math.round(llm * 10) / 10;
+                            if (Math.round((kb + llm) * 10) / 10 !== 100) {
+                                llm = Math.max(0, Math.round((100 - kb) * 10) / 10);
+                            }
+
+                            html += `<br><div style="margin-top:8px; font-size:0.95em; color:#444">` +
+                                `<strong>Contributions:</strong> KB ${kb.toFixed(1)}% — LLM ${llm.toFixed(1)}%</div>`;
+                        }
+                    } catch (e) {
+                        console.warn('Error showing contribution percentages', e);
                     }
                     
                     responseDiv.innerHTML = html;
@@ -1172,7 +1196,7 @@
         // Load upload limits on page load
         async function loadUploadLimits() {
             try {
-                const response = await fetchWithTimeout('/api/upload-limits', {}, 5000);
+                const response = await fetchWithTimeout('/api/user/upload-limits', {}, 5000);
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
@@ -1209,17 +1233,25 @@
             }
             
             try {
-                const response = await fetchWithTimeout('/api/user/storage-status', {}, 5000);
+                    // Use namespaced storage-status endpoint. Handle non-JSON or missing fields gracefully.
+                    const response = await fetchWithTimeout('/api/user/storage-status', {}, 5000);
                 if (!response.ok) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
-                const data = await response.json();
+                    let data = {};
+                    try {
+                        data = await response.json();
+                    } catch (e) {
+                        console.warn('Storage status returned non-JSON', e);
+                        data = {};
+                    }
                 
-                const usagePercent = data.usage_percent || 0;
-                const totalGB = data.total_size_gb || 0;
-                const maxGB = data.max_storage_size_gb || 130;
-                const availableGB = data.available_space_gb || maxGB;
-                const fileCount = data.file_count || 0;
+                // Normalize fields and provide fallbacks so UI doesn't break
+                const usagePercent = Number(data.usage_percent) || 0;
+                const totalGB = Number(data.total_size_gb) || 0;
+                const maxGB = Number(data.max_storage_size_gb) || 130;
+                const availableGB = Number(data.available_space_gb) || Math.max(0, maxGB - totalGB);
+                const fileCount = Number(data.file_count) || 0;
                 
                 // Determine progress bar class
                 let progressClass = '';
@@ -1265,10 +1297,11 @@
             } catch (error) {
                 console.error('Error fetching storage status:', error);
                 if (statusContent) {
+                    // Fallback UI when storage API is unavailable
                     statusContent.innerHTML = `
-                        <div class="error" style="padding: 10px;">
-                            Error loading storage status: ${error.message}
-                            <br><small>Please try refreshing or check if the server is running.</small>
+                        <div style="padding: 10px;">
+                            <div class="error">Storage information unavailable</div>
+                            <div style="font-size: 0.9em; color: #666; margin-top:8px;">Please check server or try refreshing.</div>
                         </div>
                     `;
                 }
@@ -1616,7 +1649,7 @@
                         statusText: 'Network Error',
                         message: 'Network error. Please check your connection and try again.'
                     });
-                    xhr.open('POST', '/upload-files');
+                    xhr.open('POST', '/api/user/upload-files');
                     xhr.send(formData);
                 });
 
