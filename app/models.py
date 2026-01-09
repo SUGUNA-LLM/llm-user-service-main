@@ -43,3 +43,12 @@ class QueryResponse(Base):
     created_at = Column(TIMESTAMP, server_default=func.now())
     response_metadata = Column(JSON)
 
+
+class Session(Base):
+    __tablename__ = "sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String(100), unique=True, nullable=False, index=True)
+    created_at = Column(TIMESTAMP, server_default=func.now())
+    last_activity_at = Column(TIMESTAMP, server_default=func.now())
+    query_count = Column(Integer, default=0, nullable=False)

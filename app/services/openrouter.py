@@ -2,6 +2,7 @@
 OpenRouter API service for LLM calls.
 """
 import logging
+import time
 import requests
 from typing import Dict, Any
 from fastapi import HTTPException
@@ -63,12 +64,16 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     }
 
     try:
+        # Track TTFT (Time To First Token) - measure time from request start to response received
+        llm_request_start = time.time()
         resp = requests.post(
             "https://openrouter.ai/api/v1/chat/completions",
             headers=headers,
             json=data,
             timeout=timeout
         )
+        llm_request_end = time.time()
+        ttft_ms = int((llm_request_end - llm_request_start) * 1000)
 
         # Non-JSON response check
         try:
@@ -88,6 +93,7 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             except:
                 error_detail = resp.text
             logger.error(f"❌ OpenRouter API error {resp.status_code}: {error_detail}")
+            
             raise HTTPException(
                 status_code=502,
                 detail=f"OpenRouter API error {resp.status_code}: {error_detail}"
@@ -138,6 +144,7 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             },
             "model": response_data.get("model") or model,
             "id": response_data.get("id"),
+            "ttft_ms": ttft_ms,
         }
         
         return result

@@ -104,11 +104,18 @@ async def chat(
         # Record failed request
         latency_ms = int((time.time() - start_time) * 1000)
         try:
+            # Get session_id from payload if available
+            session_id = payload.get("session_id")
+            if not session_id:
+                date_str = datetime.now().strftime("%d%m%Y")
+                short_uuid = str(uuid.uuid4())[:8]
+                session_id = f"{date_str}-{short_uuid}"
             monitoring.record_request(
                 query_text=question or "Unknown",
                 latency_ms=latency_ms,
                 success=False,
-                error=str(e)
+                error=str(e),
+                session_id=session_id
             )
         except:
             pass
@@ -145,6 +152,14 @@ async def query_rag(
     # 1️⃣ Save query
     query_row = crud.create_query(db, payload)
     
+    # Track session immediately after creating query
+    if payload.session_id:
+        from app.services.session_service import track_session
+        try:
+            track_session(db, payload.session_id)
+        except Exception as e:
+            logger.warning(f"Failed to track session in database: {e}")
+    
     # 2️⃣ Query expansion (optional - requires query_expansion module)
     expanded_query = question
     if query_expansion_enabled:
@@ -176,13 +191,20 @@ async def query_rag(
         # Record failed request
         latency_ms = int((time.time() - start_time) * 1000)
         try:
+            # Get session_id from payload or query_row
+            session_id = getattr(payload, "session_id", None) or (getattr(query_row, "session_id", None) if 'query_row' in locals() else None)
+            if not session_id:
+                date_str = datetime.now().strftime("%d%m%Y")
+                short_uuid = str(uuid.uuid4())[:8]
+                session_id = f"{date_str}-{short_uuid}"
             monitoring.record_request(
                 query_text=question,
                 expanded_query=expanded_query if query_expansion_enabled else None,
                 chunks_retrieved=0,
                 latency_ms=latency_ms,
                 success=False,
-                error=f"Semantic search failed: {str(e)}"
+                error=f"Semantic search failed: {str(e)}",
+                session_id=session_id
             )
         except:
             pass
@@ -231,57 +253,97 @@ async def query_rag(
     answer = ""
     llm_model = None
     llm_result = None
-    try:
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        model = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
-        
-        if api_key:
-            logger.info(f"🔑 Using LLM model: {model}")
-            try:
-                llm_result = call_openrouter_chat(prompt, api_key, model)
-                answer = llm_result.get("content", "")
-                llm_model = llm_result.get("model", model)
-                logger.info(f"✅ LLM response received ({len(answer)} chars)")
-            except HTTPException as http_err:
-                logger.error(f"❌ LLM HTTP error: {http_err.detail}")
-                raise http_err
-        else:
-            answer = f"Based on documents:\n{context[:2000]}"
-            logger.warning("⚠️ OPENROUTER_API_KEY not set. Using fallback answer.")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"❌ LLM call failed: {e}", exc_info=True)
+    
+    # Check if Mistral is enabled (thread-safe access)
+    with monitoring.lock:
+        mistral_enabled = monitoring.model_settings.get("mistral_enabled", True)
+    
+    logger.info(f"🔍 Mistral enabled status: {mistral_enabled}")
+    
+    if not mistral_enabled:
+        logger.warning("⚠️ Mistral model is disabled. Using document-based response only.")
         answer = f"Based on documents:\n{context[:2000]}"
+    else:
+        try:
+            api_key = os.getenv("OPENROUTER_API_KEY")
+            model = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
+            
+            if api_key:
+                logger.info(f"🔑 Using LLM model: {model}")
+                try:
+                    llm_result = call_openrouter_chat(prompt, api_key, model)
+                    answer = llm_result.get("content", "")
+                    # Clean markdown formatting from response
+                    from app.services.llm_service import clean_markdown_formatting
+                    answer = clean_markdown_formatting(answer)
+                    llm_model = llm_result.get("model", model)
+                    logger.info(f"✅ LLM response received ({len(answer)} chars)")
+                except HTTPException as http_err:
+                    logger.error(f"❌ LLM HTTP error: {http_err.detail}")
+                    raise http_err
+            else:
+                answer = f"Based on documents:\n{context[:2000]}"
+                logger.warning("⚠️ OPENROUTER_API_KEY not set. Using fallback answer.")
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"❌ LLM call failed: {e}", exc_info=True)
+            answer = f"Based on documents:\n{context[:2000]}"
+    
+    # Note: session_id will be passed when recording the request below
     
     # 9️⃣ Save response
     latency_ms = int((time.time() - start_time) * 1000)
+    
+    # Extract source names from chunks (before saving response)
+    source_names = []
+    for c in chunks:
+        source = c.get('metadata', {}).get('source', '') or c.get('source_name', '')
+        if source and source not in source_names:
+            source_names.append(source)
+    
+    # Get token counts from LLM result if available
+    prompt_tokens = 0
+    completion_tokens = 0
+    total_tokens = 0
+    ttft_ms = None
+    if llm_result and isinstance(llm_result, dict):
+        usage = llm_result.get("usage", {})
+        if isinstance(usage, dict):
+            prompt_tokens = usage.get("prompt_tokens", 0) or 0
+            completion_tokens = usage.get("completion_tokens", 0) or 0
+            total_tokens = usage.get("total_tokens", 0) or (prompt_tokens + completion_tokens)
+        # Get TTFT from LLM result
+        ttft_ms = llm_result.get("ttft_ms")
+    
+    # Prepare response metadata
+    response_metadata = {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "ttft_ms": ttft_ms,
+        "chunks_retrieved": len(chunks),
+        "source_names": source_names
+    }
+    
     response_create = schemas.ResponseCreate(
         query_id=query_row.id,
         response_text=answer,
         retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")],
         llm_model=llm_model,
-        latency_ms=latency_ms
+        latency_ms=latency_ms,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        response_metadata=response_metadata
     )
     crud.create_response(db, response_create)
     
     # 🔟 Record monitoring metrics
     try:
-        # Get token counts from LLM result if available
-        prompt_tokens = 0
-        completion_tokens = 0
-        if llm_result and isinstance(llm_result, dict):
-            usage = llm_result.get("usage", {})
-            if isinstance(usage, dict):
-                prompt_tokens = usage.get("prompt_tokens", 0) or 0
-                completion_tokens = usage.get("completion_tokens", 0) or 0
         
-        # Extract source names from chunks
-        source_names = []
-        for c in chunks:
-            source = c.get('metadata', {}).get('source', '') or c.get('source_name', '')
-            if source and source not in source_names:
-                source_names.append(source)
+        # Get session_id for tracking
+        current_session_id = getattr(query_row, "session_id", None) or getattr(payload, "session_id", None)
         
         monitoring.record_request(
             query_text=question,
@@ -292,8 +354,9 @@ async def query_rag(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             latency_ms=latency_ms,
+            ttft_ms=ttft_ms,
             success=True,
-            session_id=getattr(query_row, "session_id", None) or getattr(payload, "session_id", None),
+            session_id=current_session_id,
             response_text=answer,
             source_names=source_names
         )

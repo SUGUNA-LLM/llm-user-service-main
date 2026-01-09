@@ -25,13 +25,23 @@ def create_query(db: Session, query: schemas.QueryCreate):
 
 def create_response(db: Session, response: schemas.ResponseCreate):
     """Create a new query response."""
+    # Build response metadata if not provided
+    metadata = response.response_metadata or {}
+    if response.prompt_tokens is not None or response.completion_tokens is not None:
+        if "prompt_tokens" not in metadata:
+            metadata["prompt_tokens"] = response.prompt_tokens or 0
+        if "completion_tokens" not in metadata:
+            metadata["completion_tokens"] = response.completion_tokens or 0
+        if "total_tokens" not in metadata:
+            metadata["total_tokens"] = response.total_tokens or ((response.prompt_tokens or 0) + (response.completion_tokens or 0))
+    
     db_response = models.QueryResponse(
         query_id=response.query_id,
         response_text=response.response_text,
         retrieved_context_ids=response.retrieved_context_ids,
         llm_model=response.llm_model,
         latency_ms=response.latency_ms,
-        response_metadata=response.response_metadata
+        response_metadata=metadata
     )
     db.add(db_response)
     db.commit()

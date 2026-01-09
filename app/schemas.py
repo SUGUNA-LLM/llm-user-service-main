@@ -48,3 +48,13 @@ class ResponseOut(BaseModel):
     class Config:
         from_attributes = True
 
+
+class SessionIn(BaseModel):
+    session_id: str
+
+
+class SessionOut(BaseModel):
+    session_id: str
+    created_at: str
+    last_activity_at: str
+    query_count: int

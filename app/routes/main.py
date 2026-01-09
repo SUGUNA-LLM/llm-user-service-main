@@ -8,10 +8,12 @@ from sqlalchemy import func
 from typing import Dict, List
 import logging
 import platform
+import time
+import requests
 from datetime import datetime
 
 from app.database import get_db
-from app import models, crud
+from app import models, crud, schemas
 from app.services.monitoring import monitoring
 
 logger = logging.getLogger("fintax")
@@ -201,4 +203,320 @@ def get_response_log(db: Session = Depends(get_db), limit: int = 20):
         }
         for r in responses
     ]
+
+
+@router.post("/api/session/track", response_model=schemas.SessionOut)
+def track_session_endpoint(data: schemas.SessionIn, db: Session = Depends(get_db)):
+    """Track a session and update its activity."""
+    from app.services.session_service import track_session as track_session_service
+    
+    s = track_session_service(db, data.session_id)
+    return {
+        "session_id": s.session_id,
+        "created_at": s.created_at.strftime("%d/%m/%Y %I:%M:%S %p"),
+        "last_activity_at": s.last_activity_at.strftime("%d/%m/%Y %I:%M:%S %p"),
+        "query_count": s.query_count
+    }
+
+
+@router.get("/api/session/list")
+def list_sessions(db: Session = Depends(get_db)):
+    """List all sessions ordered by last activity."""
+    sessions = (
+        db.query(models.Session)
+        .order_by(models.Session.last_activity_at.desc())
+        .all()
+    )
+    
+    return [
+        {
+            "session_id": s.session_id,
+            "created_at": s.created_at.strftime("%d/%m/%Y %I:%M:%S %p"),
+            "last_activity_at": s.last_activity_at.strftime("%d/%m/%Y %I:%M:%S %p"),
+            "query_count": s.query_count
+        }
+        for s in sessions
+    ]
+
+
+@router.get("/monitoring/sessions")
+def get_sessions_info(db: Session = Depends(get_db)):
+    """Get session information with accurate query counts from database."""
+    from sqlalchemy import desc, inspect
+    from datetime import datetime, timedelta
+    
+    # Check if sessions table exists
+    inspector = inspect(db.bind)
+    table_exists = "sessions" in inspector.get_table_names()
+    
+    if not table_exists:
+        # Create table if it doesn't exist
+        try:
+            from app.models import Session
+            Session.__table__.create(bind=db.bind, checkfirst=True)
+        except Exception as e:
+            logger.warning(f"Could not create sessions table: {e}")
+            # Return empty dict if table creation fails
+            return {}
+    
+    # Get sessions from database
+    cutoff_time = datetime.utcnow() - timedelta(hours=24)
+    try:
+        sessions = (
+            db.query(models.Session)
+            .filter(models.Session.last_activity_at >= cutoff_time)
+            .order_by(desc(models.Session.last_activity_at))
+            .all()
+        )
+    except Exception as e:
+        logger.warning(f"Error querying sessions table: {e}")
+        # Return empty dict on error
+        return {}
+    
+    # Convert to dictionary format - ensure query_count is properly read
+    sessions_dict = {}
+    for s in sessions:
+        # Get query_count directly from database (no refresh needed as we just queried)
+        query_count = int(s.query_count) if s.query_count is not None else 0
+        sessions_dict[s.session_id] = {
+            "created_at": s.created_at.isoformat(),
+            "last_activity": s.last_activity_at.isoformat(),
+            "last_activity_at": s.last_activity_at.isoformat(),
+            "query_count": query_count
+        }
+    
+    # Merge with in-memory active sessions for backward compatibility
+    in_memory_sessions = monitoring.active_sessions.copy()
+    for session_id, session_data in in_memory_sessions.items():
+        if session_id not in sessions_dict:
+            sessions_dict[session_id] = session_data
+    
+    return sessions_dict
+
+
+@router.get("/endpoints-status")
+def get_endpoints_status(request: Request):
+    """Get status of all API endpoints for User Service, Cleaning Service, and Ingestion Service."""
+    import os
+    
+    base_url = str(request.base_url).rstrip('/')
+    app = request.app
+    
+    # Get service URLs from environment or use defaults
+    cleaning_service_url = os.getenv("CLEANING_SERVICE_URL", "http://localhost:5000")
+    ingestion_service_url = os.getenv("INGESTION_SERVICE_URL", "http://localhost:8000")
+    
+    # User Service endpoints
+    user_service_endpoints = [
+        {"name": "Info", "path": "/api/info", "method": "GET", "service": "user"},
+        {"name": "Health", "path": "/api/health", "method": "GET", "service": "user"},
+        {"name": "Diagnostics", "path": "/api/diagnostics", "method": "GET", "service": "user"},
+        {"name": "Storage Status", "path": "/api/storage-status", "method": "GET", "service": "user"},
+        {"name": "Upload Limits", "path": "/api/upload-limits", "method": "GET", "service": "user"},
+        {"name": "Monitoring Metrics", "path": "/api/monitoring/metrics", "method": "GET", "service": "user"},
+        {"name": "Monitoring Resources", "path": "/api/monitoring/resources", "method": "GET", "service": "user"},
+        {"name": "Monitoring Response Log", "path": "/api/monitoring/response-log", "method": "GET", "service": "user"},
+        {"name": "Chat", "path": "/chat", "method": "POST", "service": "user"},
+        {"name": "Query", "path": "/query", "method": "POST", "service": "user"},
+    ]
+    
+    # Cleaning Service endpoints
+    cleaning_service_endpoints = [
+        {"name": "Health", "path": "/health", "method": "GET", "service": "cleaning"},
+        {"name": "Info", "path": "/api/info", "method": "GET", "service": "cleaning"},
+        {"name": "Status", "path": "/api/status", "method": "GET", "service": "cleaning"},
+        {"name": "Process", "path": "/api/process", "method": "POST", "service": "cleaning"},
+    ]
+    
+    # Ingestion Service endpoints
+    ingestion_service_endpoints = [
+        {"name": "Health", "path": "/api/health", "method": "GET", "service": "ingestion"},
+        {"name": "Info", "path": "/api/info", "method": "GET", "service": "ingestion"},
+        {"name": "Diagnostics", "path": "/api/diagnostics", "method": "GET", "service": "ingestion"},
+        {"name": "Upload CSV", "path": "/upload/csv", "method": "POST", "service": "ingestion"},
+        {"name": "Ingest CSV", "path": "/admin/ingest-csv", "method": "POST", "service": "ingestion"},
+        {"name": "Ingested Sources", "path": "/admin/ingested-sources", "method": "GET", "service": "ingestion"},
+    ]
+    
+    endpoints = user_service_endpoints + cleaning_service_endpoints + ingestion_service_endpoints
+    
+    results = []
+    
+    # Check if routes exist in the app
+    app_routes = {}
+    for route in app.routes:
+        if hasattr(route, 'path') and hasattr(route, 'methods'):
+            for method in route.methods:
+                if method != 'HEAD':  # Skip HEAD method
+                    key = f"{method}:{route.path}"
+                    app_routes[key] = route.path
+    
+    for endpoint in endpoints:
+        status = "unknown"
+        response_time_ms = None
+        error = None
+        service = endpoint.get("service", "user")
+        
+        try:
+            # Determine which service URL to use
+            if service == "cleaning":
+                service_base_url = cleaning_service_url
+            elif service == "ingestion":
+                service_base_url = ingestion_service_url
+            else:  # user service
+                service_base_url = base_url
+            
+            # For user service, check if route exists in FastAPI app
+            if service == "user":
+                route_key = f"{endpoint['method']}:{endpoint['path']}"
+                route_exists = route_key in app_routes
+                
+                if not route_exists:
+                    # Try alternative paths
+                    alt_paths = [
+                        endpoint['path'].replace('/api/', '/api/user/'),
+                        endpoint['path'].replace('/api/user/', '/api/'),
+                    ]
+                    for alt_path in alt_paths:
+                        alt_key = f"{endpoint['method']}:{alt_path}"
+                        if alt_key in app_routes:
+                            route_exists = True
+                            break
+                
+                if endpoint['method'] == 'GET' and route_exists:
+                    # For GET requests, try to fetch
+                    start_time = time.time()
+                    try:
+                        url = f"{service_base_url}{endpoint['path']}"
+                        resp = requests.get(url, timeout=3, allow_redirects=True)
+                        response_time_ms = int((time.time() - start_time) * 1000)
+                        if resp.status_code == 200:
+                            status = "online"
+                        elif resp.status_code < 500:
+                            status = "degraded"
+                            error = f"HTTP {resp.status_code}"
+                        else:
+                            status = "error"
+                            error = f"HTTP {resp.status_code}"
+                    except requests.exceptions.Timeout:
+                        status = "timeout"
+                        error = "Request timeout"
+                    except requests.exceptions.ConnectionError:
+                        status = "offline"
+                        error = "Connection error"
+                    except Exception as e:
+                        status = "error"
+                        error = str(e)[:50]
+                elif route_exists:
+                    # For POST requests, mark as available if route exists
+                    status = "available"
+                    response_time_ms = 0
+                else:
+                    status = "offline"
+                    error = "Route not found"
+            else:
+                # For Cleaning and Ingestion services, make HTTP requests
+                if endpoint['method'] == 'GET':
+                    start_time = time.time()
+                    try:
+                        url = f"{service_base_url}{endpoint['path']}"
+                        resp = requests.get(url, timeout=3, allow_redirects=True)
+                        response_time_ms = int((time.time() - start_time) * 1000)
+                        if resp.status_code == 200:
+                            status = "online"
+                        elif resp.status_code < 500:
+                            status = "degraded"
+                            error = f"HTTP {resp.status_code}"
+                        else:
+                            status = "error"
+                            error = f"HTTP {resp.status_code}"
+                    except requests.exceptions.Timeout:
+                        status = "timeout"
+                        error = "Request timeout"
+                    except requests.exceptions.ConnectionError:
+                        status = "offline"
+                        error = "Connection error"
+                    except Exception as e:
+                        status = "error"
+                        error = str(e)[:50]
+                else:  # POST
+                    # For POST endpoints, try to check if service is reachable via health endpoint
+                    try:
+                        health_url = f"{service_base_url}/health" if service == "cleaning" else f"{service_base_url}/api/health"
+                        health_resp = requests.get(health_url, timeout=2, allow_redirects=True)
+                        if health_resp.status_code == 200:
+                            status = "available"
+                            response_time_ms = 0
+                        else:
+                            status = "degraded"
+                            error = f"Service reachable but health check failed"
+                    except:
+                        status = "offline"
+                        error = "Service unreachable"
+        
+        except Exception as e:
+            status = "error"
+            error = str(e)[:50]
+            logger.warning(f"Error checking endpoint {endpoint['name']} ({service}): {e}")
+        
+        results.append({
+            "name": endpoint["name"],
+            "path": endpoint["path"],
+            "method": endpoint["method"],
+            "status": status,
+            "response_time_ms": response_time_ms,
+            "error": error,
+            "service": service,
+            "running": status in ["online", "available"]
+        })
+    
+    # Calculate overall status per service
+    user_endpoints = [r for r in results if r.get("service") == "user"]
+    cleaning_endpoints = [r for r in results if r.get("service") == "cleaning"]
+    ingestion_endpoints = [r for r in results if r.get("service") == "ingestion"]
+    
+    def calculate_service_status(service_results):
+        online_count = sum(1 for r in service_results if r["status"] in ["online", "available"])
+        total_count = len(service_results)
+        if total_count == 0:
+            return "unknown", 0, 0
+        overall_status = "healthy" if online_count == total_count else "degraded" if online_count > 0 else "offline"
+        return overall_status, online_count, total_count
+    
+    user_status, user_online, user_total = calculate_service_status(user_endpoints)
+    cleaning_status, cleaning_online, cleaning_total = calculate_service_status(cleaning_endpoints)
+    ingestion_status, ingestion_online, ingestion_total = calculate_service_status(ingestion_endpoints)
+    
+    # Overall status across all services
+    total_online = user_online + cleaning_online + ingestion_online
+    total_count = user_total + cleaning_total + ingestion_total
+    overall_status = "healthy" if total_online == total_count else "degraded" if total_online > 0 else "offline"
+    
+    return {
+        "overall_status": overall_status,
+        "online_count": total_online,
+        "total_count": total_count,
+        "services": {
+            "user": {
+                "status": user_status,
+                "online_count": user_online,
+                "total_count": user_total,
+                "endpoints": user_endpoints
+            },
+            "cleaning": {
+                "status": cleaning_status,
+                "online_count": cleaning_online,
+                "total_count": cleaning_total,
+                "endpoints": cleaning_endpoints
+            },
+            "ingestion": {
+                "status": ingestion_status,
+                "online_count": ingestion_online,
+                "total_count": ingestion_total,
+                "endpoints": ingestion_endpoints
+            }
+        },
+        "endpoints": results,  # Keep for backward compatibility
+        "timestamp": datetime.utcnow().isoformat() + "Z"
+    }
 
