@@ -128,6 +128,67 @@ def get_monitoring_metrics():
     return monitoring.get_metrics()
 
 
+@router.get("/monitoring/memory")
+def get_memory_from_db(db: Session = Depends(get_db)):
+    """Get memory (queries and answers) from database - persists across server restarts."""
+    from sqlalchemy import desc
+    from datetime import datetime, timedelta
+    
+    try:
+        # Get recent queries with their responses (last 24 hours, limit 100)
+        cutoff_time = datetime.utcnow() - timedelta(hours=24)
+        
+        queries = (
+            db.query(models.UserQuery)
+            .filter(models.UserQuery.created_at >= cutoff_time)
+            .order_by(desc(models.UserQuery.created_at))
+            .limit(100)
+            .all()
+        )
+        
+        memory_items = []
+        for query in queries:
+            # Get response for this query
+            response = (
+                db.query(models.QueryResponse)
+                .filter(models.QueryResponse.query_id == query.id)
+                .first()
+            )
+            
+            if response:
+                # Get token info from response metadata
+                response_metadata = response.response_metadata or {}
+                prompt_tokens = response_metadata.get("prompt_tokens", 0) or 0
+                completion_tokens = response_metadata.get("completion_tokens", 0) or 0
+                source_names = response_metadata.get("source_names", []) or []
+                
+                # Ensure session_id is always present - use query session_id or generate one
+                session_id = query.session_id
+                if not session_id or session_id.strip() == "":
+                    # Generate a session ID from query timestamp if missing
+                    import uuid
+                    date_str = query.created_at.strftime("%d%m%Y")
+                    short_uuid = str(uuid.uuid4())[:8]
+                    session_id = f"{date_str}-{short_uuid}"
+                
+                memory_items.append({
+                    "timestamp": query.created_at.isoformat(),
+                    "query": query.query_text or "",
+                    "response": response.response_text or "",
+                    "session_id": session_id,
+                    "llm_model": response.llm_model or "Unknown",
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "source_names": source_names
+                })
+        
+        return memory_items
+    except Exception as e:
+        logger.error(f"Error loading memory from database: {e}", exc_info=True)
+        # Return in-memory memory as fallback
+        return list(monitoring.memory)
+
+
 @router.get("/monitoring/resources")
 def get_resources_info(db: Session = Depends(get_db)):
     """Get information about knowledge base resources."""

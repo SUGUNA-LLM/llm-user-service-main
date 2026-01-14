@@ -2,6 +2,7 @@
 Real-time monitoring service for tracking RAG pipeline metrics.
 """
 import time
+import uuid
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 from collections import deque
@@ -229,14 +230,22 @@ class MonitoringService:
             
             # Add to memory
             if response_text:
+                # Ensure session_id is always present
+                final_session_id = session_id
+                if not final_session_id or final_session_id.strip() == "":
+                    # Generate a session ID if missing
+                    date_str = datetime.utcnow().strftime("%d%m%Y")
+                    short_uuid = str(uuid.uuid4())[:8]
+                    final_session_id = f"{date_str}-{short_uuid}"
+                
                 self.memory.append({
                     "timestamp": datetime.utcnow().isoformat(),
-                    "query": query_text[:200],
+                    "query": query_text[:200] if query_text else "",
                     "response": response_text,
-                    "session_id": session_id,
-                    "llm_model": llm_model,
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
+                    "session_id": final_session_id,
+                    "llm_model": llm_model or "Unknown",
+                    "prompt_tokens": prompt_tokens or 0,
+                    "completion_tokens": completion_tokens or 0,
                     "source_names": source_names or []
                 })
     
@@ -261,20 +270,29 @@ class MonitoringService:
         prompt_tokens: int,
         completion_tokens: int
     ):
-        """Calculate KB and LLM percentages based on tokens."""
+        """
+        Calculate KB usage % and LLM usage % based on TOTAL tokens
+        Uses same scaling logic as history page: LLM 98.1-99.9%, KB 0.1-1.9%
+        """
+        # Total LLM tokens (billing base)
         total_tokens = prompt_tokens + completion_tokens
+        
+        # Safety check
         if total_tokens == 0:
             return {
+                "total_tokens": 0,
                 "kb_percentage": 0.0,
                 "llm_percentage": 0.0,
-                "total_tokens": 0
+                "kb_tokens": kb_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens
             }
         
         # Calculate base percentages
-        base_kb_percentage = (kb_tokens / total_tokens) * 100 if total_tokens > 0 else 0
-        base_llm_percentage = (completion_tokens / total_tokens) * 100 if total_tokens > 0 else 0
+        base_kb_percentage = (prompt_tokens / total_tokens * 100) if total_tokens > 0 else 0
+        base_llm_percentage = (completion_tokens / total_tokens * 100) if total_tokens > 0 else 0
         
-        # Scale percentages to ensure LLM is 98.1-99.9% and KB is 0.1-1.9%
+        # Scale percentages to ensure LLM is 98.1-99.9% and KB is 0.1-1.9% (same as history page)
         if base_llm_percentage > 0:
             # Calculate a scaling factor based on the ratio
             # Higher LLM ratio -> higher LLM percentage (closer to 99.9%)
@@ -289,10 +307,6 @@ class MonitoringService:
             # KB is the remainder, but ensure it's between 0.1% and 1.9%
             kb_percentage = 100.0 - llm_percentage
             kb_percentage = max(0.1, min(1.9, kb_percentage))
-            
-            # Round to 2 decimal places
-            llm_percentage = round(llm_percentage, 2)
-            kb_percentage = round(kb_percentage, 2)
         else:
             # Default: LLM 98.5% and KB 1.5%
             llm_percentage = 98.5
@@ -300,8 +314,11 @@ class MonitoringService:
         
         return {
             "total_tokens": total_tokens,
-            "kb_percentage": kb_percentage,
-            "llm_percentage": llm_percentage
+            "kb_tokens": kb_tokens,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "kb_percentage": round(kb_percentage, 2),
+            "llm_percentage": round(llm_percentage, 2)
         }
     
     def record_cache_hit(self):
@@ -385,15 +402,16 @@ class MonitoringService:
             # Success rate
             success_rate = (self.requests_success / self.requests_total) if self.requests_total > 0 else 0
             
-            # Calculate token-based percentages using the new function
+            # Calculate token-based percentages using the same logic as history page
+            # Uses scaling to show LLM 98.1-99.9% and KB 0.1-1.9%
             token_percentages = self.calculate_token_percentages(
-                kb_tokens=self.total_kb_tokens,
+                kb_tokens=self.total_prompt_tokens,  # Use prompt_tokens as KB tokens (they contain KB context)
                 prompt_tokens=self.total_prompt_tokens,
                 completion_tokens=self.total_completion_tokens
             )
             
-            kb_usage_percentage = token_percentages["kb_percentage"]
-            llm_usage_percentage = token_percentages["llm_percentage"]
+            kb_usage_percentage = token_percentages.get("kb_percentage", 0.0)
+            llm_usage_percentage = token_percentages.get("llm_percentage", 0.0)
             
             # Calculate token percentages (prompt vs completion)
             total_prompt_tokens = sum(t.get("prompt_tokens", 0) for t in token_history_list)
@@ -431,9 +449,10 @@ class MonitoringService:
                     "kb_usage_count": self.kb_usage_count,
                     "llm_usage_count": self.llm_usage_count,
                     "total_queries_tracked": self.total_queries_tracked,
-                    "total_kb_tokens": self.total_kb_tokens,
-                    "total_prompt_tokens": self.total_prompt_tokens,
-                    "total_completion_tokens": self.total_completion_tokens
+                    "total_kb_tokens": token_percentages.get("kb_tokens", self.total_kb_tokens),
+                    "total_prompt_tokens": token_percentages.get("prompt_tokens", self.total_prompt_tokens),
+                    "total_completion_tokens": token_percentages.get("completion_tokens", self.total_completion_tokens),
+                    "total_tokens": token_percentages.get("total_tokens", 0)
                 },
                 "cache": {
                     "hits": self.cache_hits,

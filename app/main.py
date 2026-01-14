@@ -20,6 +20,7 @@ from app.database import get_db, engine
 from app import models, crud
 from app.routes import main as main_routes
 from app.routes import chat as chat_routes
+from app.routes import upload as upload_routes
 
 # Setup logging
 logging.basicConfig(
@@ -160,6 +161,9 @@ app.include_router(main_routes.router, prefix="/api")
 # Include chat/query routes under both new service prefix and original root paths
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
+
+# Include upload routes
+app.include_router(upload_routes.router)
 
 # -------------------------------------------------
 # ROOT UI (Override API root)

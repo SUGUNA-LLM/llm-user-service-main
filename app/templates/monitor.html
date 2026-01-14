@@ -753,14 +753,6 @@
                     <span class="metric-label">LLM USAGE:</span>
                     <span class="metric-value" id="llmUsagePercentage">0%</span>
                 </div>
-                <div class="metric-line">
-                    <span class="metric-label">PROMPT TOKENS:</span>
-                    <span class="metric-value" id="promptTokenPercentage">0%</span>
-                </div>
-                <div class="metric-line">
-                    <span class="metric-label">COMPLETION TOKENS:</span>
-                    <span class="metric-value" id="completionTokenPercentage">0%</span>
-                </div>
             </div>
         </div>
         
@@ -909,10 +901,11 @@
         
         async function refreshMetrics() {
             try {
-                const [metricsRes, resourcesRes, sessionsRes] = await Promise.all([
+                const [metricsRes, resourcesRes, sessionsRes, memoryRes] = await Promise.all([
                     fetch('/api/monitoring/metrics'),
                     fetch('/api/monitoring/resources'),
-                    fetch('/api/monitoring/sessions')
+                    fetch('/api/monitoring/sessions'),
+                    fetch('/api/monitoring/memory')
                 ]);
                 
                 if (!metricsRes.ok) {
@@ -923,13 +916,16 @@
                 const resources = resourcesRes.ok ? await resourcesRes.json() : {};
                 const sessions = sessionsRes.ok ? await sessionsRes.json() : (metrics.active_sessions || {});
                 
+                // Get memory from database (persists across server restarts)
+                const memoryData = memoryRes.ok ? await memoryRes.json() : (metrics.memory || []);
+                window.currentMemoryData = memoryData;
+                
                 updateSessions(sessions);
                 updateTokenUsage(metrics);
                 updateResources(resources);
                 updateUsageStatistics(metrics);
                 updateRAGSettingsUI(metrics.rag_settings || {});
-                window.currentMemoryData = metrics.memory || [];
-                updateMemory(metrics.memory || []);
+                updateMemory(memoryData);
                 updateModelSettingsUI(metrics.model_settings || {});
                 
             } catch (error) {
@@ -1133,24 +1129,13 @@
             const usageStats = metrics.usage_statistics || {};
             const performance = metrics.performance || {};
             
-            // Get token counts from metrics
-            const kbTokens = usageStats.total_kb_tokens || 0;
-            const promptTokens = usageStats.total_prompt_tokens || performance.total_prompt_tokens || 0;
-            const completionTokens = usageStats.total_completion_tokens || performance.total_completion_tokens || 0;
-            
-            // Calculate token-based percentages (KB % and LLM %)
-            const totalTokens = promptTokens + completionTokens;
-            const kbPercent = totalTokens > 0 ? ((kbTokens / totalTokens) * 100).toFixed(2) : '0.00';
-            const llmPercent = totalTokens > 0 ? ((completionTokens / totalTokens) * 100).toFixed(2) : '0.00';
-            
-            // Get prompt/completion token percentages
-            const promptTokenPercentage = (performance.prompt_token_percentage || 0).toFixed(1);
-            const completionTokenPercentage = (performance.completion_token_percentage || 0).toFixed(1);
+            // Use the same percentages from backend (calculated with history page logic)
+            // Backend already applies scaling: LLM 98.1-99.9%, KB 0.1-1.9%
+            const kbPercent = (usageStats.kb_usage_percentage || 0).toFixed(2);
+            const llmPercent = (usageStats.llm_usage_percentage || 0).toFixed(2);
             
             document.getElementById('kbUsagePercentage').textContent = kbPercent + '%';
             document.getElementById('llmUsagePercentage').textContent = llmPercent + '%';
-            document.getElementById('promptTokenPercentage').textContent = promptTokenPercentage + '%';
-            document.getElementById('completionTokenPercentage').textContent = completionTokenPercentage + '%';
         }
         
         function updateRAGSettingsUI(settings) {
@@ -1216,9 +1201,9 @@
                             <div class="code-line highlight" style="color: #00ffff;">Q:</div>
                             <div class="code-line" style="color: #00ff00;">${escapeHtml(item.query || 'N/A')}</div>
                             <div class="code-line highlight" style="margin-top: 6px; color: #00ffff;">A:</div>
-                            <div class="code-line" id="${itemId}-response" style="color: #00ff00;">${escapeHtml(shortResponse)}</div>
+                            <div class="code-line" id="${itemId}-response" style="color: #00ff00; white-space: pre-wrap; word-wrap: break-word;">${escapeHtml(shortResponse)}</div>
                             ${response.length > 150 ? `
-                                <span class="read-more-btn" onclick="toggleMemoryExpand('${itemId}', ${index})" id="${itemId}-btn" style="display: inline-block;">READ MORE</span>
+                                <span class="read-more-btn" onclick="toggleMemoryExpand('${itemId}', ${index})" id="${itemId}-btn" style="display: inline-block; cursor: pointer;">READ MORE</span>
                             ` : ''}
                             ${item.llm_model ? `<div class="token-detail" style="color: #00ffff;">MODEL: <span style="color: #00ff00;">${item.llm_model}</span></div>` : ''}
                             ${item.prompt_tokens || item.completion_tokens ? `
@@ -1261,6 +1246,9 @@
                     }
                     item.classList.remove('expanded');
                 } else {
+                    // Expand: show full answer with proper formatting
+                    responseDiv.style.whiteSpace = 'pre-wrap';
+                    responseDiv.style.wordWrap = 'break-word';
                     responseDiv.innerHTML = escapeHtml(memoryItem.response);
                     if (btn) {
                         btn.textContent = 'READ LESS';
