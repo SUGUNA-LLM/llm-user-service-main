@@ -95,7 +95,8 @@ async def chat(
         
         return {
             "status": "success",
-            "answer": result["answer"]
+            "answer": result["answer"],
+            "important_words": result.get("important_words", [])
         }
     except HTTPException:
         raise
@@ -161,16 +162,37 @@ async def query_rag(
             logger.warning(f"Failed to track session in database: {e}")
     
     # 2️⃣ Query expansion (optional - requires query_expansion module)
+    # Always try to get important words, even if query expansion is disabled
     expanded_query = question
-    if query_expansion_enabled:
-        try:
-            from app.query_expansion.tax_vocabulary import expand_query
-            expanded_query = expand_query(question)
-            logger.info(f"Query expanded: {question} -> {expanded_query}")
-        except ImportError:
-            logger.warning("Query expansion module not available")
-        except Exception as e:
-            logger.warning(f"Query expansion failed: {e}")
+    important_words = []
+    try:
+        from app.query_expansion.tax_vocabulary import expand_query as expand_query_func
+        expansion_result = expand_query_func(question)
+        if isinstance(expansion_result, dict):
+            # New format with important_words
+            important_words = expansion_result.get("important_words", [])
+            expanded_queries = expansion_result.get("expanded_queries", [])
+            if expanded_queries and query_expansion_enabled:
+                # Use first expanded query or original
+                expanded_query = expanded_queries[0] if expanded_queries else question
+                logger.info(f"✅ Query expanded: {question} -> {expanded_query}")
+            else:
+                expanded_query = question
+            if important_words:
+                logger.info(f"✅ Extracted {len(important_words)} important words for highlighting")
+        else:
+            # Old format (string)
+            if query_expansion_enabled and expansion_result and expansion_result != question:
+                expanded_query = expansion_result
+                logger.info(f"✅ Query expanded: {question} -> {expanded_query}")
+            else:
+                expanded_query = question
+    except ImportError as e:
+        logger.warning(f"⚠️ Query expansion module not available: {e}")
+        expanded_query = question
+    except Exception as e:
+        logger.error(f"❌ Query expansion failed: {e}", exc_info=True)
+        expanded_query = question
     
     # 3️⃣ Embed question
     query_embedding = await asyncio.to_thread(
@@ -274,8 +296,11 @@ async def query_rag(
                     llm_result = call_openrouter_chat(prompt, api_key, model)
                     answer = llm_result.get("content", "")
                     # Clean markdown formatting from response
-                    from app.services.llm_service import clean_markdown_formatting
+                    from app.services.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
                     answer = clean_markdown_formatting(answer)
+                    # Highlight important words and titles
+                    if important_words:
+                        answer = highlight_answer_with_keywords(answer, important_words)
                     llm_model = llm_result.get("model", model)
                     logger.info(f"✅ LLM response received ({len(answer)} chars)")
                 except HTTPException as http_err:
@@ -366,6 +391,7 @@ async def query_rag(
     return {
         "question": question,
         "answer": answer,
+        "important_words": important_words,
         "chunks": [
             {
                 "id": c.get("id"),

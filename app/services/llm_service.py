@@ -3,24 +3,29 @@ LLM service - Language detection and prompt creation.
 """
 import re
 import logging
+from typing import List, Optional
 
 logger = logging.getLogger("fintax")
 
 
 def clean_markdown_formatting(text: str) -> str:
-    """Remove unwanted markdown formatting symbols while preserving bullet points."""
+    """Remove unwanted markdown formatting symbols while preserving bold keywords and bullet points."""
     if not text:
         return text
     
     # Remove markdown headings (###, ##, #)
     text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
     
-    # Remove markdown bold/italic markers (**text**, __text__, *text*, _text_)
-    # But preserve the text content
-    text = re.sub(r'\*\*([^*]+)\*\*', r'\1', text)  # Remove **bold**
+    # PRESERVE bold markers (**text**) for important keywords - keep them as is
+    # Remove other markdown bold/italic markers (__text__, *text*, _text_)
     text = re.sub(r'__([^_]+)__', r'\1', text)  # Remove __bold__
-    text = re.sub(r'\*([^*]+)\*', r'\1', text)  # Remove *italic*
-    text = re.sub(r'_([^_]+)_', r'\1', text)  # Remove _italic_
+    # Don't remove **bold** - preserve it for keywords
+    # Remove italic markers that are not part of **bold**
+    text = re.sub(r'(?<!\*)\*([^*]+?)(?!\*)\*', r'\1', text)  # Remove *italic* but not **bold**
+    text = re.sub(r'(?<!_)_([^_]+?)(?!_)_', r'\1', text)  # Remove _italic_ but not __bold__
+    
+    # Convert bullet points from "- " to "• " (bullet character)
+    text = re.sub(r'^(\s*)-\s+', r'\1• ', text, flags=re.MULTILINE)
     
     # Remove markdown code blocks (```code```)
     text = re.sub(r'```[^`]*```', '', text, flags=re.DOTALL)
@@ -136,25 +141,97 @@ INSTRUCTIONS (FOLLOW THESE CAREFULLY):
 1. PRIORITIZE CONTEXT: If context from the knowledge base is provided above, you MUST use it as the primary source for your answer. Reference specific details from the context.
 2. COMBINE KNOWLEDGE: If the context provides partial information, combine it with your general tax knowledge to give a complete, comprehensive answer.
 3. BE SPECIFIC: Provide specific, practical, and actionable advice. Include relevant numbers, percentages, dates, and procedures when available.
-4. FORMAT STRUCTURE - USE PLAIN TEXT ONLY (NO MARKDOWN):
+4. FORMAT STRUCTURE - USE PLAIN TEXT WITH SELECTIVE FORMATTING:
    - Start with an introductory paragraph explaining the topic
    - Use numbered sections (1., 2., 3.) for main categories/topics - write them as plain text like "1. Topic Name:"
-   - Under each numbered section, use bullet points (-) for sub-items
-   - DO NOT use markdown formatting symbols like ###, ##, #, **, __, *, _, `, [], etc.
-   - DO NOT use markdown headings (###, ##, #) - use plain numbered sections instead
-   - Write in plain text format only
+   - Under each numbered section, use bullet points with bullet character (•) for sub-items, NOT dash (-)
+   - IMPORTANT: Use **keyword** format to make important keywords and terms bold (e.g., **GST**, **CGST**, **SGST**, **IGST**, **VAT**, **tax**, etc.)
+   - Make section titles bold using **Title:** format (e.g., "**1. What is GST?**" or "**2. Types of GST:**")
+   - DO NOT use other markdown formatting symbols like ###, ##, #, __, `, [], etc.
+   - DO NOT use markdown headings (###, ##, #) - use plain numbered sections with bold titles instead
 5. FORMATTING RULES:
-   - Use simple bullet points with dash (-) for lists
+   - Use bullet character (•) for bullet points, NOT dash (-)
    - Use numbered lists (1., 2., 3.) for main sections
-   - Write section titles as plain text (e.g., "1. Types of GST:" not "### 1. Types of GST:")
-   - Do NOT use any markdown symbols (#, *, _, `, [], etc.)
+   - Make section titles bold using **Title:** format (e.g., "**1. Types of GST:**")
+   - Make important keywords and technical terms bold using **keyword** format throughout the answer
+   - Do NOT use other markdown symbols (#, __, `, [], etc.) except ** for bold
 6. SHOW CALCULATIONS: If discussing calculations or formulas, show the methodology step-by-step.
 7. CRITICAL - ALWAYS RESPOND: You MUST always provide a response. Never say you cannot answer or that you don't have information.
 8. CRITICAL - LANGUAGE: Respond COMPLETELY in English by default. If the user explicitly provided a different language (for example, 'tamil'), follow that preference and respond in that language.
-9. CRITICAL - NO MARKDOWN: Do NOT use markdown formatting. Write in plain text only. No ###, ##, #, **, __, *, _, `, [], or any other markdown symbols.
+9. CRITICAL - FORMATTING: Use **keyword** format ONLY for bold keywords and section titles. Use bullet character (•) for bullets. Do NOT use other markdown symbols (###, ##, #, __, `, [], etc.).
 10. MINIMUM LENGTH: Your response must be at least 50 words and provide substantial, detailed information.
 
-Now provide your detailed answer in plain text format (no markdown symbols) in the same language as the question:
+Now provide your detailed answer using bullet character (•) for bullets and **keyword** format for bold keywords and section titles, in the same language as the question:
 """
     return prompt
+
+
+def highlight_answer_with_keywords(answer: str, important_words: Optional[List[str]] = None) -> str:
+    """
+    Highlight titles and important keywords in the answer.
+    
+    Args:
+        answer: The answer text to format
+        important_words: List of important words to highlight
+    
+    Returns:
+        Formatted answer with highlighted titles and keywords
+    """
+    if not answer:
+        return answer
+    
+    if not important_words:
+        important_words = []
+    
+    # Convert important words to lowercase for case-insensitive matching
+    important_words_lower = [word.lower() for word in important_words if word and len(word) > 2]
+    
+    if not important_words_lower:
+        return answer
+    
+    # First, ensure titles are bold (lines starting with numbers like "1.", "2.", etc.)
+    lines = answer.split('\n')
+    processed_lines = []
+    
+    for line in lines:
+        stripped = line.strip()
+        # Check if line is a title (starts with number followed by text)
+        if re.match(r'^\d+\.\s+.+', stripped):
+            # Make sure title is bold
+            if not stripped.startswith('**'):
+                # Extract the number and title text
+                match = re.match(r'^(\d+\.\s+)(.+)', stripped)
+                if match:
+                    processed_lines.append(f"**{match.group(1)}{match.group(2)}**")
+                else:
+                    processed_lines.append(f"**{stripped}**")
+            else:
+                processed_lines.append(line)
+        else:
+            processed_lines.append(line)
+    
+    answer = '\n'.join(processed_lines)
+    
+    # Highlight important keywords (case-insensitive, whole words only)
+    # Sort by length (longest first) to avoid partial matches
+    important_words_lower.sort(key=len, reverse=True)
+    
+    for imp_word in important_words_lower:
+        if len(imp_word) > 2:
+            # Escape special regex characters
+            escaped_word = re.escape(imp_word)
+            # Match whole word (case-insensitive), but not if already in ** markers
+            pattern = r'(?<!\*)\b(' + escaped_word + r')\b(?!\*)'
+            
+            def replace_func(match):
+                matched_text = match.group(1)
+                # Check if already bold
+                start_pos = match.start()
+                if start_pos > 1 and answer[start_pos-2:start_pos+len(matched_text)+2].count('**') >= 2:
+                    return matched_text
+                return f"**{matched_text}**"
+            
+            answer = re.sub(pattern, replace_func, answer, flags=re.IGNORECASE)
+    
+    return answer
 

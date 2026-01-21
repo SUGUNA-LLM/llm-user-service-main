@@ -221,6 +221,22 @@
             text-decoration: none;
         }
         
+        /* Highlighting styles for important keywords and titles */
+        .answer-content strong {
+            font-weight: bold;
+        }
+        
+        /* Special styling for titles (lines starting with numbers) */
+        .answer-content .answer-title {
+            font-weight: bold;
+            background-color: #d1ecf1;
+            padding: 4px 8px;
+            border-radius: 4px;
+            color: #0c5460;
+            display: inline-block;
+            margin: 10px 0 5px 0;
+        }
+        
         .answer-content ul, .answer-content ol {
             margin: 10px 0 10px 20px;
         }
@@ -1084,8 +1100,9 @@
                     
                     // Use answer field (new format) or reply field (backward compatibility)
                     const answerText = data.answer || data.reply || '';
+                    const importantWords = data.important_words || [];
                     
-                    html += `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(answerText)}</div>`;
+                    html += `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(answerText, importantWords)}</div>`;
                     
                     // Show context info if available
                     if (data.context_used === false) {
@@ -1104,7 +1121,8 @@
                         responseDiv.innerHTML = `<div class="error"><strong>Error:</strong> ${data.error}</div>`;
                     } else if (data.reply) {
                         // Backward compatibility with old format
-                        let html = `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(data.reply)}</div>`;
+                        const importantWords = data.important_words || [];
+                        let html = `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(data.reply, importantWords)}</div>`;
                         if (!data.context_used) {
                             html += `<br><small><em>Note: Answer generated from general knowledge (context unavailable)</em></small>`;
                         }
@@ -1121,20 +1139,75 @@
             }
         }
         
-        function formatAnswer(text) {
-            // Enhanced formatting for better readability - keep it clean and simple
-            return text
-                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                .replace(/\*(.*?)\*/g, '<em>$1</em>')
-                // Remove emojis and symbols that might cause issues
-                .replace(/[✅🔹📘⚡💰💡🧾🧮📊📩📗❓]/g, '')
-                // Remove any markdown-style links that might cause underlines
-                .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-                // Convert newlines to line breaks (do this after other replacements)
-                .replace(/\n/g, '<br>')
-                // Clean up multiple spaces but preserve line breaks
-                .replace(/[ \t]+/g, ' ')
-                .trim();
+        function formatAnswer(text, importantWords = []) {
+            if (!text) return '';
+            
+            // Enhanced formatting for better readability with highlighting
+            let formatted = text;
+            
+            // First, handle titles (lines starting with numbers like "1.", "2.", etc.)
+            const lines = formatted.split('\n');
+            const processedLines = lines.map(line => {
+                const trimmed = line.trim();
+                // Check if line is a title (starts with number followed by text)
+                if (/^\d+\.\s+.+/.test(trimmed)) {
+                    // Extract the title text (remove ** if present)
+                    const titleText = trimmed.replace(/\*\*/g, '');
+                    return `<div class="answer-title">${titleText}</div>`;
+                }
+                return line;
+            });
+            formatted = processedLines.join('\n');
+            
+            // Convert bold markdown (**text**) to HTML strong with highlighting
+            formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            
+            // Highlight important keywords (if provided)
+            if (importantWords && importantWords.length > 0) {
+                // Sort by length (longest first) to avoid partial matches
+                const sortedWords = [...importantWords].sort((a, b) => b.length - a.length);
+                
+                sortedWords.forEach(word => {
+                    if (word && word.length > 2) {
+                        // Escape special regex characters
+                        const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                        // Match whole word (case-insensitive), but avoid replacing if already in tags
+                        const regex = new RegExp(`\\b(${escapedWord})\\b`, 'gi');
+                        formatted = formatted.replace(regex, (match, p1, offset) => {
+                            // Check if already inside HTML tags
+                            const before = formatted.substring(Math.max(0, offset - 20), offset);
+                            const after = formatted.substring(offset + match.length, offset + match.length + 20);
+                            if (before.includes('<strong>') && after.includes('</strong>')) {
+                                return match; // Already highlighted
+                            }
+                            if (before.includes('<') && !before.includes('>')) {
+                                return match; // Inside opening tag
+                            }
+                            return `<strong>${p1}</strong>`;
+                        });
+                    }
+                });
+            }
+            
+            // Convert bullet points from "- " to "• " (bullet character)
+            formatted = formatted.replace(/^(\s*)-\s+/gm, '$1• ');
+            
+            // Convert remaining single * to italic (but not if it's part of ** or <strong>)
+            formatted = formatted.replace(/(?<!\*)\*([^*<]+?)(?!\*)\*/g, '<em>$1</em>');
+            
+            // Remove emojis and symbols that might cause issues
+            formatted = formatted.replace(/[✅🔹📘⚡💰💡🧾🧮📊📩📗❓]/g, '');
+            
+            // Remove any markdown-style links that might cause underlines
+            formatted = formatted.replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1');
+            
+            // Convert newlines to line breaks (do this after other replacements)
+            formatted = formatted.replace(/\n/g, '<br>');
+            
+            // Clean up multiple spaces but preserve line breaks
+            formatted = formatted.replace(/[ \t]+/g, ' ').trim();
+            
+            return formatted;
         }
         
         // Allow Enter key to send messages (with Shift+Enter for new line)

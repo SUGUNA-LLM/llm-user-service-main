@@ -270,8 +270,12 @@
         function formatAnswer(text) {
             if (!text) return '';
             return text
+                // Convert bold markdown (**text**) to HTML bold - do this first before other * replacements
                 .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-                .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                // Convert bullet points from "- " to "• " (bullet character)
+                .replace(/^(\s*)-\s+/gm, '$1• ')
+                // Convert remaining single * to italic (but not if it's part of **)
+                .replace(/(?<!\*)\*([^*]+?)(?!\*)\*/g, '<em>$1</em>')
                 .replace(/\n/g, '<br>');
         }
 
