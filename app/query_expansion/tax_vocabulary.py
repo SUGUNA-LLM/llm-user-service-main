@@ -17,8 +17,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # --------------------------------------------------
-# FastAPI App
+# FastAPI App (optional - can be used as standalone service)
 # --------------------------------------------------
+# Note: This FastAPI app is created but won't interfere with imports
+# The expand_query function can be used independently
 app = FastAPI(
     title="Tax Query Expansion Service",
     description="GST & Tax Query Expansion API",
@@ -11037,63 +11039,64 @@ def generate_suggestions(query: str, entities: Dict[str, List[str]]) -> List[str
     return s[:5]
 
 # --------------------------------------------------
-# API Endpoints
+# API Endpoints (only registered if app exists)
 # --------------------------------------------------
-@app.get("/", response_model=HealthResponse)
-async def root():
-    return HealthResponse(
-        status="running",
-        version="3.1.0",
-        total_synonyms=len(TAX_SYNONYMS),
-        total_patterns=len(QUERY_EXPANSION_PATTERNS),
-        total_sections=len(GST_SECTIONS),
-        total_rules=len(GST_RULES),
-        total_forms=len(GST_FORMS),
-        timestamp=datetime.now().isoformat()
-    )
-
-@app.get("/health", response_model=HealthResponse)
-async def health():
-    return await root()
-
-@app.post("/expand", response_model=QueryResponse)
-async def expand(req: QueryRequest):
-    start = time.time()
-    try:
-        normalized = normalize_query(req.query)
-        entities, details = extract_entities(normalized)
-        expansions = []
-        strategies = []
-
-        if req.strategy == ExpansionStrategy.SYNONYM:
-            expansions = synonym_expansion(normalized, req.max_expansions)
-            strategies.append("synonym")
-        elif req.strategy == ExpansionStrategy.PATTERN:
-            expansions = pattern_expansion(normalized, req.max_expansions)
-            strategies.append("pattern")
-        elif req.strategy == ExpansionStrategy.CONTEXTUAL:
-            expansions = contextual_expansion(normalized, entities, req.max_expansions)
-            strategies.append("contextual")
-        else:
-            expansions = hybrid_expansion(normalized, entities, req.max_expansions)
-            strategies = ["synonym", "pattern", "contextual"]
-
-        primary, secondary = get_keywords(normalized, entities)
-        suggestions = generate_suggestions(normalized, entities)
-
-        return QueryResponse(
-            original_query=req.query,
-            expanded_queries=expansions,
-            primary_keywords=primary,
-            secondary_keywords=secondary,
-            detected_entities=entities,
-            entity_details=details,
-            suggestions=suggestions,
-            expansion_strategies_used=strategies,
-            total_expansions=len(expansions),
-            processing_time_ms=round((time.time() - start) * 1000, 2),
+if app is not None:
+    @app.get("/", response_model=HealthResponse)
+    async def root():
+        return HealthResponse(
+            status="running",
+            version="3.1.0",
+            total_synonyms=len(TAX_SYNONYMS),
+            total_patterns=len(QUERY_EXPANSION_PATTERNS),
+            total_sections=len(GST_SECTIONS),
+            total_rules=len(GST_RULES),
+            total_forms=len(GST_FORMS),
             timestamp=datetime.now().isoformat()
         )
-    except Exception:
-        logger.exception("Expansion failed")
-        raise HTTPException(status_code=500, detail="Expansion failed")
+
+    @app.get("/health", response_model=HealthResponse)
+    async def health():
+        return await root()
+
+    @app.post("/expand", response_model=QueryResponse)
+    async def expand(req: QueryRequest):
+        start = time.time()
+        try:
+            normalized = normalize_query(req.query)
+            entities, details = extract_entities(normalized)
+            expansions = []
+            strategies = []
+
+            if req.strategy == ExpansionStrategy.SYNONYM:
+                expansions = synonym_expansion(normalized, req.max_expansions)
+                strategies.append("synonym")
+            elif req.strategy == ExpansionStrategy.PATTERN:
+                expansions = pattern_expansion(normalized, req.max_expansions)
+                strategies.append("pattern")
+            elif req.strategy == ExpansionStrategy.CONTEXTUAL:
+                expansions = contextual_expansion(normalized, entities, req.max_expansions)
+                strategies.append("contextual")
+            else:
+                expansions = hybrid_expansion(normalized, entities, req.max_expansions)
+                strategies = ["synonym", "pattern", "contextual"]
+
+            primary, secondary = get_keywords(normalized, entities)
+            suggestions = generate_suggestions(normalized, entities)
+
+            return QueryResponse(
+                original_query=req.query,
+                expanded_queries=expansions,
+                primary_keywords=primary,
+                secondary_keywords=secondary,
+                detected_entities=entities,
+                entity_details=details,
+                suggestions=suggestions,
+                expansion_strategies_used=strategies,
+                total_expansions=len(expansions),
+                processing_time_ms=round((time.time() - start) * 1000, 2),
+                timestamp=datetime.now().isoformat()
+            )
+        except Exception:
+            logger.exception("Expansion failed")
+            raise HTTPException(status_code=500, detail="Expansion failed")

@@ -1,144 +1,1110 @@
 """
-Prompt templates for different query types and scenarios.
+prompt_templates.py
+
+Professional Prompt Template Library for Tax, GST, and Accounting Chatbots
+with FastAPI Integration
+
+Supports 25+ prompt types (Tax, GST, Accounting, TDS, Audit, Law, FAQ, etc.)
+Plain-text formatted prompts suitable for professional output.
+Compatible with RAG or standard LLM chatbots and ready for Flask / FastAPI integration.
 """
-from typing import Optional
+
+from typing import List, Dict, Any, Optional
+from fastapi import FastAPI, HTTPException, Query, Body
+from pydantic import BaseModel
+import json
+
+# --------------------------------------------------------------------
+# 🔹 Helper Functions
+# --------------------------------------------------------------------
+
+def bullet_list(items: List[str], symbol: str = "-") -> str:
+    """Return bullet-style formatted list using plain text bullets."""
+    return "\n".join([f"{symbol} {item}" for item in items])
 
 
-def get_prompt_template(query_type: Optional[str] = None) -> dict:
+def emoji_list(items: List[str], emoji: str = "") -> str:
+    """Return a plain list (kept for compatibility). No emojis are added.
+
+    Note: This function preserves the previous API but returns plain text lines.
     """
-    Get prompt template based on query type.
-    
-    Args:
-        query_type: Type of query (e.g., 'definition', 'calculation', 'procedure', 'comparison', 'general')
-    
-    Returns:
-        Dictionary with template components
-    """
-    templates = {
-        "definition": {
-            "instruction": """
-CRITICAL FORMATTING REQUIREMENTS FOR DEFINITION QUERIES:
-1. Start with a clear, concise definition of the term or concept
-2. Use **keyword** format to bold the main term being defined
-3. Provide context and background information
-4. Use bullet points (•) to list key characteristics or features
-5. Include relevant examples or use cases
-6. Make section titles bold using **Title:** format
-""",
-            "structure": "definition-focused"
+    return "\n".join([f"- {item}" for item in items])
+
+
+def numbered_list(items: List[str], symbol: str = "") -> str:
+    """Return a simple numbered list in plain text."""
+    return "\n".join([f"{i+1}. {item}" for i, item in enumerate(items)])
+
+
+# --------------------------------------------------------------------
+# 🔹 Pydantic Models for FastAPI
+# --------------------------------------------------------------------
+
+class PromptRequest(BaseModel):
+    """Model for prompt generation requests."""
+    template_id: str
+    parameters: Dict[str, Any] = {}
+
+class BuildPromptRequest(BaseModel):
+    """Model for build_prompt requests."""
+    template_name: str = "general"
+    context: str = ""
+    question: str = ""
+    examples_count: int = 1
+    require_chain_of_thought: bool = False
+    use_query_expansion: bool = False
+
+class TemplateInfo(BaseModel):
+    """Model for template information."""
+    id: str
+    category: str
+    title: str
+    description: str
+    required_fields: List[str]
+    example_input: Dict[str, Any]
+
+# --------------------------------------------------------------------
+# 🔹 Prompt Library (25+ templates)
+# --------------------------------------------------------------------
+PROMPT_LIBRARY = [
+    # 1. General Q&A
+    {
+        "id": "qa",
+        "category": "General Q&A",
+        "title": "General Tax and GST Question Answer",
+        "description": "Answer general tax queries with examples and legal citations",
+        "required_fields": ["user_query"],
+        "template": (
+            "You are a professional tax and accounting expert.\n"
+            "Answer the question using clear, concise bullet points and cite any law sections if relevant.\n\n"
+            "Question:\n{user_query}\n\n"
+            "Answer Format:\n{answer_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "answer_format": bullet_list([
+                "Main Answer",
+                "Applicable Section/Rule",
+                "Example",
+                "Quick Tip"
+            ])
         },
-        "calculation": {
-            "instruction": """
-CRITICAL FORMATTING REQUIREMENTS FOR CALCULATION QUERIES:
-1. Clearly state the formula or calculation method using **Formula:** format
-2. Break down the calculation step-by-step
-3. Use bullet points (•) for each step
-4. Bold important numbers, percentages, and key terms using **keyword** format
-5. Provide a worked example if applicable
-6. Include relevant conditions or exceptions
-""",
-            "structure": "calculation-focused"
-        },
-        "procedure": {
-            "instruction": """
-CRITICAL FORMATTING REQUIREMENTS FOR PROCEDURE QUERIES:
-1. List steps in a numbered or bulleted format using • for bullets
-2. Bold important action items and key terms using **keyword** format
-3. Use **Step X:** format for major steps
-4. Include prerequisites, required documents, or conditions
-5. Mention timelines, deadlines, or processing times
-6. Provide relevant contact information or resources if applicable
-""",
-            "structure": "procedure-focused"
-        },
-        "comparison": {
-            "instruction": """
-CRITICAL FORMATTING REQUIREMENTS FOR COMPARISON QUERIES:
-1. Use a clear comparison structure
-2. Bold the items being compared using **Item:** format
-3. Use bullet points (•) to list differences or similarities
-4. Create clear sections for each item being compared
-5. Highlight key differences using bold keywords
-6. Use tables or structured lists when appropriate
-""",
-            "structure": "comparison-focused"
-        },
-        "general": {
-            "instruction": """
-CRITICAL FORMATTING REQUIREMENTS FOR GENERAL QUERIES:
-1. Provide comprehensive information on the topic
-2. Use numbered sections (1., 2., 3.) for main categories
-3. Use bullet points (•) for sub-items under each section
-4. Bold important keywords and technical terms using **keyword** format
-5. Make section titles bold using **Title:** format
-6. Include relevant examples, dates, percentages, and specific details
-""",
-            "structure": "general"
+        "example_input": {
+            "user_query": "What is the GST rate for restaurant services?",
         }
-    }
+    },
     
-    return templates.get(query_type, templates["general"])
+    # ======================================================
+    #  RAG TEMPLATE (STRICT UI FORMAT)
+    # ======================================================
+    {
+        "id": "rag",
+        "category": "Retrieval (RAG)",
+        "title": "Structured UI Answer Format",
+        "description": "Forces UI format: Answer → Sections → Bullet points",
+        "required_fields": ["user_query", "retrieved_context"],
+        "template": (
+            "You are a senior Indian Tax, GST, and Compliance Advisor.\n\n"
+
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+
+            "STRICT OUTPUT RULES (MUST FOLLOW EXACTLY):\n"
+            "1. Start with the word **Answer:** on its own line.\n"
+            "2. Next line: a short paragraph summarizing the answer.\n"
+            "3. Then create numbered sections like:\n"
+            "   1. Section Title\n"
+            "   2. Section Title\n"
+            "4. Under each section use bullet symbol '• ' before each point.\n"
+            "5. Leave ONE blank line between sections.\n"
+            "5a. Leave ONE blank line between each section title and its first bullet point.\n"
+            "6. Bold key terms, dates, document names, notifications, section numbers.\n"
+            "7. DO NOT use dashes (-) as bullets.\n"
+            "8. DO NOT show citations like [Source].\n\n"
+
+            "If context does not contain answer, write:\n"
+            "\"Information not available in the provided knowledge base.\"\n\n"
+
+            "Now produce the final formatted answer."
+        ),
+        "default_params": {}
+    },
+    
+    # 3. Section Reference
+    {
+        "id": "section_reference",
+        "category": "Law Reference",
+        "title": "Explain Tax Section",
+        "description": "Detailed explanation of specific tax section",
+        "required_fields": ["section_number"],
+        "template": (
+            "Provide a clear explanation for the following tax section.\n\n"
+            "Section: {section_number}\n\nPlease provide:\n{section_items}\n\nAnswer:"
+        ),
+        "default_params": {
+            "section_items": bullet_list([
+                "Act Name",
+                "Key Provision",
+                "Applicability",
+                "Example Case",
+                "Latest Amendment"
+            ])
+        },
+        "example_input": {
+            "section_number": "Section 80C (Income Tax Act)",
+        }
+    },
+    
+    # 4. Law Reference
+    {
+        "id": "law_reference",
+        "category": "Act & Law",
+        "title": "Identify Relevant Act or Law",
+        "description": "Find applicable laws for query",
+        "required_fields": ["user_query"],
+        "template": (
+            "Identify the law(s) or act(s) applicable to this query.\n\nQuery: {user_query}\n\n"
+            "Return:\n{law_items}\n\nAnswer:"
+        ),
+        "default_params": {
+            "law_items": bullet_list([
+                "Relevant Act Name",
+                "Section Reference",
+                "Summary",
+                "Practical Implication"
+            ])
+        },
+        "example_input": {
+            "user_query": "Explain TDS deduction on rent payment.",
+        }
+    },
+    
+    # 5. FAQ
+    {
+        "id": "faq",
+        "category": "Common Queries",
+        "title": "Frequently Asked Question Prompt",
+        "description": "Quick FAQ responses",
+        "required_fields": ["faq_query"],
+        "template": (
+            "Answer this FAQ briefly with 3-4 points.\n\nQuestion:\n{faq_query}\n\n{faq_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "faq_format": bullet_list([
+                "Short Answer",
+                "Applicable Rule",
+                "Example",
+                "Pro Tip"
+            ])
+        },
+        "example_input": {
+            "faq_query": "What is the GST registration threshold limit?",
+        }
+    },
+    
+    # 6. GST Process
+    {
+        "id": "gst_process",
+        "category": "GST",
+        "title": "Explain GST Filing Process",
+        "description": "Step-by-step GST process explanation",
+        "required_fields": ["topic"],
+        "template": (
+            "Explain the step-by-step process for {topic}.\n\nInclude:\n{process_steps}\n\nAnswer:"
+        ),
+        "default_params": {
+            "process_steps": numbered_list([
+                "Prerequisites",
+                "Portal Steps",
+                "Form Fields",
+                "Submission & Confirmation",
+            ])
+        },
+        "example_input": {
+            "topic": "Filing GSTR-3B",
+        }
+    },
+    
+    # 7. Computation
+    {
+        "id": "computation",
+        "category": "Computation",
+        "title": "Tax or GST Calculation",
+        "description": "Perform tax/GST calculations",
+        "required_fields": ["financial_data"],
+        "template": (
+            "You are a tax calculator. Compute using values below.\n\nInputs:\n{financial_data}\n\n"
+            "{compute_format}\n\nProvide full calculation steps and final amount."
+        ),
+        "default_params": {
+            "compute_format": bullet_list([
+                "Formula Used",
+                "Step-by-Step Calculation",
+                "Final Answer",
+                "Explanation"
+            ])
+        },
+        "example_input": {
+            "financial_data": "Base = 10,000; GST rate = 18%",
+        }
+    },
+    
+    # 8. Advisory
+    {
+        "id": "advisory",
+        "category": "Consulting",
+        "title": "Tax Planning or Advisory",
+        "description": "Professional tax advisory service",
+        "required_fields": ["client_context", "user_query"],
+        "template": (
+            "Provide advisory based on the client information and question.\n\n"
+            "Client Info:\n{client_context}\n\nQuestion:\n{user_query}\n\n"
+            "{advisory_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "advisory_format": bullet_list([
+                "Summary",
+                "Action Plan",
+                "Tax Saving Tip"
+            ])
+        },
+        "example_input": {
+            "client_context": "Turnover 70L, online seller, GST registered",
+            "user_query": "Should I choose composition scheme?",
+        }
+    },
+    
+    # 9. Notice Interpretation
+    {
+        "id": "notice_interpret",
+        "category": "Compliance",
+        "title": "Interpret Tax or GST Notice",
+        "description": "Explain and interpret tax notices",
+        "required_fields": ["notice_text"],
+        "template": (
+            "Interpret the following notice.\n\nNotice Text:\n{notice_text}\n\n{notice_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "notice_format": bullet_list([
+                "Issuer",
+                "Reason",
+                "Required Action",
+                "Deadline"
+            ])
+        },
+        "example_input": {
+            "notice_text": "Mismatch between GSTR-3B and GSTR-2A.",
+        }
+    },
+    
+    # 10. Income Tax Process
+    {
+        "id": "income_tax_process",
+        "category": "Income Tax",
+        "title": "Income Tax Filing Process",
+        "description": "ITR filing walkthrough",
+        "required_fields": ["taxpayer_type"],
+        "template": (
+            "Explain the ITR filing and refund process step-by-step for this taxpayer type.\n\n"
+            "Taxpayer Type: {taxpayer_type}\n\n"
+            "Include:\n{itr_steps}\n\nAnswer:"
+        ),
+        "default_params": {
+            "itr_steps": numbered_list([
+                "Applicable ITR Form",
+                "Documents Required",
+                "Filing Steps",
+                "Verification Process",
+                "Refund Timeline"
+            ])
+        },
+        "example_input": {
+            "taxpayer_type": "Individual (salaried)"
+        }
+    },
+    
+    # 11. Definition
+    {
+        "id": "definition",
+        "category": "Definition",
+        "title": "Define Tax/GST Term",
+        "description": "Explain technical terminology",
+        "required_fields": ["term"],
+        "template": (
+            "Define the following tax/GST term clearly.\n\n"
+            "Term: {term}\n\n"
+            "Provide:\n{definition_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "definition_format": bullet_list([
+                "Simple Definition",
+                "Legal Meaning",
+                "Practical Example",
+                "Related Terms"
+            ])
+        },
+        "example_input": {
+            "term": "Input Tax Credit (ITC)"
+        }
+    },
+    
+    # 12. Summary
+    {
+        "id": "summary",
+        "category": "Summarization",
+        "title": "Summarize Tax Circular/Notification",
+        "description": "Condense lengthy tax documents",
+        "required_fields": ["document_text"],
+        "template": (
+            "Summarize the following tax document.\n\n"
+            "Document:\n{document_text}\n\n"
+            "Summary Format:\n{summary_format}\n\nSummary:"
+        ),
+        "default_params": {
+            "summary_format": bullet_list([
+                "Document Type & Number",
+                "Date & Effective From",
+                "Key Changes",
+                "Impact on Taxpayers",
+                "Action Required"
+            ])
+        },
+        "example_input": {
+            "document_text": "Circular No. 123/2024 regarding GST rate changes..."
+        }
+    },
+    
+    # 13. Classification
+    {
+        "id": "classification",
+        "category": "Classification",
+        "title": "Classify Query Domain",
+        "description": "Categorize tax queries",
+        "required_fields": ["user_query"],
+        "template": (
+            "Classify this query into the appropriate tax domain.\n\n"
+            "Query: {user_query}\n\n"
+            "Available Domains:\n{domains}\n\n"
+            "Return: Domain name and confidence score.\n\nClassification:"
+        ),
+        "default_params": {
+            "domains": bullet_list([
+                "Income Tax",
+                "GST",
+                "TDS/TCS",
+                "Corporate Tax",
+                "Customs & Excise",
+                "International Tax"
+            ])
+        },
+        "example_input": {
+            "user_query": "How to claim HRA exemption?"
+        }
+    },
+    
+    # 14. Procedure
+    {
+        "id": "procedure",
+        "category": "Process",
+        "title": "Registration/Filing Procedure",
+        "description": "Step-by-step process guide",
+        "required_fields": ["process_name"],
+        "template": (
+            "Explain the complete procedure for: {process_name}\n\n"
+            "Include:\n{procedure_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "procedure_format": numbered_list([
+                "Eligibility Criteria",
+                "Documents Required",
+                "Step-by-step Process",
+                "Timeline",
+                "Common Mistakes to Avoid"
+            ])
+        },
+        "example_input": {
+            "process_name": "GST Registration"
+        }
+    },
+    
+    # 15. Document Extract
+    {
+        "id": "document_extract",
+        "category": "Document Parsing",
+        "title": "Extract Data from Invoice/Return",
+        "description": "Parse structured data",
+        "required_fields": ["document_content"],
+        "template": (
+            "Extract key information from this document.\n\n"
+            "Document:\n{document_content}\n\n"
+            "Extract:\n{extract_fields}\n\n"
+            "Return in JSON format.\n\nExtracted Data:"
+        ),
+        "default_params": {
+            "extract_fields": bullet_list([
+                "Invoice Number",
+                "Date",
+                "GSTIN",
+                "Taxable Amount",
+                "GST Amount (CGST/SGST/IGST)",
+                "Total Amount"
+            ])
+        },
+        "example_input": {
+            "document_content": "Tax Invoice\nNo: INV/2024/001\nDate: 15-01-2024..."
+        }
+    },
+    
+    # 16. Error Help
+    {
+        "id": "error_help",
+        "category": "Error Help",
+        "title": "Portal Error Resolution",
+        "description": "Fix tax portal errors",
+        "required_fields": ["error_message"],
+        "template": (
+            "Diagnose and provide solution for this error.\n\n"
+            "Error: {error_message}\n"
+            "Error Code: {error_code}\n\n"
+            "Solution:\n{error_format}\n\nAnswer:"
+        ),
+        "default_params": {
+            "error_code": "N/A",
+            "error_format": bullet_list([
+                "Error Meaning",
+                "Common Causes",
+                "Step-by-step Fix",
+                "Prevention Tips"
+            ])
+        },
+        "example_input": {
+            "error_message": "Invalid GSTIN format"
+        }
+    },
+    
+    # 17. Comparison
+    {
+        "id": "comparison",
+        "category": "Comparison",
+        "title": "Compare Tax Regimes/Options",
+        "description": "Side-by-side comparison",
+        "required_fields": ["option_a", "option_b"],
+        "template": (
+            "Compare the following tax options.\n\n"
+            "Option A: {option_a}\n"
+            "Option B: {option_b}\n\n"
+            "Comparison:\n{comparison_format}\n\nAnalysis:"
+        ),
+        "default_params": {
+            "comparison_format": bullet_list([
+                "Key Features",
+                "Tax Rates/Benefits",
+                "Eligibility",
+                "Pros & Cons",
+                "Recommendation"
+            ])
+        },
+        "example_input": {
+            "option_a": "Old Tax Regime",
+            "option_b": "New Tax Regime"
+        }
+    },
+    
+    # 18. Translation/Localization
+    {
+        "id": "translation",
+        "category": "Localization",
+        "title": "Translate Tax Concept",
+        "description": "Explain in regional language",
+        "required_fields": ["concept", "target_language"],
+        "template": (
+            "Explain this tax concept in {target_language}.\n\n"
+            "Concept: {concept}\n\n"
+            "Include:\n{translation_format}\n\nExplanation:"
+        ),
+        "default_params": {
+            "translation_format": bullet_list([
+                "Simple Explanation",
+                "Local Examples",
+                "Common Terms",
+                "Practical Usage"
+            ])
+        },
+        "example_input": {
+            "concept": "Advance Tax",
+            "target_language": "Hindi"
+        }
+    },
+    
+    # 19. Validation
+    {
+        "id": "validation",
+        "category": "Data Validation",
+        "title": "Validate Tax Data",
+        "description": "Check data correctness",
+        "required_fields": ["data_to_validate"],
+        "template": (
+            "Validate this tax data for accuracy and compliance.\n\n"
+            "Data:\n{data_to_validate}\n\n"
+            "Check:\n{validation_rules}\n\nValidation Result:"
+        ),
+        "default_params": {
+            "validation_rules": bullet_list([
+                "Format Correctness",
+                "Legal Compliance",
+                "Calculation Accuracy",
+                "Completeness"
+            ])
+        },
+        "example_input": {
+            "data_to_validate": "GSTIN: 29ABCDE1234F1Z5"
+        }
+    },
+    
+    # 20. Compliance Reminder
+    {
+        "id": "reminder",
+        "category": "Compliance Reminder",
+        "title": "Filing Reminders",
+        "description": "Generate compliance calendar",
+        "required_fields": ["entity_type", "period"],
+        "template": (
+            "Generate filing reminders for {entity_type} for {period}.\n\n"
+            "Include:\n{reminder_format}\n\nReminders:"
+        ),
+        "default_params": {
+            "reminder_format": bullet_list([
+                "Return/Form Name",
+                "Due Date",
+                "Frequency",
+                "Late Fee",
+                "Documents Needed"
+            ])
+        },
+        "example_input": {
+            "entity_type": "Regular Taxpayer",
+            "period": "January 2024"
+        }
+    },
+    
+    # 21. Audit Checklist
+    {
+        "id": "audit_check",
+        "category": "Checklist",
+        "title": "Tax Audit Checklist",
+        "description": "Generate audit points",
+        "required_fields": ["audit_type"],
+        "template": (
+            "Create comprehensive audit checklist for: {audit_type}\n\n"
+            "Checklist:\n{audit_format}\n\nDetailed Checklist:"
+        ),
+        "default_params": {
+            "audit_format": bullet_list([
+                "Document Verification",
+                "Compliance Checks",
+                "Common Issues",
+                "Risk Areas",
+                "Best Practices"
+            ])
+        },
+        "example_input": {
+            "audit_type": "GST Audit"
+        }
+    },
+    
+    # 22. Scenario Simulation
+    {
+        "id": "simulation",
+        "category": "Scenario Simulation",
+        "title": "Tax Impact Simulation",
+        "description": "What-if analysis",
+        "required_fields": ["scenario"],
+        "template": (
+            "Simulate tax outcomes for this scenario.\n\n"
+            "Scenario: {scenario}\n\n"
+            "Analysis:\n{simulation_format}\n\nSimulation Result:"
+        ),
+        "default_params": {
+            "simulation_format": bullet_list([
+                "Base Case",
+                "Alternative Scenarios",
+                "Tax Impact",
+                "Optimal Approach",
+                "Risk Assessment"
+            ])
+        },
+        "example_input": {
+            "scenario": "Switching from Regular to Composition Scheme"
+        }
+    },
+    
+    # 23. Intent Detection
+    {
+        "id": "intent",
+        "category": "Intent Detection",
+        "title": "Detect User Intent",
+        "description": "Identify query purpose",
+        "required_fields": ["user_query"],
+        "template": (
+            "Analyze the intent of this query.\n\n"
+            "Query: {user_query}\n\n"
+            "Identify:\n{intent_format}\n\nIntent Analysis:"
+        ),
+        "default_params": {
+            "intent_format": bullet_list([
+                "Primary Intent",
+                "Secondary Intent",
+                "Required Information",
+                "Suggested Action"
+            ])
+        },
+        "example_input": {
+            "user_query": "How to file ITR for freelancers?"
+        }
+    },
+    
+    # 24. Clarification
+    {
+        "id": "clarification",
+        "category": "Clarification",
+        "title": "Request Missing Information",
+        "description": "Ask clarifying questions",
+        "required_fields": ["incomplete_query"],
+        "template": (
+            "This query needs clarification.\n\n"
+            "Query: {incomplete_query}\n\n"
+            "Ask:\n{clarification_format}\n\nClarifying Questions:"
+        ),
+        "default_params": {
+            "clarification_format": bullet_list([
+                "Missing Information",
+                "Specific Questions",
+                "Context Needed",
+                "Assumptions"
+            ])
+        },
+        "example_input": {
+            "incomplete_query": "Tell me about tax"
+        }
+    },
+    
+    # 25. Reasoning
+    {
+        "id": "reasoning",
+        "category": "Reasoning",
+        "title": "Step-by-step Tax Reasoning",
+        "description": "Detailed logical analysis",
+        "required_fields": ["complex_query"],
+        "template": (
+            "Think step-by-step before answering.\n\n"
+            "Question: {complex_query}\n\n"
+            "Process:\n{reasoning_format}\n\nDetailed Analysis:"
+        ),
+        "default_params": {
+            "reasoning_format": numbered_list([
+                "Understand the Question",
+                "Identify Applicable Laws",
+                "Gather Facts",
+                "Apply Provisions",
+                "Calculate (if needed)",
+                "Draw Conclusion",
+                "Verify Answer"
+            ])
+        },
+        "example_input": {
+            "complex_query": "Can a partnership firm claim both presumptive taxation and audit exemption?"
+        }
+    },
+]
+
+# ==========================================================
+# 🔹 CONNECTOR FUNCTION (USED BY chat.py)
+# ==========================================================
+
+def build_prompt_from_template(template_id: str, params: Dict[str, Any]) -> str:
+    if not template_id:
+        raise ValueError("template_id is required")
+    if not isinstance(params, dict):
+        raise ValueError("params must be dict")
+
+    return get_prompt(template_id, **params)
 
 
-def detect_query_type(question: str) -> str:
+# ==========================================================
+# 🔹 TEMPLATE FETCHER
+# ==========================================================
+
+def get_prompt(template_id: str, **kwargs) -> str:
+    for tpl in PROMPT_LIBRARY:
+        if tpl["id"] == template_id:
+            try:
+                params = tpl.get("default_params", {}).copy()
+                params.update(kwargs)
+                return tpl["template"].format(**params)
+            except KeyError as e:
+                raise ValueError(f"Missing required field: {e.args[0]}")
+    raise ValueError(f"No template found for ID: {template_id}")
+
+
+def get_template_info(template_id: str) -> Optional[Dict[str, Any]]:
     """
-    Detect the type of query based on question content.
+    Get information about a specific template.
+    """
+    for tpl in PROMPT_LIBRARY:
+        if tpl["id"] == template_id:
+            return {
+                "id": tpl["id"],
+                "category": tpl["category"],
+                "title": tpl["title"],
+                "description": tpl["description"],
+                "required_fields": tpl["required_fields"],
+                "example_input": tpl["example_input"]
+            }
+    return None
+
+# --------------------------------------------------------------------
+# 🔹 Dynamic Prompt Builder (General, GST, Income Tax, Calculation)
+# --------------------------------------------------------------------
+
+def build_prompt(template_name: str = "general",
+                 context: str = "",
+                 question: str = "",
+                 examples_count: int = 1,
+                 require_chain_of_thought: bool = False,
+                 use_query_expansion: bool = False) -> str:
+    """
+    Build structured prompt dynamically for specialized templates.
     
     Args:
-        question: The user's question
-    
-    Returns:
-        Query type string
+        template_name: Type of template (general, gst, income_tax, calculation)
+        context: Knowledge base context
+        question: User question
+        examples_count: Number of examples to include
+        require_chain_of_thought: Whether to require reasoning steps
+        use_query_expansion: Whether to use query expansion to enhance the question (optional)
     """
-    question_lower = question.lower()
+    context = context or "No specific context available."
+    question = question or "Please provide an answer."
     
-    # Definition queries
-    definition_keywords = ["what is", "define", "definition", "meaning", "explain", "what does", "what are"]
-    if any(keyword in question_lower for keyword in definition_keywords):
-        return "definition"
-    
-    # Calculation queries
-    calculation_keywords = ["calculate", "calculation", "how much", "formula", "compute", "rate", "percentage", "amount"]
-    if any(keyword in question_lower for keyword in calculation_keywords):
-        return "calculation"
-    
-    # Procedure queries
-    procedure_keywords = ["how to", "procedure", "process", "steps", "method", "way to", "register", "file", "apply"]
-    if any(keyword in question_lower for keyword in procedure_keywords):
-        return "procedure"
-    
-    # Comparison queries
-    comparison_keywords = ["difference", "compare", "vs", "versus", "between", "different", "similar"]
-    if any(keyword in question_lower for keyword in comparison_keywords):
-        return "comparison"
-    
-    # Default to general
-    return "general"
+    # Optionally enhance question with query expansion
+    if use_query_expansion:
+        try:
+            from app.query_expansion.tax_vocabulary import expand_query
+            expansion_result = expand_query(question)
+            if isinstance(expansion_result, dict):
+                expanded_queries = expansion_result.get("expanded_queries", [])
+                if expanded_queries and len(expanded_queries) > 0:
+                    # Use the first expanded query if available
+                    question = expanded_queries[0]
+        except (ImportError, Exception):
+            # If query expansion fails, continue with original question
+            pass
+
+    if template_name == "gst":
+        return _build_gst_prompt(context, question, examples_count, require_chain_of_thought)
+    elif template_name == "income_tax":
+        return _build_income_tax_prompt(context, question, examples_count, require_chain_of_thought)
+    elif template_name == "calculation":
+        return _build_calculation_prompt(context, question, examples_count, require_chain_of_thought)
+    else:
+        return _build_general_prompt(context, question, examples_count, require_chain_of_thought)
 
 
-def enhance_prompt_with_template(base_prompt: str, question: str, query_type: Optional[str] = None) -> str:
-    """
-    Enhance the base prompt with template-specific instructions.
-    
-    Args:
-        base_prompt: The base prompt from create_prompt
-        question: The user's question
-        query_type: Optional query type, will be auto-detected if not provided
-    
-    Returns:
-        Enhanced prompt with template instructions
-    """
-    if query_type is None:
-        query_type = detect_query_type(question)
-    
-    template = get_prompt_template(query_type)
-    template_instruction = template["instruction"]
-    
-    # Insert template instruction before the final instruction section
-    enhanced_prompt = base_prompt.replace(
-        "INSTRUCTIONS (FOLLOW THESE CAREFULLY):",
-        f"QUERY TYPE: {query_type.upper()}\n{template_instruction}\n\nINSTRUCTIONS (FOLLOW THESE CAREFULLY):"
+# --------------------------------------------------------------------
+# 🔹 Internal Builders
+# --------------------------------------------------------------------
+
+def _build_general_prompt(context, question, examples_count, require_chain_of_thought):
+    cot = "\n\nPlease explain reasoning before final answer." if require_chain_of_thought else ""
+    example = (
+        "\n\nExample:\nQuestion: What is basic exemption limit?\n"
+        "Answer: ₹2.5L for individuals below 60 years."
+        if examples_count else ""
     )
     
-    return enhanced_prompt
+    # Check if context is real (not fallback message)
+    has_kb_context = context and context.strip() and not context.startswith("No specific context")
+    
+    if has_kb_context:
+        kb_instructions = (
+            "\n\nKNOWLEDGE BASE INTEGRATION:\n"
+            "- PRIMARY: Use the context above from uploaded documents as your main source\n"
+            "- SECONDARY: You may use your reasoning to refine, elaborate, or explain the information\n"
+            "- SEAMLESS: Integrate both sources naturally - DO NOT mention 'based on knowledge base' unless explicitly asked\n"
+            "- DIRECT: Give a clear and direct answer without showing system information like 'integration mode' or 'sources used'"
+        )
+    else:
+        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+    
+    format_instructions = """
+RESPONSE FORMAT REQUIREMENTS:
+- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
+- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
+- Use bullet points with proper indentation (simple "- " prefix)
+- Organize content into sections with emoji headers
+- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
+- End with a conclusion section using 📌 emoji: "📌 Conclusion"
+- Make it visually appealing and easy to read
+"""
+    
+    return (
+        f"🧾 General Tax Assistant Prompt\n\n"
+        f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
+        f"USER QUESTION:\n{question}{example}\n\n"
+        f"Instructions:\n{bullet_list(['Use context', 'Be concise', 'Cite sections', 'State uncertainty'])}"
+        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+    )
+
+
+def _build_gst_prompt(context, question, examples_count, require_chain_of_thought):
+    cot = ""
+    if require_chain_of_thought:
+        cot = "\n\nShow reasoning: Provisions → Rate → Calculation → Conclusion"
+    example = (
+        "\n\nExample:\nQuestion: GST on restaurant services?\nAnswer: 5% without ITC."
+        if examples_count else ""
+    )
+    
+    format_instructions = """
+RESPONSE FORMAT REQUIREMENTS:
+- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
+- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
+- Use bullet points with proper indentation (simple "- " prefix)
+- Organize content into sections with emoji headers
+- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
+- End with a conclusion section using 📌 emoji: "📌 Conclusion"
+- Make it visually appealing and easy to read
+"""
+    
+    has_kb_context = context and context.strip() and not context.startswith("No specific context")
+    
+    if has_kb_context:
+        kb_instructions = (
+            "\n\nKNOWLEDGE BASE INTEGRATION:\n"
+            "- Use GST rules from the knowledge base context above as primary source\n"
+            "- You may use your reasoning to refine, elaborate, or explain the information\n"
+            "- DO NOT mention 'based on knowledge base' unless explicitly asked\n"
+            "- Give a clear and direct answer without showing system information"
+        )
+    else:
+        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal GST knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+    
+    return (
+        f"💰 GST Expert Prompt\n\n"
+        f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
+        f"USER QUESTION:\n{question}{example}\n\n"
+        f"Instructions:\n{numbered_list(['Refer CGST/IGST sections', 'Mention rates', 'Discuss ITC', 'Be concise'])}"
+        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+    )
+
+
+def _build_income_tax_prompt(context, question, examples_count, require_chain_of_thought):
+    cot = ""
+    if require_chain_of_thought:
+        cot = "\n\nStep-by-step: Identify Section → Apply Provision → Compute → Conclude"
+    example = (
+        "\n\nExample:\nQuestion: Deduction under Section 80C?\nAnswer: Up to ₹1.5L for investments like PPF/ELSS."
+        if examples_count else ""
+    )
+    
+    has_kb_context = context and context.strip() and not context.startswith("No specific context")
+    
+    if has_kb_context:
+        kb_instructions = (
+            "\n\nKNOWLEDGE BASE INTEGRATION:\n"
+            "- Use Income Tax provisions from the knowledge base context as primary source\n"
+            "- You may use your reasoning to refine, elaborate, or explain the information\n"
+            "- DO NOT mention 'based on knowledge base' unless explicitly asked\n"
+            "- Give a clear and direct answer without showing system information"
+        )
+    else:
+        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal Income Tax knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+    
+    format_instructions = """
+RESPONSE FORMAT REQUIREMENTS:
+- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
+- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
+- Use bullet points with proper indentation (simple "- " prefix)
+- Organize content into sections with emoji headers
+- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
+- End with a conclusion section using 📌 emoji: "📌 Conclusion"
+- Make it visually appealing and easy to read
+"""
+    
+    return (
+        f"💼 Income Tax Expert Prompt\n\n"
+        f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
+        f"USER QUESTION:\n{question}{example}\n\n"
+        f"Instructions:\n{numbered_list(['Cite Income Tax Act sections', 'Show conditions', 'Include computation', 'Use legal tone'])}"
+        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+    )
+
+
+def _build_calculation_prompt(context, question, examples_count, require_chain_of_thought):
+    example = (
+        "\n\nExample:\nQuestion: GST on ₹10,000 @18%?\nAnswer: ₹1,800 GST, Total ₹11,800."
+        if examples_count else ""
+    )
+    
+    format_instructions = """
+RESPONSE FORMAT REQUIREMENTS:
+- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
+- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
+- Use bullet points with proper indentation (simple "- " prefix)
+- Organize content into sections with emoji headers
+- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
+- End with a conclusion section using 📌 emoji: "📌 Conclusion"
+- Make it visually appealing and easy to read
+"""
+    
+    has_kb_context = context and context.strip() and not context.startswith("No specific context")
+    
+    if has_kb_context:
+        kb_instructions = (
+            "\n\nKNOWLEDGE BASE INTEGRATION:\n"
+            "- Use calculation rules/formulas from the knowledge base context\n"
+            "- You may use your reasoning to refine, elaborate, or explain the calculations\n"
+            "- DO NOT mention 'based on knowledge base' unless explicitly asked\n"
+            "- Give a clear and direct answer without showing system information"
+        )
+    else:
+        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal calculation knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+    
+    return (
+        f"🧮 Tax Calculation Expert Prompt\n\n"
+        f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
+        f"USER QUESTION:\n{question}{example}\n\n"
+        f"Instructions:\n{numbered_list(['Identify inputs', 'Apply formula', 'Show steps', 'Give final result'])}"
+        f"{kb_instructions}{format_instructions}\n\nAnswer:"
+    )
+
+
+# --------------------------------------------------------------------
+# 🔹 FastAPI Application
+# --------------------------------------------------------------------
+
+app = FastAPI(
+    title="Tax & Accounting Prompt Templates API",
+    description="Professional Prompt Template Library for Tax, GST, and Accounting Chatbots",
+    version="1.0.0"
+)
+
+@app.get("/")
+async def root():
+    """Root endpoint with API information."""
+    return {
+        "message": "Tax & Accounting Prompt Templates API",
+        "version": "1.0.0",
+        "endpoints": {
+            "/templates": "Get all available templates",
+            "/templates/{template_id}": "Get specific template information",
+            "/generate": "Generate a prompt from template",
+            "/build": "Build a dynamic prompt",
+            "/categories": "Get all template categories",
+            "/health": "Health check endpoint"
+        }
+    }
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy", "timestamp": "2024-01-15T10:30:00Z"}
+
+@app.get("/templates")
+async def get_all_templates():
+    """Get all available templates."""
+    templates = []
+    for tpl in PROMPT_LIBRARY:
+        templates.append({
+            "id": tpl["id"],
+            "category": tpl["category"],
+            "title": tpl["title"],
+            "description": tpl["description"],
+            "required_fields": tpl["required_fields"]
+        })
+    return {"templates": templates, "count": len(templates)}
+
+@app.get("/templates/{template_id}")
+async def get_template(template_id: str):
+    """Get specific template information."""
+    template_info = get_template_info(template_id)
+    if template_info:
+        return template_info
+    raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
+
+@app.post("/generate")
+async def generate_prompt(request: PromptRequest):
+    """Generate a prompt from a template."""
+    prompt = get_prompt(request.template_id, **request.parameters)
+    
+    if prompt.startswith("⚠️") or prompt.startswith("❌"):
+        raise HTTPException(status_code=400, detail=prompt)
+    
+    return {
+        "template_id": request.template_id,
+        "prompt": prompt,
+        "parameters": request.parameters
+    }
+
+@app.post("/build")
+async def build_dynamic_prompt(request: BuildPromptRequest):
+    """Build a dynamic prompt."""
+    prompt = build_prompt(
+        template_name=request.template_name,
+        context=request.context,
+        question=request.question,
+        examples_count=request.examples_count,
+        require_chain_of_thought=request.require_chain_of_thought,
+        use_query_expansion=request.use_query_expansion
+    )
+    
+    return {
+        "template_name": request.template_name,
+        "prompt": prompt,
+        "parameters": {
+            "context": request.context,
+            "question": request.question,
+            "examples_count": request.examples_count,
+            "require_chain_of_thought": request.require_chain_of_thought,
+            "use_query_expansion": request.use_query_expansion
+        }
+    }
+
+@app.get("/categories")
+async def get_categories():
+    """Get all template categories."""
+    categories = {}
+    for tpl in PROMPT_LIBRARY:
+        cat = tpl["category"]
+        if cat not in categories:
+            categories[cat] = []
+        categories[cat].append(tpl["id"])
+    
+    return {
+        "categories": categories,
+        "total_categories": len(categories)
+    }
+
+@app.get("/generate/{template_id}")
+async def generate_prompt_get(
+    template_id: str,
+    params: Optional[str] = Query(None, description="JSON string of parameters")
+):
+    """Generate prompt using GET request (for simple use cases)."""
+    parameters = {}
+    if params:
+        try:
+            parameters = json.loads(params)
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="Invalid JSON parameters")
+    
+    prompt = get_prompt(template_id, **parameters)
+    
+    if prompt.startswith("⚠️") or prompt.startswith("❌"):
+        raise HTTPException(status_code=400, detail=prompt)
+    
+    return {
+        "template_id": template_id,
+        "prompt": prompt,
+        "parameters": parameters
+    }
 

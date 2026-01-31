@@ -34,9 +34,83 @@ def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: in
     # Detect language from prompt to add system message if needed
     question_lang = detect_language(prompt_text)
     
+    # Parse prompt to extract system role and user content for better chat model integration
     messages = []
-    if question_lang == "tamil":
-        # Add strong system message for Tamil responses
+    system_content = None
+    user_content = prompt_text
+    
+    # Check if prompt contains SYSTEM ROLE section (from enterprise prompt template)
+    if "SYSTEM ROLE:" in prompt_text:
+        # Extract system role and rules
+        system_start = prompt_text.find("SYSTEM ROLE:")
+        # Find CONTEXT section (support multiple header variants for "Our Data's" / KB context)
+        context_start = prompt_text.find("CONTEXT (INTERNAL")
+        if context_start == -1:
+            context_start = prompt_text.find("CONTEXT (INTERNAL —")
+        if context_start == -1:
+            context_start = prompt_text.find("CONTEXT (INTERNAL -")
+        if context_start == -1:
+            context_start = prompt_text.find("CONTEXT:")
+        user_question_start = prompt_text.find("USER QUESTION:")
+        final_answer_start = prompt_text.find("FINAL ANSWER:")
+        
+        if system_start != -1 and user_question_start != -1:
+            # Extract system content (from SYSTEM ROLE to CONTEXT, or to USER QUESTION if no CONTEXT)
+            # System should only contain rules, NOT the KB context
+            if context_start != -1 and context_start > system_start:
+                # Extract system content up to CONTEXT section (rules only)
+                system_section = prompt_text[system_start:context_start].replace("SYSTEM ROLE:", "").strip()
+            else:
+                # No CONTEXT section, extract up to USER QUESTION
+                system_section = prompt_text[system_start:user_question_start].replace("SYSTEM ROLE:", "").strip()
+            
+            # Extract CONTEXT section (KB data / "Our Data's") - MUST be in user message so LLM uses it
+            context_section = ""
+            if context_start != -1 and context_start < user_question_start:
+                # Find where CONTEXT section ends (before USER QUESTION)
+                context_end = prompt_text.find("\n\nUSER QUESTION:", context_start)
+                if context_end == -1:
+                    context_end = prompt_text.find("\nUSER QUESTION:", context_start)
+                if context_end == -1:
+                    context_end = user_question_start
+                # Raw slice: CONTEXT header + body
+                context_text = prompt_text[context_start:context_end]
+                # Remove CONTEXT header line (handle all variants)
+                context_section = context_text.replace("CONTEXT (INTERNAL — DO NOT MENTION):", "").strip()
+                context_section = context_section.replace("CONTEXT (INTERNAL - DO NOT MENTION):", "").strip()
+                context_section = context_section.replace("CONTEXT (INTERNAL):", "").strip()
+                context_section = context_section.replace("CONTEXT:", "").strip()
+                # If stripping left empty but we have content (e.g. encoding), use content after first line (header)
+                if not context_section.strip() and context_text.strip():
+                    lines = context_text.split("\n", 1)
+                    context_section = (lines[1].strip() if len(lines) > 1 else context_text).strip()
+            
+            # Extract user question
+            if final_answer_start != -1:
+                user_question_section = prompt_text[user_question_start:final_answer_start].replace("USER QUESTION:", "").strip()
+            else:
+                user_question_section = prompt_text[user_question_start:].replace("USER QUESTION:", "").strip()
+            
+            # Always combine CONTEXT + USER QUESTION for user message (Our Data's must be in user message)
+            if context_section and context_section.strip():
+                user_content = f"{context_section.strip()}\n\n{user_question_section}"
+                logger.debug(f"✅ Prompt template: KB context (Our Data's) included in user message ({len(context_section)} chars)")
+            else:
+                user_content = user_question_section
+                logger.warning("⚠️ Prompt template: No KB context in prompt; answer may be generic")
+            
+            # Set system content (rules only, no KB data)
+            system_content = system_section
+            logger.debug(f"✅ Prompt template: System message contains rules only ({len(system_content)} chars)")
+    
+    # Add system message
+    if system_content:
+        messages.append({
+            "role": "system",
+            "content": system_content
+        })
+    elif question_lang == "tamil":
+        # Add strong system message for Tamil responses if no system content
         messages.append({
             "role": "system",
             "content": """You are a professional tax assistant for Indian taxation and GST.
@@ -51,7 +125,9 @@ CRITICAL LANGUAGE REQUIREMENT:
 
 Your response must be 100% in Tamil when the question is in Tamil."""
         })
-    messages.append({"role": "user", "content": prompt_text})
+    
+    # Add user message
+    messages.append({"role": "user", "content": user_content})
     
     # Increase max_tokens for Tamil responses to ensure complete answers
     max_tokens = 2500 if question_lang == "tamil" else 2000
@@ -92,12 +168,9 @@ Your response must be 100% in Tamil when the question is in Tamil."""
                 error_detail = error_json.get("error", {}).get("message", resp.text) if isinstance(error_json.get("error"), dict) else resp.text
             except:
                 error_detail = resp.text
-            logger.error(f"❌ OpenRouter API error {resp.status_code}: {error_detail}")
-            
-            raise HTTPException(
-                status_code=502,
-                detail=f"OpenRouter API error {resp.status_code}: {error_detail}"
-            )
+            msg = f"OpenRouter API error {resp.status_code}: {error_detail}".replace("errror", "error")
+            logger.error(f"❌ {msg}")
+            raise HTTPException(status_code=502, detail=msg)
         
         if "choices" not in response_data or not response_data["choices"]:
             logger.error("❌ Invalid response format from OpenRouter - no choices found. Response: %s", str(response_data)[:500])

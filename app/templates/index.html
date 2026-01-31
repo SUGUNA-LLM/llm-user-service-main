@@ -234,7 +234,7 @@
             border-radius: 4px;
             color: #0c5460;
             display: inline-block;
-            margin: 10px 0 5px 0;
+            margin: 10px 0 12px 0;
         }
         
         .answer-content ul, .answer-content ol {
@@ -1087,6 +1087,13 @@
                     throw new Error("Server returned invalid JSON");
                 }
                 
+                // Debug: Log prompt template availability
+                if (data.prompt_template) {
+                    console.log("✅ Prompt template received:", data.prompt_template.substring(0, 100) + "...");
+                } else {
+                    console.log("⚠️ No prompt template in response");
+                }
+                
                 // Check for error status
                 if (data.status === "error") {
                     alert(data.message);
@@ -1102,27 +1109,41 @@
                     const answerText = data.answer || data.reply || '';
                     const importantWords = data.important_words || [];
                     
-                    html += `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(answerText, importantWords)}</div>`;
-                    
-                    // Show context info if available
-                    if (data.context_used === false) {
-                        html += `<br><small><em>Note: Answer generated from general knowledge (context unavailable)</em></small>`;
-                    } else if (data.chunks && data.chunks.length > 0) {
-                        html += `<br><small><em>Answer based on ${data.chunks.length} document chunk(s) from knowledge base</em></small>`;
-                    }
+                    html += `<div class="answer-content">${formatAnswer(answerText, importantWords)}</div>`;
                     
                     responseDiv.innerHTML = html;
                     // Scroll to bottom to show full answer
+                    responseDiv.scrollTop = responseDiv.scrollHeight;
+                } else if (data.answer || data.reply) {
+                    // Handle direct response format (without status field) - from /query endpoint
+                    let html = '';
+                    const answerText = data.answer || data.reply || '';
+                    const importantWords = data.important_words || [];
+                    
+                    html += `<div class="answer-content">${formatAnswer(answerText, importantWords)}</div>`;
+                    
+                    responseDiv.innerHTML = html;
                     responseDiv.scrollTop = responseDiv.scrollHeight;
                 } else {
                     // Fallback for old format or unexpected format
                     if (data.error) {
                         alert(data.error);
                         responseDiv.innerHTML = `<div class="error"><strong>Error:</strong> ${data.error}</div>`;
-                    } else if (data.reply) {
-                        // Backward compatibility with old format
+                    } else if (data.reply || data.answer) {
+                        // Backward compatibility with old format or direct query response
                         const importantWords = data.important_words || [];
-                        let html = `<strong>Answer:</strong><br><div class="answer-content">${formatAnswer(data.reply, importantWords)}</div>`;
+                        const answerText = data.answer || data.reply || '';
+                        let html = `<div class="answer-content">${formatAnswer(answerText, importantWords)}</div>`;
+                        
+                        // Show prompt template if available (KB + LLM = Answer)
+                        if (data.prompt_template && data.prompt_template.trim()) {
+                            const escapedPrompt = data.prompt_template.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                            html += `<br><div style="margin-top: 15px; padding: 12px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid #667eea;">
+                                <strong>📝 Prompt Template (KB + LLM Model = Answer):</strong>
+                                <pre style="margin-top: 8px; padding: 10px; background: white; border-radius: 5px; font-size: 0.85em; white-space: pre-wrap; word-wrap: break-word; max-height: 300px; overflow-y: auto; font-family: 'Courier New', monospace; border: 1px solid #e1e5e9;">${escapedPrompt}</pre>
+                            </div>`;
+                        }
+                        
                         if (!data.context_used) {
                             html += `<br><small><em>Note: Answer generated from general knowledge (context unavailable)</em></small>`;
                         }

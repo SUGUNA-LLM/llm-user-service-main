@@ -37,27 +37,102 @@ def init_app_state(app: FastAPI):
     # Database availability
     app.state.DB_AVAILABLE = True
     
-    # Query expansion availability
+    # Query expansion availability (comprehensive check)
     app.state.QUERY_EXPANSION_AVAILABLE = False
+    app.state.QUERY_EXPANSION_STRATEGIES = []
     try:
-        from app.query_expansion.tax_vocabulary import expand_query
-        expand_query("test")
-        app.state.QUERY_EXPANSION_AVAILABLE = True
-    except:
+        from app.services.query_expansion_service import get_expansion_service
+        expansion_service = get_expansion_service()
+        app.state.QUERY_EXPANSION_AVAILABLE = expansion_service.is_available()
+        app.state.QUERY_EXPANSION_STRATEGIES = expansion_service.get_available_strategies()
+        if app.state.QUERY_EXPANSION_AVAILABLE:
+            logger.info(f"✅ Query expansion service loaded successfully. Available strategies: {app.state.QUERY_EXPANSION_STRATEGIES}")
+        else:
+            logger.warning("⚠️ No query expansion strategies available")
+    except ImportError as e:
+        logger.warning(f"⚠️ Query expansion service not available: {e}")
         app.state.QUERY_EXPANSION_AVAILABLE = False
+        app.state.QUERY_EXPANSION_STRATEGIES = []
+    except Exception as e:
+        logger.error(f"❌ Query expansion initialization failed: {e}", exc_info=True)
+        app.state.QUERY_EXPANSION_AVAILABLE = False
+        app.state.QUERY_EXPANSION_STRATEGIES = []
     
-    # Reranker availability
+    # Reranker availability (comprehensive check)
     app.state.RERANKER_AVAILABLE = False
+    app.state.RERANKER_TYPES = []
     try:
-        from sentence_transformers import CrossEncoder
-        CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', device='cpu')
-        app.state.RERANKER_AVAILABLE = True
-    except:
+        from app.services.reranking_service import get_reranking_service
+        reranking_service = get_reranking_service()
+        app.state.RERANKER_AVAILABLE = reranking_service.is_available()
+        app.state.RERANKER_TYPES = reranking_service.get_available_types()
+        if app.state.RERANKER_AVAILABLE:
+            logger.info(f"✅ Reranking service loaded successfully. Available types: {app.state.RERANKER_TYPES}")
+        else:
+            logger.warning("⚠️ No rerankers available")
+    except ImportError as e:
+        logger.warning(f"⚠️ Reranking service module not available: {e}")
         app.state.RERANKER_AVAILABLE = False
+        app.state.RERANKER_TYPES = []
+    except Exception as e:
+        logger.error(f"❌ Reranking service initialization failed: {e}", exc_info=True)
+        app.state.RERANKER_AVAILABLE = False
+        app.state.RERANKER_TYPES = []
+    
+    # Hybrid retrieval availability
+    app.state.HYBRID_RETRIEVAL_AVAILABLE = False
+    try:
+        from app.hybrid_retrievel import hybrid_retrieve, dense_search_pgvector
+        # Test that functions are callable
+        if callable(hybrid_retrieve) and callable(dense_search_pgvector):
+            app.state.HYBRID_RETRIEVAL_AVAILABLE = True
+            logger.info("✅ Hybrid retrieval module loaded successfully")
+        else:
+            app.state.HYBRID_RETRIEVAL_AVAILABLE = False
+    except ImportError as e:
+        logger.warning(f"⚠️ Hybrid retrieval module not available: {e}")
+        app.state.HYBRID_RETRIEVAL_AVAILABLE = False
+    except Exception as e:
+        logger.error(f"❌ Hybrid retrieval initialization failed: {e}", exc_info=True)
+        app.state.HYBRID_RETRIEVAL_AVAILABLE = False
     
     # LLM configuration
     app.state.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
     app.state.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
+    
+    # LLM availability check
+    app.state.LLM_AVAILABLE = False
+    app.state.LLM_STATUS = "Unknown"
+    app.state.LLM_MODEL_NAME = app.state.OPENROUTER_MODEL
+    
+    if app.state.OPENROUTER_API_KEY:
+        try:
+            # Test LLM connection with a simple request
+            from app.services.openrouter import call_openrouter_chat
+            test_result = call_openrouter_chat(
+                "test", 
+                app.state.OPENROUTER_API_KEY, 
+                app.state.OPENROUTER_MODEL,
+                timeout=5
+            )
+            if test_result and test_result.get("content"):
+                app.state.LLM_AVAILABLE = True
+                app.state.LLM_STATUS = "Available"
+                app.state.LLM_MODEL_NAME = test_result.get("model", app.state.OPENROUTER_MODEL)
+                logger.info(f"✅ LLM model '{app.state.LLM_MODEL_NAME}' is available and working")
+            else:
+                app.state.LLM_STATUS = "API Error"
+                logger.warning("⚠️ LLM API returned empty response")
+        except ImportError as e:
+            app.state.LLM_STATUS = "Module Error"
+            logger.warning(f"⚠️ LLM module not available: {e}")
+        except Exception as e:
+            app.state.LLM_STATUS = f"Connection Error: {str(e)[:50]}"
+            logger.warning(f"⚠️ LLM connection test failed: {e}")
+            # Don't fail startup if LLM test fails, just mark as unavailable
+    else:
+        app.state.LLM_STATUS = "API Key Missing"
+        logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM features will be disabled.")
     
     # Response cache (simple dict-based cache)
     class SimpleCache:
@@ -73,9 +148,20 @@ def init_app_state(app: FastAPI):
 async def lifespan(app: FastAPI):
     # Startup
     print("🚀 LLM User Service starting with PostgreSQL + pgvector")
+    print("=" * 60)
     
     # Initialize app state
     init_app_state(app)
+    
+    # Display module status
+    print("=" * 60)
+    print("📦 Module Status:")
+    print(f"  • Query Expansion: {'✅ Available' if app.state.QUERY_EXPANSION_AVAILABLE else '❌ Unavailable'}")
+    print(f"  • Reranker: {'✅ Available' if app.state.RERANKER_AVAILABLE else '❌ Unavailable'}")
+    print(f"  • Hybrid Retrieval: {'✅ Available' if getattr(app.state, 'HYBRID_RETRIEVAL_AVAILABLE', False) else '❌ Unavailable'}")
+    llm_status_display = f"✅ Available ({app.state.LLM_MODEL_NAME})" if getattr(app.state, 'LLM_AVAILABLE', False) else f"❌ {getattr(app.state, 'LLM_STATUS', 'Unknown')}"
+    print(f"  • LLM Model: {llm_status_display}")
+    print("=" * 60)
     
     try:
         with engine.connect() as conn:
@@ -161,6 +247,14 @@ app.include_router(main_routes.router, prefix="/api")
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
 
+# Include hybrid retrieval routes (if router exists)
+try:
+    from app.hybrid_retrievel.hybrid_retrievel import router as hybrid_retrieval_router
+    app.include_router(hybrid_retrieval_router, prefix="/api")
+    logger.info("✅ Hybrid retrieval router included")
+except (ImportError, AttributeError) as e:
+    logger.debug(f"Hybrid retrieval router not available: {e}")
+
 # -------------------------------------------------
 # ROOT UI (Override API root)
 # -------------------------------------------------
@@ -217,9 +311,15 @@ def health(request: Request):
         "vectorstore_initialized": vectorstore_initialized,
         "langchain_available": database_connected and vectorstore_initialized,
         "query_expansion_available": state.QUERY_EXPANSION_AVAILABLE,
+        "query_expansion_strategies": getattr(state, "QUERY_EXPANSION_STRATEGIES", []),
         "reranking_available": state.RERANKER_AVAILABLE,
+        "reranker_types": getattr(state, "RERANKER_TYPES", []),
+        "hybrid_retrieval_available": getattr(state, "HYBRID_RETRIEVAL_AVAILABLE", False),
         "database_connected": database_connected,
-        "llm_configured": bool(state.OPENROUTER_API_KEY)
+        "llm_configured": bool(state.OPENROUTER_API_KEY),
+        "llm_available": getattr(state, "LLM_AVAILABLE", False),
+        "llm_model": getattr(state, "LLM_MODEL_NAME", state.OPENROUTER_MODEL),
+        "llm_status": getattr(state, "LLM_STATUS", "Unknown")
     }
 
 
