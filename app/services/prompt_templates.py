@@ -77,10 +77,12 @@ PROMPT_LIBRARY = [
         "template": (
             "You are a professional tax and accounting expert.\n"
             "Answer the question using clear, concise bullet points and cite any law sections if relevant.\n\n"
-            "Question:\n{user_query}\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Answer Format:\n{answer_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
             "answer_format": bullet_list([
                 "Main Answer",
                 "Applicable Section/Rule",
@@ -107,6 +109,7 @@ PROMPT_LIBRARY = [
 
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
+            "{template_ids_note}"
 
             "STRICT OUTPUT RULES (MUST FOLLOW EXACTLY):\n"
             "1. Start with the word **Answer:** on its own line.\n"
@@ -126,7 +129,9 @@ PROMPT_LIBRARY = [
 
             "Now produce the final formatted answer."
         ),
-        "default_params": {}
+        "default_params": {
+            "template_ids_note": ""
+        }
     },
     
     # 3. Section Reference
@@ -138,9 +143,13 @@ PROMPT_LIBRARY = [
         "required_fields": ["section_number"],
         "template": (
             "Provide a clear explanation for the following tax section.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Section: {section_number}\n\nPlease provide:\n{section_items}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "section_items": bullet_list([
                 "Act Name",
                 "Key Provision",
@@ -162,10 +171,13 @@ PROMPT_LIBRARY = [
         "description": "Find applicable laws for query",
         "required_fields": ["user_query"],
         "template": (
-            "Identify the law(s) or act(s) applicable to this query.\n\nQuery: {user_query}\n\n"
+            "Identify the law(s) or act(s) applicable to this query.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Return:\n{law_items}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
             "law_items": bullet_list([
                 "Relevant Act Name",
                 "Section Reference",
@@ -186,9 +198,14 @@ PROMPT_LIBRARY = [
         "description": "Quick FAQ responses",
         "required_fields": ["faq_query"],
         "template": (
-            "Answer this FAQ briefly with 3-4 points.\n\nQuestion:\n{faq_query}\n\n{faq_format}\n\nAnswer:"
+            "Answer this FAQ briefly with 3-4 points.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "Question:\n{faq_query}\n\n{faq_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "faq_format": bullet_list([
                 "Short Answer",
                 "Applicable Rule",
@@ -209,9 +226,14 @@ PROMPT_LIBRARY = [
         "description": "Step-by-step GST process explanation",
         "required_fields": ["topic"],
         "template": (
-            "Explain the step-by-step process for {topic}.\n\nInclude:\n{process_steps}\n\nAnswer:"
+            "Explain the step-by-step process for {topic}.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "Include:\n{process_steps}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "process_steps": numbered_list([
                 "Prerequisites",
                 "Portal Steps",
@@ -232,10 +254,15 @@ PROMPT_LIBRARY = [
         "description": "Perform tax/GST calculations",
         "required_fields": ["financial_data"],
         "template": (
-            "You are a tax calculator. Compute using values below.\n\nInputs:\n{financial_data}\n\n"
+            "You are a tax calculator. Compute using values below.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "Inputs:\n{financial_data}\n\n"
             "{compute_format}\n\nProvide full calculation steps and final amount."
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "compute_format": bullet_list([
                 "Formula Used",
                 "Step-by-Step Calculation",
@@ -257,10 +284,13 @@ PROMPT_LIBRARY = [
         "required_fields": ["client_context", "user_query"],
         "template": (
             "Provide advisory based on the client information and question.\n\n"
-            "Client Info:\n{client_context}\n\nQuestion:\n{user_query}\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "Client Info:\n{client_context}\n\n"
             "{advisory_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
             "advisory_format": bullet_list([
                 "Summary",
                 "Action Plan",
@@ -281,9 +311,14 @@ PROMPT_LIBRARY = [
         "description": "Explain and interpret tax notices",
         "required_fields": ["notice_text"],
         "template": (
-            "Interpret the following notice.\n\nNotice Text:\n{notice_text}\n\n{notice_format}\n\nAnswer:"
+            "Interpret the following notice.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "Notice Text:\n{notice_text}\n\n{notice_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "notice_format": bullet_list([
                 "Issuer",
                 "Reason",
@@ -305,10 +340,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["taxpayer_type"],
         "template": (
             "Explain the ITR filing and refund process step-by-step for this taxpayer type.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Taxpayer Type: {taxpayer_type}\n\n"
             "Include:\n{itr_steps}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "itr_steps": numbered_list([
                 "Applicable ITR Form",
                 "Documents Required",
@@ -331,10 +370,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["term"],
         "template": (
             "Define the following tax/GST term clearly.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Term: {term}\n\n"
             "Provide:\n{definition_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "definition_format": bullet_list([
                 "Simple Definition",
                 "Legal Meaning",
@@ -356,10 +399,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["document_text"],
         "template": (
             "Summarize the following tax document.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Document:\n{document_text}\n\n"
             "Summary Format:\n{summary_format}\n\nSummary:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "summary_format": bullet_list([
                 "Document Type & Number",
                 "Date & Effective From",
@@ -382,11 +429,13 @@ PROMPT_LIBRARY = [
         "required_fields": ["user_query"],
         "template": (
             "Classify this query into the appropriate tax domain.\n\n"
-            "Query: {user_query}\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Available Domains:\n{domains}\n\n"
             "Return: Domain name and confidence score.\n\nClassification:"
         ),
         "default_params": {
+            "retrieved_context": "",
             "domains": bullet_list([
                 "Income Tax",
                 "GST",
@@ -410,9 +459,13 @@ PROMPT_LIBRARY = [
         "required_fields": ["process_name"],
         "template": (
             "Explain the complete procedure for: {process_name}\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Include:\n{procedure_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "procedure_format": numbered_list([
                 "Eligibility Criteria",
                 "Documents Required",
@@ -435,11 +488,15 @@ PROMPT_LIBRARY = [
         "required_fields": ["document_content"],
         "template": (
             "Extract key information from this document.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Document:\n{document_content}\n\n"
             "Extract:\n{extract_fields}\n\n"
             "Return in JSON format.\n\nExtracted Data:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "extract_fields": bullet_list([
                 "Invoice Number",
                 "Date",
@@ -463,11 +520,15 @@ PROMPT_LIBRARY = [
         "required_fields": ["error_message"],
         "template": (
             "Diagnose and provide solution for this error.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Error: {error_message}\n"
             "Error Code: {error_code}\n\n"
             "Solution:\n{error_format}\n\nAnswer:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "error_code": "N/A",
             "error_format": bullet_list([
                 "Error Meaning",
@@ -490,11 +551,15 @@ PROMPT_LIBRARY = [
         "required_fields": ["option_a", "option_b"],
         "template": (
             "Compare the following tax options.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Option A: {option_a}\n"
             "Option B: {option_b}\n\n"
             "Comparison:\n{comparison_format}\n\nAnalysis:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "comparison_format": bullet_list([
                 "Key Features",
                 "Tax Rates/Benefits",
@@ -518,10 +583,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["concept", "target_language"],
         "template": (
             "Explain this tax concept in {target_language}.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Concept: {concept}\n\n"
             "Include:\n{translation_format}\n\nExplanation:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "translation_format": bullet_list([
                 "Simple Explanation",
                 "Local Examples",
@@ -544,10 +613,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["data_to_validate"],
         "template": (
             "Validate this tax data for accuracy and compliance.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Data:\n{data_to_validate}\n\n"
             "Check:\n{validation_rules}\n\nValidation Result:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "validation_rules": bullet_list([
                 "Format Correctness",
                 "Legal Compliance",
@@ -569,9 +642,13 @@ PROMPT_LIBRARY = [
         "required_fields": ["entity_type", "period"],
         "template": (
             "Generate filing reminders for {entity_type} for {period}.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Include:\n{reminder_format}\n\nReminders:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "reminder_format": bullet_list([
                 "Return/Form Name",
                 "Due Date",
@@ -620,10 +697,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["scenario"],
         "template": (
             "Simulate tax outcomes for this scenario.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Scenario: {scenario}\n\n"
             "Analysis:\n{simulation_format}\n\nSimulation Result:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "simulation_format": bullet_list([
                 "Base Case",
                 "Alternative Scenarios",
@@ -646,10 +727,12 @@ PROMPT_LIBRARY = [
         "required_fields": ["user_query"],
         "template": (
             "Analyze the intent of this query.\n\n"
-            "Query: {user_query}\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Identify:\n{intent_format}\n\nIntent Analysis:"
         ),
         "default_params": {
+            "retrieved_context": "",
             "intent_format": bullet_list([
                 "Primary Intent",
                 "Secondary Intent",
@@ -671,10 +754,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["incomplete_query"],
         "template": (
             "This query needs clarification.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Query: {incomplete_query}\n\n"
             "Ask:\n{clarification_format}\n\nClarifying Questions:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "clarification_format": bullet_list([
                 "Missing Information",
                 "Specific Questions",
@@ -696,10 +783,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["complex_query"],
         "template": (
             "Think step-by-step before answering.\n\n"
+            "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
             "Question: {complex_query}\n\n"
             "Process:\n{reasoning_format}\n\nDetailed Analysis:"
         ),
         "default_params": {
+            "retrieved_context": "",
+            "user_query": "",
             "reasoning_format": numbered_list([
                 "Understand the Question",
                 "Identify Applicable Laws",

@@ -489,17 +489,21 @@ async def query_rag(
                 chunk_text = chunk_text[:MAX_CHUNK_CHARS] + "... [truncated]"
                 logger.debug(f"⚠️ Truncated chunk {i+1} from {len(c.get('text', ''))} to {MAX_CHUNK_CHARS} chars")
             
-            # Get source from metadata
+            # Get source and optional type/ids from metadata
             metadata = c.get('metadata', {})
             if isinstance(metadata, dict):
                 source = metadata.get('source') or metadata.get('source_name') or metadata.get('file_path') or 'unknown'
+                doc_type = metadata.get('doc_type') or metadata.get('type') or metadata.get('category') or ''
             elif metadata:
-                # If metadata is not a dict, try to convert or use as string
                 source = str(metadata) if metadata else 'unknown'
+                doc_type = ''
             else:
                 source = 'unknown'
-            
-            block = f"[Source: {source}]\n{chunk_text}\n\n"
+                doc_type = ''
+            chunk_id = c.get('id', '')
+            id_part = f" [ID: {chunk_id}]" if chunk_id else ""
+            type_part = f" [{doc_type}]" if doc_type else ""
+            block = f"[Source: {source}{id_part}{type_part}]\n{chunk_text}\n\n"
 
             if current_len + len(block) > MAX_CONTEXT_CHARS:
                 logger.info(f"⚠️ Reached MAX_CONTEXT_CHARS limit ({MAX_CONTEXT_CHARS}). Stopping context building at chunk {i+1}")
@@ -528,7 +532,8 @@ async def query_rag(
         template_id="rag",
         params={
             "retrieved_context": context,
-            "user_query": question
+            "user_query": question,
+            "template_ids_note": "APPLICABLE FORMATS: General Q&A (qa), Section Reference (section_reference) — structure your answer using these when relevant.\n\n",
         }
     )
     logger.debug(f"📋 Generated prompt length: {len(prompt)} chars")
