@@ -2,6 +2,12 @@ from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime
 
+
+class QueryRequest(BaseModel):
+    question: str
+    expansion_strategy: Optional[str] = None
+
+
 class QueryCreate(BaseModel):
     query_text: Optional[str] = None
     question: Optional[str] = None  # Alias for query_text

@@ -1,15 +1,13 @@
 """
 prompt_templates.py
 
-Professional Prompt Template Library for Tax, GST, and Accounting Chatbots
-with FastAPI Integration
-
 Supports 25+ prompt types (Tax, GST, Accounting, TDS, Audit, Law, FAQ, etc.)
 Plain-text formatted prompts suitable for professional output.
 Compatible with RAG or standard LLM chatbots and ready for Flask / FastAPI integration.
 """
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
+import re
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel
 import json
@@ -122,7 +120,13 @@ PROMPT_LIBRARY = [
             "5a. Leave ONE blank line between each section title and its first bullet point.\n"
             "6. Bold key terms, dates, document names, notifications, section numbers.\n"
             "7. DO NOT use dashes (-) as bullets.\n"
-            "8. DO NOT show citations like [Source].\n\n"
+            "8. DO NOT show citations like [Source].\n"
+            "9. For tables (e.g. Related Terms, comparisons): use proper markdown table format.\n"
+            "   One line per row; separate cells with pipes (|). Example:\n"
+            "   | Term | Definition |\n"
+            "   |------|------------|\n"
+            "   | A    | Text here  |\n"
+            "   Do not break table rows into paragraphs; keep each row on a single line.\n\n"
 
             "If context does not contain answer, write:\n"
             "\"Information not available in the provided knowledge base.\"\n\n"
@@ -547,33 +551,43 @@ PROMPT_LIBRARY = [
         "id": "comparison",
         "category": "Comparison",
         "title": "Compare Tax Regimes/Options",
-        "description": "Side-by-side comparison",
-        "required_fields": ["option_a", "option_b"],
+        "description": "Side-by-side structured comparison",
+        "intent_tags": ["compare", "difference", "vs", "better option"],
+        "required_fields": ["user_query"],
         "template": (
-            "Compare the following tax options.\n\n"
+            "You are a senior Indian Tax and Compliance Advisor.\n\n"
+
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
-            "Option A: {option_a}\n"
-            "Option B: {option_b}\n\n"
-            "Comparison:\n{comparison_format}\n\nAnalysis:"
+
+            "If Option A and Option B are not explicitly provided, infer them from the question.\n\n"
+
+            "STRICT OUTPUT FORMAT (MUST FOLLOW):\n"
+            "1️. Summary (2–3 lines)\n\n"
+
+            "2️. Comparison Table:\n"
+            "| Feature | Option A | Option B |\n"
+            "|---------|-----------|-----------|\n"
+
+            "3️. Detailed Explanation:\n"
+            "• Key Features\n"
+            "• Tax Rates / Benefits\n"
+            "• Eligibility\n"
+            "• Pros & Cons\n\n"
+
+            "4️. Final Recommendation\n\n"
+
+            "Now generate the structured comparison answer."
         ),
         "default_params": {
             "retrieved_context": "",
-            "user_query": "",
-            "comparison_format": bullet_list([
-                "Key Features",
-                "Tax Rates/Benefits",
-                "Eligibility",
-                "Pros & Cons",
-                "Recommendation"
-            ])
+            "user_query": ""
         },
         "example_input": {
-            "option_a": "Old Tax Regime",
-            "option_b": "New Tax Regime"
+            "user_query": "Difference between Old Tax Regime and New Tax Regime"
         }
     },
-    
+
     # 18. Translation/Localization
     {
         "id": "translation",
@@ -808,6 +822,148 @@ PROMPT_LIBRARY = [
 ]
 
 # ==========================================================
+# 🔹 AUTO-SELECT TEMPLATE FROM USER QUESTION (SAME LOGIC FOR chat.py)
+# ==========================================================
+
+# All prompt template IDs from PROMPT_LIBRARY (same list as in prompt_templates)
+RAG_APPLICABLE_TEMPLATE_IDS = [
+    "qa", "rag", "section_reference", "law_reference", "faq", "gst_process",
+    "computation", "advisory", "notice_interpret", "income_tax_process", "definition",
+    "summary", "classification", "procedure", "document_extract", "error_help",
+    "comparison", "translation", "validation", "reminder", "audit_check",
+    "simulation", "intent", "clarification", "reasoning",
+]
+
+
+def _parse_comparison_options(question: str) -> Tuple[str, str]:
+    """Parse option_a and option_b from comparison-style questions."""
+    q = question.strip()
+    # "difference between X and Y" / "different between X and Y"
+    m = re.search(r"difference\s+between\s+(.+?)\s+and\s+(.+?)(?:\?|$)", q, re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    # "compare X and Y" / "comparison of X and Y"
+    m = re.search(r"compar(e|ison)\s+(?:of\s+)?(.+?)\s+and\s+(.+?)(?:\?|$)", q, re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(2).strip(), m.group(3).strip()
+    # "X vs Y" / "X versus Y" / "X and Y comparison"
+    m = re.search(r"(.+?)\s+(?:vs\.?|versus)\s+(.+?)(?:\?|$)", q, re.IGNORECASE)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    # "table comparison X and Y" / "compare X and Y in table"
+    m = re.search(r"(?:table\s+)?comparison\s+(?:of\s+)?(.+?)\s+and\s+(.+?)(?:\?|$)", q, re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    return "(see user question)", "(see user question)"
+
+
+def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
+    """
+    Detect the best prompt template ID and extra params from user question.
+    Used by chat.py so prompt template changes automatically (e.g. difference between -> comparison, table comparison -> comparison).
+    Returns (template_id, extra_params). extra_params is merged with retrieved_context and user_query in chat.
+    """
+    if not question or not isinstance(question, str):
+        return "rag", {}
+    q = question.strip().lower()
+    extra: Dict[str, Any] = {}
+
+    # Comparison: difference between, compare, table comparison, vs
+    if any(k in q for k in ("difference between", "different between", "compare ", "comparison", " vs ", " versus ", "table comparison")):
+        option_a, option_b = _parse_comparison_options(question)
+        return "comparison", {"option_a": option_a, "option_b": option_b}
+
+    # Definition: what is, define, meaning of
+    if any(q.startswith(k) or (" " + k + " ") in q for k in ("what is ", "define ", "definition of ", "meaning of ", "explain the term ")):
+        term = question.strip()
+        for prefix in ("what is ", "define ", "definition of ", "meaning of ", "explain the term "):
+            if term.lower().startswith(prefix):
+                term = term[len(prefix):].strip().rstrip("?")
+                break
+        return "definition", {"term": term or question}
+
+    # Section reference: section 80, section 10, etc.
+    if re.search(r"\bsection\s+\d+", q):
+        m = re.search(r"section\s+(\d+[a-z]?(?:\s*\([^)]+\))?)", question, re.IGNORECASE)
+        section_number = m.group(1).strip() if m else question
+        return "section_reference", {"section_number": section_number}
+
+    # Procedure / process: how to, steps, procedure
+    if any(k in q for k in ("how to ", "procedure for", "steps to", "process for", "filing process", "registration process")):
+        process_name = question.strip().rstrip("?")
+        return "procedure", {"process_name": process_name}
+
+    # GST process: gst filing, gstr, gst return
+    if any(k in q for k in ("gst filing", "gstr-", "gst return", "gst registration")):
+        topic = question.strip().rstrip("?")
+        return "gst_process", {"topic": topic}
+
+    # Computation: calculate, computation
+    if any(k in q for k in ("calculate", "computation", "how much", "rate of")):
+        return "computation", {"financial_data": question}
+
+    # Error help: error, invalid, fix error
+    if any(k in q for k in ("error ", "invalid ", "fix this", "error code", "error message")):
+        return "error_help", {"error_message": question, "error_code": "N/A"}
+
+    # Summary: summarize, summary of
+    if any(q.startswith(k) for k in ("summarize", "summary of", "summarise")):
+        return "summary", {"document_text": question}
+
+    # FAQ: short factual
+    if len(q.split()) <= 10 and any(w in q for w in ("what", "how", "when", "where", "which", "is there")):
+        return "faq", {"faq_query": question}
+
+    # Law reference: applicable law, which act
+    if any(k in q for k in ("applicable law", "which act", "which section", "law for")):
+        return "law_reference", {}
+
+    # Income tax process: itr, income tax filing
+    if any(k in q for k in ("itr filing", "income tax filing", "income tax return")):
+        return "income_tax_process", {"taxpayer_type": question}
+
+    # Advisory: should i, can i, advice
+    if any(k in q for k in ("should i", "can i ", "advice", "advisory", "recommend")):
+        return "advisory", {"client_context": question}
+
+    # Notice: notice, interpretation
+    if any(k in q for k in ("notice", "interpret this", "explain notice")):
+        return "notice_interpret", {"notice_text": question}
+
+    # Validation: validate, check gstin, verify
+    if any(k in q for k in ("validate", "check gstin", "verify data", "is this correct")):
+        return "validation", {"data_to_validate": question}
+
+    # Reminder: reminder, due date, filing reminder
+    if any(k in q for k in ("reminder", "due date", "filing reminder", "compliance calendar")):
+        return "reminder", {"entity_type": "Taxpayer", "period": question}
+
+    # Audit: audit checklist
+    if any(k in q for k in ("audit checklist", "audit points")):
+        return "audit_check", {"audit_type": question}
+
+    # Simulation: what if, scenario
+    if any(k in q for k in ("what if", "scenario", "simulate")):
+        return "simulation", {"scenario": question}
+
+    # Reasoning: complex, step by step reasoning
+    if any(k in q for k in ("complex", "step by step reasoning", "detailed analysis")):
+        return "reasoning", {"complex_query": question}
+
+    # Default: RAG (general Q&A, section reference, etc.)
+    return "rag", {}
+
+
+def get_rag_template_ids_note() -> str:
+    """Return the note listing all applicable template formats for RAG output (same logic as chat)."""
+    return (
+        "APPLICABLE FORMATS: General Q&A (qa), Section Reference (section_reference), "
+        "Comparison (comparison), Definition (definition), Procedure (procedure), "
+        "Table comparison (comparison) — structure your answer using these when relevant.\n\n"
+    )
+
+
+# ==========================================================
 # 🔹 CONNECTOR FUNCTION (USED BY chat.py)
 # ==========================================================
 
@@ -851,7 +1007,6 @@ def get_template_info(template_id: str) -> Optional[Dict[str, Any]]:
                 "example_input": tpl["example_input"]
             }
     return None
-
 # --------------------------------------------------------------------
 # 🔹 Dynamic Prompt Builder (General, GST, Income Tax, Calculation)
 # --------------------------------------------------------------------
@@ -1198,4 +1353,5 @@ async def generate_prompt_get(
         "prompt": prompt,
         "parameters": parameters
     }
+
 

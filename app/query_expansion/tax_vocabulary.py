@@ -10,10 +10,12 @@ import time
 # --------------------------------------------------
 # Logging
 # --------------------------------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+# Don't reconfigure logging if already configured (prevents duplicate handlers)
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(message)s"
+    )
 logger = logging.getLogger(__name__)
 
 # --------------------------------------------------
@@ -10459,6 +10461,1605 @@ ACCOUNTING_KEYWORDS = {
 
     ]
 
+}
+
+# TDS Data Analysis Toolkit Keywords
+TDS_DATA_ANALYSIS_TOOLKIT_KEYWORDS = {
+    "document_metadata": {
+        "primary_keywords": [
+            "TDS compliance toolkit", "data analytics", "tax administration",
+            "voluntary compliance", "revenue realization", "risk-based analytics",
+            "fraud detection", "non-compliance detection", "tax evasion",
+            "data-driven approach", "structured framework", "risk detection"
+        ],
+        "platform_keywords": [
+            "TRACES platform", "Insight portal", "Insight BI", "Insight Profile",
+            "OLTAS", "e-filing portal", "AIS", "Form 26AS", "GSTN portal"
+        ],
+        "capability_keywords": [
+            "Excel skills", "Python skills", "data cleaning", "pivot tables",
+            "analytical techniques", "case identification", "case analysis",
+            "case verification", "case documentation"
+        ]
+    },
+    "key_competencies_excel": {
+        "data_preparation_keywords": [
+            "data cleaning", "TRIM function", "CLEAN function", "text parsing",
+            "LEFT function", "MID function", "LEN function", "VALUE function",
+            "text to columns", "cell formatting", "paste special", "merged cells"
+        ],
+        "data_manipulation_keywords": [
+            "find and replace", "sort and filter", "table format", "headers",
+            "SUM function", "AVERAGE function", "COUNT function", "COUNTA function",
+            "COUNTIF function", "SUMIF function", "COUNTIFS function", "SUMIFS function"
+        ],
+        "advanced_excel_keywords": [
+            "UNIQUE function", "FILTER function", "SORT function", "SORTBY function",
+            "pivot table", "conditional formatting", "IF function", "AND function",
+            "IFERROR function", "VLOOKUP", "INDEX-MATCH", "XLOOKUP",
+            "CONCAT function", "SEARCH function", "FIND function"
+        ]
+    },
+    "key_competencies_python": {
+        "basic_python_keywords": [
+            "print output", "variable declaration", "user input", "type conversion",
+            "int conversion", "float conversion", "str conversion", "input validation"
+        ],
+        "control_flow_keywords": [
+            "conditional statements", "if-elif-else", "for loop", "while loop",
+            "range function", "indefinite repetition", "branching logic"
+        ],
+        "data_structures_keywords": [
+            "lists", "arrays", "indexing", "ordered collection", "mutable data",
+            "list operations"
+        ],
+        "advanced_python_keywords": [
+            "functions", "return statement", "modularity", "reusability",
+            "error handling", "try-except blocks", "ValueError exception",
+            "file reading", "readlines function", "file handling", "with statement"
+        ]
+    },
+    "traces_data_sources": {
+        "primary_keywords": [
+            "Data Source 1", "top deductors year wise", "year-wise comparison",
+            "Data Source 2", "nature of payment wise", "payment categorization",
+            "Data Source 4", "TAN non-filer MIS", "non-filing detection",
+            "Data Source 8", "TDS defaults list", "defaulter monitoring",
+            "Data Source 9", "correction statement MIS", "correction tracking",
+            "Data Source 10", "prosecution list", "prosecution cases"
+        ],
+        "access_keywords": [
+            "TRACES portal login", "MIS reports", "business intelligence reports",
+            "top deductors report", "financial year filter", "CCA filter",
+            "CCIT filter", "CIT filter", "Range filter", "AO filter",
+            "nature of payment filter", "category of deductor filter",
+            "download utility", "excel export"
+        ],
+        "field_keywords": [
+            "TAN details", "deductor name", "deductor address", "TDS deposited",
+            "TCS deposited", "growth rate", "bifurcation", "filing date",
+            "delay in filing", "tax deposited amount", "quarter selection",
+            "form type", "address details", "latest statement filed"
+        ]
+    },
+    "insight_bi_data_sources": {
+        "primary_keywords": [
+            "Data Source 3", "TDS collection monitoring", "YTD monitoring",
+            "Data Source 5", "non-filer monitoring", "P&L expense analysis",
+            "Data Source 6", "transaction value monitoring", "value gap detection",
+            "Data Source 7", "audit non-compliance", "Form 3CD analysis"
+        ],
+        "report_types": [
+            "Form 24Q non-filer", "PAN level monitoring", "TAN level monitoring",
+            "Form 26Q non-filer", "Form 27EQ non-filer", "audit report based",
+            "expense based detection", "transaction value gap", "compliance gap"
+        ],
+        "filter_keywords": [
+            "jurisdiction filter", "major head", "minor head", "payment type",
+            "section code filter", "deductor type", "business sector",
+            "collection details", "FY selection", "charge selection"
+        ],
+        "data_fields": [
+            "deductor type", "PAN details", "business sector", "ITR sector",
+            "collection YTD", "P&L expenses", "audit report data", "Form 3CD fields",
+            "substantial expenses", "value mismatch", "non-compliance flag"
+        ]
+    },
+    "insight_profile_data_sources": {
+        "primary_keywords": [
+            "Data Source 11", "related TANs", "TAN linkage", "master profile",
+            "Data Source 12", "aggregated TDS payments", "annual summary",
+            "Data Source 13", "aggregated GST transactions", "GSTR-1 data"
+        ],
+        "profile_access_keywords": [
+            "deductor profile view", "tax profile view", "PAN entry",
+            "TAN entry", "master profile DMP", "key info section",
+            "key person details", "attributes section", "return profile",
+            "annual summary TAS", "information tab"
+        ],
+        "aggregated_data_fields": [
+            "information code", "information description", "party PAN",
+            "party name", "taxpayer type", "last ITR filed", "nature of business",
+            "turnover range", "income range", "primary relationship",
+            "transaction count", "amount paid/credited", "TDS amount", "TCS amount",
+            "transaction value", "GSTR-1 value", "deductee details"
+        ],
+        "related_tan_fields": [
+            "TAN name", "TAN jurisdiction", "TAN status", "TAN allotment date",
+            "deductor category", "deductor sub-category", "address details",
+            "email ID", "contact number", "person associated", "years in operation",
+            "pincode"
+        ]
+    },
+    "case_identification_methods": {
+        "method_1_collection_gap": {
+            "primary_keywords": [
+                "top deductor analysis", "collection gap analysis", "year-wise comparison",
+                "growth rate estimation", "expected rate of change", "actual vs estimated",
+                "collection shortfall", "revenue leakage"
+            ],
+            "process_keywords": [
+                "download top deductor list", "determine expected rate", "estimate collection",
+                "calculate gap", "categorize deductor", "risk categorization",
+                "priority assignment", "P1 priority", "P2 priority", "P3 priority"
+            ],
+            "category_keywords": [
+                "Category A", "very low risk", "Category C", "medium risk",
+                "Category E", "very high risk", "analysis pending", "workload consideration"
+            ],
+            "formula_keywords": [
+                "estimated TDS collection", "previous year collection", "rate of change",
+                "collection gap formula", "actual minus estimated"
+            ]
+        },
+        "method_2_thematic_analysis": {
+            "salary_perquisites_keywords": [
+                "Method 2A", "Section 192 analysis", "salary TDS", "perquisite detection",
+                "employee benefits", "compensation structure", "payroll analysis",
+                "salary growth trend", "no TDS on salary", "lower salary TDS"
+            ],
+            "benefits_perquisites_keywords": [
+                "Method 2B", "Section 194R analysis", "business benefits", "dealer incentives",
+                "promotional schemes", "sectoral analysis", "high-risk sectors",
+                "benchmark TDS ratio", "194R ratio calculation"
+            ],
+            "sector_specific_keywords": [
+                "alcoholic beverages sector", "financial services sector", "FMCG sector",
+                "IT hardware sector", "manufacturing sector", "pharma sector",
+                "real estate sector", "wholesale retail sector", "free samples",
+                "conference sponsorship", "travel packages", "gold coins", "electronics gifts",
+                "channel partner rewards", "loyalty schemes", "dealer conference"
+            ],
+            "other_sections_keywords": [
+                "Method 2C", "section-specific analysis", "third-party information",
+                "open source verification", "benchmark computation", "sectoral ratio",
+                "statistical analysis", "average median maximum"
+            ]
+        },
+        "method_3_non_filer": {
+            "primary_keywords": [
+                "non-filer analysis", "stop-filer detection", "filing behavior",
+                "financial distress signal", "default intent", "liquidation proceedings",
+                "NCLT cases", "repeat defaulters"
+            ],
+            "identification_keywords": [
+                "TRACES non-filer list", "Insight BI non-filer", "high-risk selection",
+                "large TDS amounts", "P&L expense substantial", "audit report amounts",
+                "CPGRAMS complaints", "sector-based risk", "consolidated list"
+            ]
+        },
+        "method_4_transaction_value": {
+            "primary_keywords": [
+                "transaction value gap", "TDS statement value", "P&L account value",
+                "audit report value", "Form 3CD comparison", "substantial gap",
+                "value mismatch", "under-reporting detection"
+            ],
+            "download_keywords": [
+                "transaction value monitoring MIS", "Insight BI download",
+                "gap identification", "high-risk selection", "value reconciliation"
+            ]
+        },
+        "method_5_correction_statement": {
+            "primary_keywords": [
+                "correction statement analysis", "misuse detection", "data manipulation",
+                "red flag indicators", "substantial delay", "TDS default reduction",
+                "transaction amount reduction", "government deductor correction",
+                "unconsumed challan usage", "fraudulent refund", "chain corrections"
+            ]
+        },
+        "method_6_government_deductor": {
+            "primary_keywords": [
+                "government deductor analysis", "AIN monitoring", "special TAN",
+                "24G reconciliation", "BIN analysis", "unclaimed BIN", "AG reconciliation",
+                "PAO monitoring", "DDO compliance", "government expenditure risk"
+            ],
+            "process_keywords": [
+                "Form 24G comparison", "OLTAS payment", "BIN linkage", "delayed filing",
+                "incorrect mapping", "thematic government analysis", "budgeted expenditure",
+                "department-wise analysis", "sector-wise data", "nodal officer engagement"
+            ],
+            "output_keywords": [
+                "reconciliation summary", "BIN utilization report", "expenditure compliance matrix",
+                "match mismatch report", "claimed unclaimed BINs", "quarterly reconciliation"
+            ]
+        },
+        "method_7_default_analysis": {
+            "primary_keywords": [
+                "TDS default analysis", "demand reduction", "demand collection",
+                "unconsumed challan tagging", "manual demand", "compounding fees",
+                "short payment demand", "net total demand", "active deductors",
+                "recent FY defaults"
+            ],
+            "scenario_keywords": [
+                "high unconsumed challan", "total demand equal", "wrong TDS credit",
+                "priority assignment", "recovery potential", "tagging potential"
+            ]
+        },
+        "method_8_prosecution": {
+            "primary_keywords": [
+                "prosecution data analysis", "flagged deductors", "multiple year defaults",
+                "prosecution prioritization", "repeated defaulters", "prosecution history",
+                "AO interface", "prosecution module", "combine default data"
+            ]
+        },
+        "method_9_other_sources": {
+            "grievance_keywords": [
+                "E-Nivaran", "CPGRAMS", "TEP analysis", "tax evasion petition",
+                "complaint filtering", "TDS issues", "non-filing complaints",
+                "wrong PAN TAN", "Form 26AS mismatch", "short deduction complaint"
+            ],
+            "tep_keywords": [
+                "investigation charge", "assessment charge", "non-deduction allegation",
+                "under-reporting allegation", "incorrect PAN", "TDS rate verification"
+            ],
+            "insight_hrr_keywords": [
+                "HRR case packet", "suspicious refund", "false TDS entries",
+                "fabricated Form 16", "fabricated Form 16A", "refund claim verification"
+            ],
+            "nclt_keywords": [
+                "NCLT database", "sick unit", "MCA database", "ROC database",
+                "insolvency proceedings", "TDS during insolvency", "default during liquidation"
+            ],
+            "disallowance_keywords": [
+                "Section 40(a)(ia)", "assessment order reference", "disallowance pattern",
+                "across years pattern", "compliance profile"
+            ],
+            "ldc_keywords": [
+                "lower deduction certificate", "LDC deductor risk", "LDC deductee risk",
+                "TDS forgone analysis", "197 certificate", "self-assessment tax",
+                "deductor-deductee relationship", "sector-wise LDC comparison",
+                "certificate validity", "certificate usage", "historical LDC pattern"
+            ]
+        }
+    },
+    "case_analysis_methods": {
+        "method_1_expense_gap": {
+            "primary_keywords": [
+                "expense gap analysis", "ITR comparison", "aggregated TDS statements",
+                "P&L account extraction", "expense categorization", "section mapping",
+                "mismatch calculation", "insufficient TDS", "missing TDS"
+            ],
+            "itr_field_mapping": [
+                "manufacturing account", "trading account", "P&L account",
+                "indirect wages", "compensation to employees", "salaries and wages",
+                "bonus payment", "medical reimbursement", "leave encashment",
+                "LTA benefit", "provident fund contribution", "other employee benefit",
+                "medical insurance", "life insurance", "welfare expenses",
+                "guest house expenses", "club expenses"
+            ],
+            "expense_categories": [
+                "purchases net", "rent expense", "profit on conversion", "freight outward",
+                "stores and spares", "repairs to building", "repairs to machinery",
+                "entertainment", "hospitality", "conference expense", "sales promotion",
+                "advertisement", "commission payment", "royalty payment",
+                "professional fees", "consultancy fees", "technical fees",
+                "hotel boarding lodging", "traveling expenses", "foreign travel",
+                "conveyance", "festival celebration", "scholarship", "gift expense",
+                "donation", "audit fee", "other expenses", "interest paid",
+                "proposed dividend", "interim dividend", "direct wages",
+                "carriage inward", "other direct expenses", "factory rent",
+                "factory general expenses"
+            ],
+            "tds_mapping": [
+                "Section 192 mapping", "Section 194Q mapping", "Section 194IB mapping",
+                "Section 194IC mapping", "Section 194C mapping", "Section 194I mapping",
+                "Section 194R mapping", "Section 194H mapping", "Section 194G mapping",
+                "Section 194J mapping", "Section 194A mapping", "Section 194 mapping",
+                "Section 195 mapping"
+            ],
+            "output_format": [
+                "expense category", "expense value", "corresponding section",
+                "amount in TDS statement", "gap calculation", "VaR estimation"
+            ]
+        },
+        "method_2_classification": {
+            "primary_keywords": [
+                "TDS classification analysis", "misclassification detection",
+                "lower rate application", "nature of payment", "nature of business",
+                "business activity correlation", "transaction nature mismatch"
+            ],
+            "mismatch_scenarios": [
+                "194C for professional", "194Q for manufacturing", "contract vs professional",
+                "purchase vs contract", "profession mismatch", "manufacturing mismatch",
+                "automated flagging", "Python automation", "high-risk transaction"
+            ]
+        },
+        "method_3_gst_tds_gap": {
+            "primary_keywords": [
+                "GST-TDS gap analysis", "GSTR-1 comparison", "aggregated GST data",
+                "aggregated TDS data", "party-wise summary", "vendor matching",
+                "PAN matching", "name matching", "large-value transactions",
+                "service provider verification"
+            ],
+            "gap_scenarios": [
+                "GST exists TDS missing", "TDS on lower amount", "significantly lower TDS",
+                "gap calculation", "estimated TDS rate", "rate from other transactions",
+                "nature-based rate", "VaR computation"
+            ]
+        },
+        "method_4_sectoral_ratio": {
+            "primary_keywords": [
+                "sectoral transactional analysis", "transactional ratio", "section-wise ratio",
+                "expense share calculation", "sector comparison", "benchmark ratio",
+                "industry profile", "comparable entities", "similar size comparison",
+                "employee strength comparison"
+            ],
+            "ratio_formula": [
+                "transaction amount specific section", "total transaction amount",
+                "ratio calculation", "share of expense", "salary expense share",
+                "professional fee share", "lower ratio detection", "under-reporting indicator",
+                "normalized pattern", "size-independent comparison"
+            ]
+        },
+        "method_5_residential_house": {
+            "primary_keywords": [
+                "residential house analysis", "accommodation perquisite", "housing benefit",
+                "owned property", "leased property", "asset profile", "third-party information",
+                "public database", "Form 24Q review", "salary breakup", "rent-free accommodation",
+                "concessional housing", "Rule 3 valuation", "perquisite value", "undervaluation detection"
+            ]
+        },
+        "method_6_compliance_behavior": {
+            "primary_keywords": [
+                "compliance behavior analysis", "collection analysis", "default patterns",
+                "correction pattern", "prosecution history", "unconsumed challan behavior",
+                "LDC usage pattern", "TEP analysis", "audit findings behavior",
+                "risk categorization", "compliant deductor", "occasionally non-compliant",
+                "persistently non-compliant", "high-risk watchlist", "behavioral trends",
+                "isolated defaults vs patterns"
+            ]
+        },
+        "method_7_open_source": {
+            "primary_keywords": [
+                "open-source analysis", "public domain information", "news articles",
+                "company websites", "press releases", "MCA portal", "GST portal",
+                "GeM portal", "LinkedIn", "Crunchbase", "social platform",
+                "business platform", "financial context", "tax context",
+                "internal data correlation", "red flag identification",
+                "verified public data", "transparency accountability"
+            ]
+        }
+    },
+    "verification_issues": {
+        "issue_1_tds_payments": {
+            "keywords": [
+                "Issue 1A", "no TDS payments", "no TCS payments", "unusual non-reporting",
+                "business operation scale", "no liability explanation",
+                "Issue 1B", "lower growth TDS", "lower growth TCS", "stagnant growth",
+                "commensurate growth", "business volume", "turnover increase",
+                "transaction value", "outsourcing arrangements", "reporting practice changes"
+            ]
+        },
+        "issue_2_filing": {
+            "keywords": [
+                "Issue 2A", "non-filing statements", "quarterly non-filing", "Rule 31A",
+                "mandatory filing", "nil deduction filing", "regular transactions",
+                "late fees", "Section 234E",
+                "Issue 2B", "delayed filing", "filing after due date", "penalty Section 271H",
+                "interest payment", "future filing measures"
+            ]
+        },
+        "issue_3_salary": {
+            "keywords": [
+                "Issue 3A", "no TDS salary", "Section 192 missing", "senior personnel salary",
+                "payroll outsourcing", "exemption arrangement", "reporting lapse",
+                "Issue 3B", "significantly lower salary TDS", "comparable entities",
+                "employee strength", "industry profile", "compensation structure",
+                "under-reporting salary", "sectoral norms",
+                "Issue 3C", "lower salary growth", "expected annual growth", "inflationary adjustment",
+                "increments", "workforce expansion", "compensation change",
+                "Issue 3D", "perquisites to employees", "non-cash benefits", "senior management",
+                "key personnel", "top 10 employees", "gross package", "performance incentive",
+                "stock options", "perquisite value", "Form 16 reconciliation", "CTC vs taxable",
+                "Issue 3E", "ESOP analysis", "share-based benefits", "vesting provisions",
+                "exercise provisions", "Board resolution", "scheme agreement",
+                "options granted vested exercised", "perquisite value taxable", "IND AS 102",
+                "accounting treatment", "expense recognized",
+                "Issue 3F", "owned residential property", "leased residential property",
+                "accommodation to employee", "accommodation to director", "employer-owned",
+                "employer-leased", "person staying", "Rule 3 perquisite", "reason for exclusion"
+            ]
+        },
+        "issue_4_business_benefits": {
+            "keywords": [
+                "Issue 4A", "benefits to partners", "perquisites to associates",
+                "sales marketing expenses", "event sponsorship", "dealer conference",
+                "travel accommodation", "hospitality expense", "free samples to distributors",
+                "gifts to dealers", "incentives to dealers", "commission brokerage",
+                "personal expense reimbursement", "foreign travel sponsored",
+                "luxury trips", "Section 194R deduction", "10% rate", "cash or kind benefit"
+            ]
+        },
+        "issue_5_professional_fees": {
+            "keywords": [
+                "Issue 5", "professional fees 194J", "significantly lower", "similar entities",
+                "same sector", "10% rate professional", "resident professional",
+                "prescribed threshold", "industry practice", "disproportionately low",
+                "service provider details", "PAN of provider", "exemption reason",
+                "nil certificate", "lower certificate", "comparative treatment",
+                "other expense head", "classification elsewhere"
+            ]
+        },
+        "issue_6_misclassification": {
+            "keywords": [
+                "Issue 6", "potential misclassification", "inconsistent section",
+                "nature of business mismatch", "deductee business activity",
+                "lower TDS rate", "transaction nature", "rationale for section",
+                "rationale for rate", "annexure listing", "red flag indication"
+            ]
+        },
+        "issue_7_gst_gap": {
+            "keywords": [
+                "Issue 7", "potential GST TDS gap", "GSTR-1 analysis", "supplier filing",
+                "aggregated information", "amount discrepancy", "missing in TDS",
+                "substantially lower TDS", "estimated rate justification",
+                "supplier-wise explanation", "deductee-wise explanation"
+            ]
+        },
+        "issue_8_corrections": {
+            "keywords": [
+                "Issue 8", "correction statements filed", "TRACES portal verification",
+                "statement status", "view statement status", "reason for correction",
+                "PAN modification", "challan re-mapping", "short deduction rectification",
+                "books of account alignment", "supporting records", "internal reconciliation"
+            ]
+        },
+        "issue_9_audit": {
+            "keywords": [
+                "Issue 9", "audit findings", "Form 3CD", "tax audit report", "Section 44AB",
+                "Clause 34(a)", "Clause 34(b)", "Clause 34(c)", "non-deduction observation",
+                "short deduction observation", "delayed deposit", "auditor remarks",
+                "corrective action", "remedial steps"
+            ]
+        },
+        "issue_10_defaults": {
+            "keywords": [
+                "Issue 10", "TDS defaults", "short deduction instance", "delayed deposit",
+                "interest penalty", "justification report", "request download",
+                "short payment", "interest levied", "late filing fees", "Section 201 interest",
+                "Section 220 interest", "correction submission"
+            ]
+        },
+        "issue_11_challans": {
+            "keywords": [
+                "Issue 11", "unconsumed challans", "partially consumed", "challan mapping error",
+                "pending correction", "excess payment", "challan status", "future use",
+                "refund claim", "oversight error", "corrective action confirmation"
+            ]
+        }
+    },
+    "process_workflow_keywords": {
+        "step_1_identification": {
+            "keywords": [
+                "case identification", "analytical methods", "potential non-compliance",
+                "risk-prone deductors", "quantitative analysis", "risk-based prioritization",
+                "evidence-driven enforcement", "macro-level trends", "micro-level red flags",
+                "year-on-year deviation", "thematic analysis", "behavioral indicators",
+                "holistic risk profile", "data-backed selection"
+            ]
+        },
+        "step_2_selection_analysis": {
+            "keywords": [
+                "selection for analysis", "alert aggregation", "consolidated risk profile",
+                "unified case profile", "risk classification", "very high risk",
+                "high risk", "medium risk", "low risk", "very low risk",
+                "priority level P1", "priority level P2", "priority level P3",
+                "comprehensive analysis", "workload consideration", "resource availability"
+            ]
+        },
+        "step_3_case_analysis": {
+            "keywords": [
+                "detailed analysis", "nature of discrepancy", "extent of default",
+                "root cause analysis", "validate risk", "reconstruct transactions",
+                "compliance behavior assessment", "confirm indicators", "quantify default",
+                "willful evasion pattern", "financial data integration", "return filing integration",
+                "compliance history", "third-party information", "structured scrutiny"
+            ]
+        },
+        "step_4_selection_verification": {
+            "keywords": [
+                "selection for verification", "online verification", "risk level priority",
+                "data sufficiency", "verifiable data", "transaction evidence",
+                "past compliance response", "responsive behavior", "field action alternative",
+                "resource capacity", "charge capacity", "recorded justification"
+            ]
+        },
+        "step_5_verification": {
+            "keywords": [
+                "case verification", "appropriate action", "materiality assessment",
+                "deductor behavior", "online verification preferred", "non-willful discrepancy",
+                "data-driven verification", "share issues", "request information",
+                "request documents", "clearly framed queries", "issue-specific queries",
+                "time-bound queries", "verification checklist", "systematic verification",
+                "comprehensive verification", "departmental guidelines",
+                "survey action", "high-risk survey", "serious non-compliance",
+                "deliberate evasion", "large-scale non-compliance", "no satisfactory response",
+                "competent authority approval", "Income Tax Act procedure",
+                "books of accounts examination", "relevant records", "material evidence",
+                "actual TDS compliance", "communication template", "clarification request",
+                "supporting documentation", "reconcile gaps"
+            ]
+        },
+        "step_6_documentation": {
+            "keywords": [
+                "case documentation", "alert sources", "analytical methods applied",
+                "findings recorded", "verification mode", "verification steps",
+                "deductor response", "supporting documents", "final outcome",
+                "action taken", "tax recovered", "case closed", "referred for survey",
+                "audit trail", "case records", "documentation protocol"
+            ]
+        }
+    },
+    "technical_terminology": {
+        "forms_documents": [
+            "Form 24Q", "Form 26Q", "Form 27Q", "Form 27EQ", "Form 24G",
+            "Form 27A", "Form 16", "Form 16A", "Form 3CD", "Form 15G", "Form 15H",
+            "Form 197", "GSTR-1", "ITR", "P&L account", "manufacturing account",
+            "trading account", "audit report", "tax audit report"
+        ],
+        "compliance_terms": [
+            "deductor", "deductee", "TAN", "PAN", "challan", "CIN",
+            "BIN", "AIN", "DDO", "PAO", "AG", "ROC", "MCA",
+            "assessment year", "financial year", "quarter", "YTD",
+            "deposit", "deduction", "collection", "remittance", "filing",
+            "correction", "justification", "reconciliation"
+        ],
+        "enforcement_terms": [
+            "short deduction", "short payment", "late payment", "delayed deposit",
+            "non-filing", "stop-filing", "default", "demand", "manual demand",
+            "CPC demand", "interest", "penalty", "compounding fee", "prosecution",
+            "survey", "e-verification", "verification", "assessment", "disallowance",
+            "Section 40(a)(ia)", "Section 234E", "Section 271H", "Section 201",
+            "Section 220"
+        ],
+        "analytical_terms": [
+            "gap analysis", "expense gap", "collection gap", "value gap",
+            "transaction gap", "GST-TDS gap", "benchmark", "ratio", "threshold",
+            "trend", "growth rate", "variance", "mismatch", "discrepancy",
+            "deviation", "anomaly", "red flag", "indicator", "pattern",
+            "correlation", "comparison", "reconciliation", "aggregation",
+            "consolidation", "categorization", "classification", "prioritization",
+            "risk profiling", "sectoral analysis", "thematic analysis",
+            "behavioral analysis", "compliance pattern"
+        ],
+        "data_terms": [
+            "data source", "data extraction", "data cleaning", "data validation",
+            "data integration", "data correlation", "data aggregation",
+            "party-wise data", "section-wise data", "year-wise data",
+            "quarter-wise data", "transaction-wise data", "deductee-wise data",
+            "automated extraction", "manual extraction", "Python automation",
+            "Excel analysis", "pivot analysis", "filter application",
+            "VLOOKUP matching", "INDEX-MATCH", "consolidation sheet"
+        ],
+        "portal_navigation": [
+            "TRACES login", "hover cursor", "MIS reports", "business intelligence",
+            "top deductors menu", "defaulter homepage", "prosecution module",
+            "AO interface", "Range report", "TAN with multiple correction",
+            "Insight login", "BI dashboard", "tax collection", "TDS compliance",
+            "deductor profile", "tax profile", "annual summary", "master profile",
+            "related TANs", "aggregated payments", "aggregated transactions",
+            "profile access request", "download utility", "export to excel",
+            "filter selection", "charge selection", "jurisdiction selection"
+        ]
+    },
+    "sector_industry_keywords": {
+        "high_risk_sectors": [
+            "real estate", "construction", "pharma", "pharmaceutical",
+            "FMCG", "fast-moving consumer goods", "alcoholic beverages",
+            "financial services", "IT services", "software", "manufacturing",
+            "wholesale", "retail", "hospitality", "hotel industry",
+            "IT hardware", "electronics", "e-commerce", "distribution"
+        ],
+        "business_activities": [
+            "contract work", "professional services", "consultancy",
+            "technical services", "manufacturing activity", "trading",
+            "distribution", "dealership", "agency", "brokerage",
+            "commission agents", "service providers", "vendors",
+            "suppliers", "contractors", "sub-contractors"
+        ]
+    },
+    "quantitative_keywords": {
+        "thresholds": [
+            "Rs.10,000 threshold", "Rs.20,000 threshold", "Rs.30,000 threshold",
+            "Rs.50,000 threshold", "Rs.1,00,000 threshold", "Rs.5,00,000 threshold",
+            "Rs.10,00,000 threshold", "Rs.50,00,000 threshold", "no threshold",
+            "single payment", "aggregate amount", "annual aggregate",
+            "substantial amount", "large-value", "high-value"
+        ],
+        "percentages_rates": [
+            "1% rate", "2% rate", "5% rate", "10% rate", "20% rate", "30% rate",
+            "0.1% rate", "growth rate", "expected rate", "estimated rate",
+            "benchmark rate", "sectoral rate", "standard rate", "lower rate",
+            "higher rate", "applicable rate"
+        ],
+        "metrics": [
+            "top 500 deductors", "top 10 employees", "YTD collection",
+            "transaction count", "turnover range", "income range",
+            "employee strength", "business volume", "payment value",
+            "expense value", "TDS amount", "TCS amount", "gap value",
+            "default value", "demand value", "unconsumed challan value"
+        ]
+    },
+    "action_recommendation_keywords": {
+        "verification_actions": [
+            "e-verification recommended", "online verification", "seek clarification",
+            "request information", "request documents", "verify records",
+            "examine books", "reconcile data", "confirm compliance",
+            "validate claims", "cross-check", "match records"
+        ],
+        "enforcement_actions": [
+            "survey recommended", "field verification", "physical inspection",
+            "demand creation", "demand collection", "penalty imposition",
+            "prosecution initiation", "interest calculation", "late fee levy",
+            "correction filing", "retrospective deduction", "challan tagging",
+            "refund adjustment", "set-off application"
+        ],
+        "compliance_improvement": [
+            "awareness program", "outreach initiative", "training session",
+            "capacity building", "guidance provision", "FAQ circulation",
+            "best practices sharing", "systemic fix", "internal controls",
+            "maker-checker process", "automated alerts", "periodic review",
+            "quarterly reconciliation", "timely filing", "proper documentation"
+        ]
+    },
+    "contextual_query_phrases": {
+        "identification_queries": [
+            "how to identify non-compliant deductors",
+            "top deductor collection gap method",
+            "thematic analysis for Section 194R",
+            "non-filer stop-filer detection",
+            "transaction value gap identification",
+            "correction statement red flags",
+            "government deductor analysis steps",
+            "prosecution case prioritization",
+            "LDC misuse detection"
+        ],
+        "analysis_queries": [
+            "how to conduct expense gap analysis",
+            "TDS classification analysis procedure",
+            "GST-TDS reconciliation method",
+            "sectoral transactional ratio calculation",
+            "residential house perquisite verification",
+            "compliance behavior assessment",
+            "open-source information analysis",
+            "Python automation for TDS analysis",
+            "Excel pivot for TDS data"
+        ],
+        "data_access_queries": [
+            "how to download TRACES reports",
+            "Insight BI data source access",
+            "Insight Profile navigation",
+            "aggregated TDS payment extraction",
+            "GSTR-1 data download",
+            "Form 3CD analysis in Insight",
+            "related TAN identification",
+            "business sector information"
+        ],
+        "verification_queries": [
+            "how to conduct e-verification",
+            "sample communication to deductor",
+            "issues to be verified",
+            "documents to be requested",
+            "survey vs online verification",
+            "case documentation requirements",
+            "verification checklist usage",
+            "final outcome recording"
+        ]
+    },
+    "compliance_checklist_items": {
+        "salary_perquisites_192": [
+            "all salary components included", "perquisites valued correctly",
+            "Rule 3 valuation applied", "Form 24Q matching", "Form 16 reconciliation",
+            "HRMS data verification", "accommodation benefit", "car perquisite",
+            "ESOP taxation", "loan perquisite", "club membership", "gift valuation",
+            "insurance premium", "foreign travel", "education benefit"
+        ],
+        "benefits_perquisites_194r": [
+            "marketing incentive verification", "dealer conference benefit",
+            "travel hospitality check", "free samples valuation", "gift voucher tracking",
+            "asset personal use", "expense reimbursement", "sponsored trips",
+            "loyalty program benefits", "commission in kind", "demo product retention",
+            "settlement payment", "insurance coverage benefit", "event tickets",
+            "family member expenses", "Rs.20,000 threshold check", "10% TDS deduction",
+            "FMV calculation", "business vs personal", "invoice backing"
+        ],
+        "general_compliance": [
+            "timely filing", "challan linkage", "PAN validation", "section correctness",
+            "rate appropriateness", "threshold verification", "exemption validity",
+            "certificate genuineness", "declaration verification", "reconciliation completeness",
+            "documentation adequacy", "audit trail maintenance", "correction justification",
+            "default resolution", "interest payment", "penalty discharge"
+        ]
+    },
+    "risk_indicators": {
+        "high_risk_flags": [
+            "no filing despite turnover", "sudden drop in TDS", "frequent corrections",
+            "delayed filing pattern", "prosecution history", "TEP received",
+            "NCLT proceedings", "sick unit status", "stop-filing behavior",
+            "large unconsumed challans", "excessive LDC usage", "related party transactions",
+            "related TAN non-compliance", "audit adverse remarks", "disallowance u/s 40(a)(ia)",
+            "grievance complaints", "sector deviation", "peer comparison mismatch"
+        ],
+        "behavioral_patterns": [
+            "compliant deductor", "occasionally non-compliant", "persistently non-compliant",
+            "high-risk watchlist", "improvement trend", "deteriorating compliance",
+            "seasonal pattern", "year-end rush", "last-minute filing",
+            "correction dependency", "persistent defaults", "repeat offender"
+        ]
+    }
+}
+
+# TDS Compliance Verification Toolkit Keywords
+TDS_COMPLIANCE_VERIFICATION_TOOLKIT_KEYWORDS = {
+    "document_metadata": {
+        "primary_keywords": [
+            "TDS compliance framework", "tax deducted at source", "Income-tax Act 1961",
+            "compliance verification", "systematic checks", "transaction-level checks",
+            "TRACES portal", "GSTN", "e-filing portals", "tax authorities scrutiny"
+        ],
+        "section_keywords": [
+            "Form 24Q", "Form 26Q", "Form 27EQ", "TDS returns filing",
+            "challan utilization", "defaults resolution", "penalty avoidance",
+            "disallowances prevention", "internal auditors", "assessing officers"
+        ],
+        "semantic_variants": [
+            "TDS verification", "tax compliance audit", "source tax deduction",
+            "compliance gaps", "tax governance", "proactive compliance"
+        ]
+    },
+    "module_2_traces_portal_compliance": {
+        "primary_keywords": [
+            "TRACES portal", "return filing verification", "Form 24Q filing",
+            "Form 26Q filing", "Form 27EQ filing", "Form 27A acknowledgment",
+            "challan reconciliation", "bank reconciliation", "TAN verification"
+        ],
+        "operational_keywords": [
+            "unconsumed challans", "consumed challans monitoring", "automated consumption",
+            "CPC tagging", "manual demand", "correction statements", "justification reports",
+            "default analysis", "short deduction", "late deduction", "late payment",
+            "PAN errors", "section mismatches", "challan mapping"
+        ],
+        "process_keywords": [
+            "timely filing", "quarterly returns", "pending returns", "rejected returns",
+            "compliance tracker", "exception monitoring", "escalation process",
+            "systemic fixes", "audit trail", "resolution tracking"
+        ],
+        "technical_keywords": [
+            "CIN", "Challan Identification Number", "TDS AO", "deductor portal",
+            "6-year restriction", "backdated corrections", "misreporting coverage"
+        ]
+    },
+    "module_3_erp_tds_gap_analysis": {
+        "primary_keywords": [
+            "ERP-based analysis", "TDS gap analysis", "accounting module gaps",
+            "payables module", "transaction reconciliation", "missed deductions",
+            "incorrect section mapping", "lower rate deduction"
+        ],
+        "data_keywords": [
+            "ERP data extraction", "party-level TDS", "expense mapping", "TCS mapping",
+            "TRACES data download", "bidirectional reconciliation", "bottom-up check",
+            "top-down check", "pivot tables", "automated scripts"
+        ],
+        "annexure_keywords": [
+            "Annexure A", "ERP extract file", "data structure", "Annexure B",
+            "gap analysis file", "Annexure C", "expense to TDS mapping",
+            "TDS/TCS sections", "threshold limits", "amount paid/payable"
+        ],
+        "control_keywords": [
+            "maker-checker process", "ERP workflow", "exception documentation",
+            "control summary sheet", "retroactive deduction", "voluntary compliance",
+            "interest payment", "corrective action tracking"
+        ],
+        "technical_fields": [
+            "Expense Type", "Section Code", "Party Name", "Party PAN",
+            "Amount Credited", "Amount Paid", "ERP Amount", "ERP TDS",
+            "Reported Amount", "Reported TDS", "Gap Amount", "Gap TDS"
+        ]
+    },
+    "module_4_gst_tds_gap_analysis": {
+        "primary_keywords": [
+            "GST-TDS reconciliation", "GSTR-1 matching", "outward supply data",
+            "supplier-wise analysis", "GSTIN-PAN mapping", "invoice matching",
+            "vendor compliance", "service classification"
+        ],
+        "process_keywords": [
+            "threshold comparison", "unreported vendors", "misclassified services",
+            "high-value payments", "insufficient TDS", "vendor-level exceptions",
+            "retrospective TDS", "correction filing", "vendor clarifications"
+        ],
+        "technical_keywords": [
+            "GSTR-1 data", "Form 26Q", "Form 27Q", "Form 27EQ matching",
+            "PAN validation", "GSTIN validation", "invoice amount matching",
+            "nature of service", "nature of payment"
+        ],
+        "threshold_keywords": [
+            "Rs.30,000 threshold", "Rs.1,00,000 annual threshold", "Section 194C threshold",
+            "aggregate value", "payment threshold", "annual limit"
+        ],
+        "exception_keywords": [
+            "mismatch identification", "suspected non-compliance", "exception report",
+            "vendor flagging", "absence detection", "misclassification detection"
+        ]
+    },
+    "module_5_employee_perquisites": {
+        "primary_keywords": [
+            "Section 192", "salary TDS", "employee perquisites", "non-cash benefits",
+            "payroll verification", "Form 16", "HRMS records", "perquisite valuation"
+        ],
+        "perquisite_types": [
+            "housing benefit", "free accommodation", "concessional accommodation",
+            "car perquisite", "vehicle usage", "ESOPs", "stock options",
+            "employer contribution", "NPS contribution", "PF excess",
+            "loan perquisite", "interest-free loan", "concessional loan",
+            "travel perquisite", "leisure travel", "holiday reimbursement",
+            "education benefit", "club membership", "gift perquisite"
+        ],
+        "annexure_d_keywords": [
+            "Annexure D verification", "salary components reporting", "gross salary",
+            "bonus reporting", "fees commission", "retirement benefits",
+            "HRA", "LTA", "children education allowance", "employer NPS"
+        ],
+        "valuation_keywords": [
+            "Rule 3 valuation", "FMV", "fair market value", "perquisite calculation",
+            "taxable perquisites", "exempt perquisites", "undervaluation detection"
+        ],
+        "regime_keywords": [
+            "old tax regime", "new tax regime", "regime-specific exemptions",
+            "Section 10 exemptions", "Section 80C deductions", "Section 80D deductions"
+        ],
+        "compliance_keywords": [
+            "Form 24Q matching", "payroll integration", "sample-based testing",
+            "omission detection", "TDS same month", "correction suggestion"
+        ]
+    },
+    "module_6_business_benefits_194r": {
+        "primary_keywords": [
+            "Section 194R", "business benefits", "business perquisites",
+            "distributor incentives", "agent benefits", "dealer perquisites",
+            "non-employee benefits", "Rs.20,000 threshold"
+        ],
+        "benefit_categories": [
+            "marketing incentives", "promotional schemes", "gifts in kind",
+            "foreign trips", "event sponsorships", "dealer conferences",
+            "luxury accommodation", "travel hospitality", "free samples",
+            "vouchers", "festival hampers", "medicine samples"
+        ],
+        "annexure_e_keywords": [
+            "Annexure E checklist", "FMV calculation", "benefit valuation",
+            "resident business associates", "10% TDS rate", "annual aggregation"
+        ],
+        "specific_scenarios": [
+            "loyalty programs", "reward schemes", "commission in kind",
+            "demo product retention", "settlement payments", "insurance coverage",
+            "event tickets", "family member expenses", "reimbursement tracking"
+        ],
+        "verification_points": [
+            "invoice verification", "business vs leisure", "personal component",
+            "cost recovery check", "contractual obligation", "documentation review",
+            "CBDT Circular 12/2022", "professional samples"
+        ],
+        "asset_benefits": [
+            "company vehicle personal use", "accommodation facility",
+            "property usage", "asset retention", "subscription benefits",
+            "club fees", "personal reimbursements"
+        ]
+    },
+    "cross_cutting_keywords": {
+        "tds_sections": [
+            "Section 192", "Section 193", "Section 194", "Section 194A",
+            "Section 194B", "Section 194BA", "Section 194BB", "Section 194C",
+            "Section 194D", "Section 194DA", "Section 194EE", "Section 194G",
+            "Section 194H", "Section 194I", "Section 194IA", "Section 194IB",
+            "Section 194IC", "Section 194J", "Section 194K", "Section 194LA",
+            "Section 194LB", "Section 194LBA", "Section 194LBB", "Section 194LBC",
+            "Section 194LC", "Section 194LD", "Section 194M", "Section 194N",
+            "Section 194O", "Section 194P", "Section 194Q", "Section 194R",
+            "Section 194S", "Section 194T"
+        ],
+        "tcs_sections": [
+            "Section 206C(1)", "Section 206C(1C)", "Section 206C(1F)",
+            "Section 206C(1G)", "TCS on alcohol", "TCS on motor vehicle",
+            "TCS on luxury goods", "TCS on LRS", "TCS on overseas tour",
+            "TCS on minerals", "TCS on timber", "TCS on forest produce"
+        ],
+        "payment_nature": [
+            "salary and wages", "interest on securities", "dividend payment",
+            "interest other than securities", "lottery winnings", "online gaming",
+            "horse race winnings", "contract payments", "insurance commission",
+            "life insurance maturity", "NSS deposits", "lottery ticket commission",
+            "brokerage and commission", "rent payment", "property purchase",
+            "professional fees", "technical services", "royalty payment",
+            "mutual fund income", "land acquisition", "IDF interest",
+            "REIT distribution", "InvIT distribution", "AIF income",
+            "securitization trust", "foreign currency borrowing", "rupee bonds",
+            "cash withdrawal", "e-commerce payment", "senior citizen interest",
+            "goods purchase", "VDA transfer", "partner payment"
+        ],
+        "rate_keywords": [
+            "10% rate", "2% rate", "1% rate", "30% rate", "5% rate",
+            "0.1% rate", "slab rate", "individual HUF rate", "company rate",
+            "non-resident rate", "foreign company rate", "lower deduction certificate"
+        ],
+        "threshold_amounts": [
+            "Rs.10,000", "Rs.20,000", "Rs.30,000", "Rs.50,000", "Rs.1,00,000",
+            "Rs.5,00,000", "Rs.10,00,000", "Rs.20,00,000", "Rs.50,00,000",
+            "Rs.1 crore", "Rs.3 crore", "Rs.7,50,000", "no threshold"
+        ],
+        "compliance_actions": [
+            "TDS deduction", "TDS deposit", "TDS payment", "return filing",
+            "correction statement", "justification submission", "exception reporting",
+            "retroactive deduction", "interest calculation", "penalty avoidance",
+            "disallowance prevention", "voluntary disclosure"
+        ],
+        "entities": [
+            "individual", "HUF", "company", "non-company", "resident",
+            "non-resident", "foreign company", "partnership firm", "LLP",
+            "trust", "AOP", "BOI", "government", "local authority"
+        ]
+    },
+    "technical_compliance_keywords": {
+        "forms_and_returns": [
+            "Form 24Q", "Form 26Q", "Form 27Q", "Form 27EQ", "Form 27A",
+            "Form 16", "Form 15G", "Form 15H", "Form 12B", "quarterly returns",
+            "annual returns", "correction return", "revised return", "original return"
+        ],
+        "dates_and_deadlines": [
+            "due date", "quarterly due date", "payment due date", "filing due date",
+            "financial year", "assessment year", "FY 2023-24", "AY 2024-25",
+            "previous year", "relevant previous year"
+        ],
+        "penalties_and_interest": [
+            "late filing penalty", "late payment interest", "short deduction penalty",
+            "disallowance u/s 40(a)(ia)", "disallowance u/s 40(a)(i)",
+            "interest u/s 201(1A)", "fee u/s 234E", "prosecution provisions"
+        ],
+        "certificates_and_documents": [
+            "TDS certificate", "Form 16A", "TAN certificate", "PAN validation",
+            "lower deduction certificate", "nil deduction certificate", "Section 197",
+            "bank statement", "payment voucher", "invoice", "bill", "receipt"
+        ]
+    },
+    "query_expansion_synonyms": {
+        "verification_terms": [
+            "check", "verify", "validate", "reconcile", "match", "compare",
+            "analyze", "review", "examine", "assess", "audit", "inspect"
+        ],
+        "gap_terms": [
+            "gap", "mismatch", "discrepancy", "difference", "variance",
+            "shortfall", "omission", "missing", "unreported", "unrecorded"
+        ],
+        "compliance_terms": [
+            "compliance", "adherence", "conformity", "observance", "fulfillment",
+            "discharge", "obligation", "requirement", "responsibility", "duty"
+        ],
+        "action_terms": [
+            "deduct", "collect", "deposit", "remit", "pay", "file", "report",
+            "disclose", "compute", "calculate", "determine", "ascertain"
+        ]
+    },
+    "contextual_phrases": {
+        "common_queries": [
+            "how to verify TDS compliance",
+            "TDS gap analysis procedure",
+            "employee perquisite valuation method",
+            "business benefit TDS rate",
+            "TRACES portal reconciliation steps",
+            "GST TDS mismatch resolution",
+            "section 194R applicability",
+            "unconsumed challan treatment",
+            "correction statement filing process",
+            "ERP TDS mapping guidelines"
+        ],
+        "problem_scenarios": [
+            "missed TDS deduction",
+            "wrong section applied",
+            "lower rate wrongly claimed",
+            "threshold not checked",
+            "perquisite not valued",
+            "benefit not reported",
+            "challan not linked",
+            "PAN error in return",
+            "late payment of TDS",
+            "undervaluation of benefit"
+        ]
+    }
+}
+
+# Unconsumed TDS Challan Tagging Framework Keywords
+UNCONSUMED_TDS_CHALLAN_TAGGING_KEYWORDS = {
+    "document_metadata": {
+        "document_name": "Unconsumed TDS Challan Tagging Framework",
+        "domain": ["TDS", "Tax Administration", "Demand Management"],
+        "primary_entities": [
+            "Unconsumed Challan",
+            "TDS Demand",
+            "TAN-FY Record",
+            "CPC-TDS",
+            "TDS AO",
+            "Deductor",
+            "Deductee",
+            "TRACES",
+            "Manual Demand",
+            "System Generated Demand",
+            "Compounding Fees",
+            "Late Payment Interest (LPI)",
+            "Late Deduction Interest",
+            "Late Filing Fee (LFF)"
+        ],
+        "global_themes": [
+            "Demand Reduction Strategy",
+            "Challan Tagging Logic",
+            "Priority-Based Case Selection",
+            "Risk-Based Processing",
+            "Automation vs Manual Intervention",
+            "Challan-Demand Matching",
+            "TDS Compliance Optimization",
+            "Data-Driven Tax Administration"
+        ]
+    },
+    "module_1_background_policy": {
+        "themes": [
+            "Central Action Plan",
+            "TDS Conference Directive",
+            "Mandatory Tagging Targets",
+            "Field Monitoring",
+            "Administrative Compliance"
+        ],
+        "keywords": [
+            "Central Action Plan 2024-25",
+            "21st All India TDS Conference",
+            "15% tagging mandate",
+            "Last four financial years",
+            "Field formation review",
+            "Monitoring of unconsumed challans",
+            "Administrative direction",
+            "Policy-driven tagging"
+        ]
+    },
+    "module_2_data_analysis_reduction": {
+        "themes": [
+            "Data Aggregation",
+            "Demand vs Challan Comparison",
+            "Reduction Potential Computation",
+            "Volume Analysis"
+        ],
+        "keywords": [
+            "Reduction potential formula",
+            "Minimum of demand and challan",
+            "FY-wise demand analysis",
+            "High volume TAN records",
+            "Demand-challan mismatch",
+            "Unconsumed challan volume",
+            "Demand reduction modeling",
+            "Data-driven prioritisation",
+            "Aggregated deductor data"
+        ]
+    },
+    "module_3_categorisation_framework": {
+        "themes": [
+            "Demand Type Classification",
+            "Tagging Eligibility Logic",
+            "Case Segmentation"
+        ],
+        "keywords": [
+            "Category CC",
+            "Category MD",
+            "SD=UC",
+            "SD>UC",
+            "SD<UC",
+            "Compounding charge cases",
+            "Manual demand cases",
+            "System demand equal challan",
+            "Demand higher than challan",
+            "Demand lower than challan",
+            "Challan categorisation logic"
+        ]
+    },
+    "module_4_priority_engine": {
+        "themes": [
+            "Value-Based Prioritisation",
+            "High Impact Case Selection",
+            "Efficiency Optimization"
+        ],
+        "keywords": [
+            "P1 priority cases",
+            "Demand reduction threshold",
+            "High priority TAN-FY",
+            "Top reduction cases",
+            "Value-based filtering",
+            "High impact tagging",
+            "Demand reduction bands",
+            "Priority scoring model"
+        ]
+    },
+    "module_5_high_priority_identification": {
+        "themes": [
+            "Selective Verification",
+            "Focused Tagging Strategy",
+            "Error Prevention"
+        ],
+        "keywords": [
+            "3125 high priority records",
+            "38.8% reduction coverage",
+            "Targeted tagging",
+            "Focused verification",
+            "Wrong tagging prevention",
+            "High-value challan basket",
+            "Priority-based flagging",
+            "Selective action approach"
+        ]
+    },
+    "module_6_tagging_rules_compounding": {
+        "themes": [
+            "Scenario-Based Tagging",
+            "Date-Based Eligibility",
+            "AO Action Workflow"
+        ],
+        "keywords": [
+            "Challan after provisional acceptance",
+            "Compounding fee tagging",
+            "AO portal tagging",
+            "Manual Demand Management",
+            "Tag/Replace challan",
+            "Compounding application date",
+            "Taxpayer objection opportunity"
+        ]
+    },
+    "module_7_tagging_rules_manual_demand": {
+        "themes": [
+            "Enforcement-Based Logic",
+            "Nature of Demand Check"
+        ],
+        "keywords": [
+            "Manual demand tagging",
+            "Post enforcement challan",
+            "Non-deduction exclusion",
+            "Short deduction exclusion",
+            "Non-payment exclusion",
+            "Manual demand adjustment"
+        ]
+    },
+    "module_8_tagging_rules_interest_fees": {
+        "themes": [
+            "Processing-Date Logic",
+            "Interest and Fee Adjustment"
+        ],
+        "keywords": [
+            "Late Payment Interest tagging",
+            "Late Deduction Interest tagging",
+            "Late Filing Fee tagging",
+            "Challan after processing date",
+            "Interest-fee matching",
+            "Correction -> Tagging of Interest and Fee"
+        ]
+    },
+    "module_9_operational_outcomes": {
+        "themes": [
+            "Impact Measurement",
+            "Demand Reduction Results"
+        ],
+        "keywords": [
+            "1824 challans tagged",
+            "Demand reduced 25 crore",
+            "Category-wise tagging impact",
+            "Compounding fee impact",
+            "Manual demand impact",
+            "Interest and fee impact"
+        ]
+    },
+    "module_10_system_improvements": {
+        "themes": [
+            "Automation",
+            "Risk-Based Controls",
+            "System Integration",
+            "Fraud Prevention"
+        ],
+        "keywords": [
+            "Automated challan consumption",
+            "Relaxed matching criteria",
+            "Actionable tagging cases",
+            "Risk-based restriction",
+            "Correction statement risk model",
+            "TDS credit control",
+            "Refund fraud prevention",
+            "Tax-payment integration",
+            "CPC automation",
+            "System logic modification"
+        ]
+    },
+    "technical_terminology": {
+        "demand_types": [
+            "Manual Demand",
+            "System Generated Demand",
+            "Compounding Fees",
+            "Late Payment Interest",
+            "Late Deduction Interest",
+            "Short Deduction Demand",
+            "Non-Deduction Demand",
+            "Non-Payment Demand"
+        ],
+        "challan_status": [
+            "Unconsumed Challan",
+            "Consumed Challan",
+            "Partially Consumed",
+            "Tagged Challan",
+            "Replaced Challan"
+        ],
+        "categorisation_codes": [
+            "Category CC",
+            "Category MD",
+            "SD=UC",
+            "SD>UC",
+            "SD<UC"
+        ],
+        "priority_levels": [
+            "P1 priority",
+            "P2 priority",
+            "P3 priority",
+            "High priority",
+            "Medium priority",
+            "Low priority"
+        ],
+        "process_stages": [
+            "Provisional acceptance",
+            "Final acceptance",
+            "Challan tagging",
+            "Challan replacement",
+            "Demand adjustment",
+            "Verification",
+            "AO action"
+        ]
+    },
+    "formulas_and_calculations": {
+        "reduction_potential": [
+            "Reduction potential = Min(Demand, Unconsumed Challan)",
+            "FY-wise reduction calculation",
+            "TAN-FY record aggregation",
+            "Demand reduction modeling"
+        ],
+        "matching_logic": [
+            "Challan-demand matching",
+            "Date-based matching",
+            "Amount-based matching",
+            "TAN-FY matching",
+            "Relaxed matching criteria"
+        ]
+    },
+    "operational_keywords": {
+        "ao_actions": [
+            "AO portal tagging",
+            "Manual Demand Management",
+            "Tag challan",
+            "Replace challan",
+            "Verify challan",
+            "Approve tagging",
+            "Reject tagging"
+        ],
+        "system_actions": [
+            "Automated consumption",
+            "CPC tagging",
+            "System generated demand",
+            "Automated matching",
+            "Risk-based restriction"
+        ],
+        "verification_keywords": [
+            "Selective verification",
+            "Focused verification",
+            "Wrong tagging prevention",
+            "Error prevention",
+            "Data validation"
+        ]
+    },
+    "impact_metrics": {
+        "volume_metrics": [
+            "Challans tagged",
+            "Demand reduced",
+            "Reduction coverage percentage",
+            "High priority records",
+            "Category-wise impact"
+        ],
+        "value_metrics": [
+            "Demand reduction amount",
+            "High-value challan basket",
+            "Reduction potential value",
+            "Tagging impact value"
+        ]
+    }
+}
+
+# TDS Charge Handbook Keywords
+TDS_CHARGE_HANDBOOK_KEYWORDS = {
+    "document_metadata": {
+        "document": "TDS Charge Handbook",
+        "domain": ["Tax Administration", "TDS Enforcement", "Compliance Monitoring"],
+        "core_entities": [
+            "TDS",
+            "TAN",
+            "AIN",
+            "BIN",
+            "TRACES",
+            "CPC-TDS",
+            "OLTAS",
+            "Insight Portal",
+            "Deductor",
+            "Deductee",
+            "TDS AO",
+            "CIT(TDS)",
+            "CCIT",
+            "TRO"
+        ],
+        "global_themes": [
+            "TDS Compliance Enforcement",
+            "Revenue Protection",
+            "Demand Recovery",
+            "Risk-Based Monitoring",
+            "Data-Driven Verification",
+            "Government Deductor Oversight",
+            "System-Based Tax Administration"
+        ]
+    },
+    "module_1_collection_monitoring": {
+        "themes": ["Collection Gap", "Top Deductor Risk", "Section Compliance"],
+        "keywords": [
+            "Top Deductor monitoring",
+            "Collection gap analysis",
+            "Section-wise TDS trend",
+            "Nature of payment MIS",
+            "Revenue Augmentation",
+            "Deductor growth variance",
+            "Section-wise gap",
+            "Trend deviation",
+            "Low TDS growth",
+            "High value deductor risk"
+        ]
+    },
+    "module_2_government_deductor_monitoring": {
+        "themes": ["AIN Control", "24G Compliance", "BIN Reconciliation"],
+        "keywords": [
+            "AIN verification",
+            "Form 24G monitoring",
+            "AIN non-filer",
+            "BIN mismatch",
+            "Special TAN reconciliation",
+            "Government TAN deactivation",
+            "24G compliance report",
+            "High risk AIN",
+            "BIN abnormal increase",
+            "AIN master update"
+        ]
+    },
+    "module_3_demand_management": {
+        "themes": ["Demand Lifecycle", "Challan Utilization", "Recovery"],
+        "keywords": [
+            "Manual demand upload",
+            "Unconsumed challan tagging",
+            "Demand reduction",
+            "Stay application disposal",
+            "Short payment demand",
+            "Interest & fee tagging",
+            "Force match challan",
+            "Consolidated demand",
+            "Default summary",
+            "Demand recovery workflow"
+        ]
+    },
+    "module_4_tds_e_verification": {
+        "themes": ["Non-Intrusive Audit", "Risk Detection"],
+        "keywords": [
+            "e-Verification case selection",
+            "TDS compliance BI",
+            "Transaction value gap",
+            "Expense gap analysis",
+            "GST-TDS mismatch",
+            "High risk deductor profiling",
+            "Related TAN analysis",
+            "AIS cross-verification",
+            "Third party mismatch",
+            "Notice u/s 133(6)"
+        ]
+    },
+    "module_5_tds_survey_133a": {
+        "themes": ["Field Enforcement", "On-site Verification"],
+        "keywords": [
+            "TDS survey case selection",
+            "Survey risk parameters",
+            "Non-deduction detection",
+            "Short deduction verification",
+            "On-site TDS inspection",
+            "Survey closure report",
+            "Survey-based 201 order"
+        ]
+    },
+    "module_6_proceedings_201": {
+        "themes": ["Default Determination", "Interest Liability"],
+        "keywords": [
+            "201(1) order",
+            "201(1A) interest",
+            "Show cause u/s 201",
+            "Failure to deduct TDS",
+            "Failure to deposit TDS",
+            "201 demand upload",
+            "TDS default adjudication"
+        ]
+    },
+    "module_7_tds_penalties": {
+        "themes": ["Statutory Penalty"],
+        "keywords": [
+            "TDS penalty proceedings",
+            "Penalty imposition",
+            "Penalty monitoring"
+        ]
+    },
+    "module_8_prosecution_276b": {
+        "themes": ["Criminal Enforcement"],
+        "keywords": [
+            "276B prosecution",
+            "Failure to deposit TDS prosecution",
+            "Prosecution proposal",
+            "CIT prosecution approval",
+            "Criminal TDS default"
+        ]
+    },
+    "module_9_compounding": {
+        "themes": ["Settlement Mechanism"],
+        "keywords": [
+            "Compounding application",
+            "Compounding fee verification",
+            "Compounding report",
+            "Compounding order follow-up"
+        ]
+    },
+    "module_10_judicial_matters": {
+        "themes": ["Litigation Handling"],
+        "keywords": [
+            "Judicial matter handling",
+            "AO level litigation",
+            "CIT level litigation",
+            "CCIT judicial review"
+        ]
+    },
+    "module_11_taxpayer_services": {
+        "themes": ["Service Resolution"],
+        "keywords": [
+            "TRACES ticket handling",
+            "Challan correction request",
+            "TDS refund approval",
+            "Rectification request",
+            "Waiver petition",
+            "Unblocking challan"
+        ]
+    },
+    "module_12_grievances_audit": {
+        "themes": ["Governance Control"],
+        "keywords": [
+            "CPGRAM handling",
+            "e-Nivaran grievance",
+            "Audit objection reply",
+            "Major audit objection",
+            "Minor audit objection"
+        ]
+    },
+    "module_13_revision_263_264": {
+        "themes": ["Order Review"],
+        "keywords": [
+            "Revision u/s 263",
+            "Revision u/s 264",
+            "Order revision handling"
+        ]
+    },
+    "technical_terminology": {
+        "enforcement_actions": [
+            "e-Verification",
+            "Survey u/s 133A(2A)",
+            "201(1) order",
+            "201(1A) interest",
+            "Penalty proceedings",
+            "Prosecution u/s 276B",
+            "Prosecution u/s 276BB",
+            "Compounding",
+            "Revision u/s 263",
+            "Revision u/s 264"
+        ],
+        "demand_types": [
+            "Manual demand",
+            "System generated demand",
+            "Short payment demand",
+            "Interest demand",
+            "Fee demand",
+            "Consolidated demand"
+        ],
+        "challan_operations": [
+            "Unconsumed challan tagging",
+            "Force match challan",
+            "Challan correction",
+            "Challan unblocking",
+            "Challan utilization"
+        ],
+        "monitoring_keywords": [
+            "Collection monitoring",
+            "Top deductor monitoring",
+            "AIN monitoring",
+            "BIN reconciliation",
+            "24G compliance",
+            "Demand management",
+            "Risk-based monitoring"
+        ],
+        "verification_keywords": [
+            "Case selection",
+            "Risk detection",
+            "Gap analysis",
+            "Mismatch detection",
+            "Cross-verification",
+            "Third party verification"
+        ]
+    },
+    "process_workflows": {
+        "demand_recovery": [
+            "Demand upload",
+            "Challan tagging",
+            "Demand reduction",
+            "Recovery workflow",
+            "Stay application",
+            "Default summary"
+        ],
+        "enforcement_workflow": [
+            "Case selection",
+            "Show cause notice",
+            "Order passing",
+            "Interest calculation",
+            "Penalty imposition",
+            "Prosecution proposal",
+            "Compounding application"
+        ],
+        "service_workflow": [
+            "Ticket handling",
+            "Refund approval",
+            "Rectification",
+            "Waiver petition",
+            "Grievance resolution"
+        ]
+    },
+    "statutory_provisions": {
+        "sections": [
+            "Section 133(6)",
+            "Section 133A(2A)",
+            "Section 201(1)",
+            "Section 201(1A)",
+            "Section 234E",
+            "Section 271H",
+            "Section 276B",
+            "Section 276BB",
+            "Section 263",
+            "Section 264"
+        ],
+        "forms": [
+            "Form 24G",
+            "Form 24Q",
+            "Form 26Q",
+            "Form 27Q",
+            "Form 27EQ"
+        ]
+    }
 }
 
 # Query Expansion Patterns

@@ -5,3 +5,9 @@ app/services/__pycache__/query_expansion_service.cpython-310.pyc
 app/services/__pycache__/reranking_service.cpython-310.pyc
 app/__pycache__/main.cpython-310.pyc
 app/query_expansion/__pycache__/tax_vocabulary.cpython-310.pyc
+RAG_WORKFLOW_DOCUMENTATION.md
+.env
+app/services/__pycache__/llm_service.cpython-310.pyc
+app/services/__pycache__/openrouter.cpython-310.pyc
+app/services/__pycache__/prompt_templates.cpython-310.pyc        
+app/services/__pycache__/query_expansion_service.cpython-310.pyc 

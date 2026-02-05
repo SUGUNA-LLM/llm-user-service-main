@@ -11,6 +11,12 @@ from app.services.llm_service import detect_language
 
 logger = logging.getLogger("fintax")
 
+# Retry configuration
+MAX_RETRIES = 5  # Increased from 3 to handle persistent 503 errors
+INITIAL_RETRY_DELAY = 2  # seconds - increased initial delay
+MAX_RETRY_DELAY = 15  # seconds - increased max delay
+RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504]  # Rate limit, server errors, gateway errors
+
 
 def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: int = 30) -> Dict[str, Any]:
     """Call OpenRouter API with the given prompt."""
@@ -139,98 +145,149 @@ Your response must be 100% in Tamil when the question is in Tamil."""
         "max_tokens": max_tokens
     }
 
-    try:
-        # Track TTFT (Time To First Token) - measure time from request start to response received
-        llm_request_start = time.time()
-        resp = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers=headers,
-            json=data,
-            timeout=timeout
-        )
-        llm_request_end = time.time()
-        ttft_ms = int((llm_request_end - llm_request_start) * 1000)
-
-        # Non-JSON response check
+    # Retry logic for transient errors
+    resp = None
+    response_data = None
+    ttft_ms = 0
+    
+    for attempt in range(MAX_RETRIES):
         try:
-            response_data = resp.json()
-        except (ValueError, requests.exceptions.JSONDecodeError) as json_error:
-            logger.error(f"❌ LLM returned non-JSON response. Status: {resp.status_code}, Text: {resp.text[:500]}")
-            raise HTTPException(
-                status_code=502,
-                detail=f"LLM returned non-JSON response: {resp.text[:200]}"
+            # Track TTFT (Time To First Token) - measure time from request start to response received
+            llm_request_start = time.time()
+            resp = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers=headers,
+                json=data,
+                timeout=timeout
             )
+            llm_request_end = time.time()
+            ttft_ms = int((llm_request_end - llm_request_start) * 1000)
 
-        if not resp.ok:
-            error_detail = "Unknown error"
+            # Non-JSON response check
+            try:
+                response_data = resp.json()
+            except (ValueError, requests.exceptions.JSONDecodeError) as json_error:
+                logger.error(f"❌ LLM returned non-JSON response. Status: {resp.status_code}, Text: {resp.text[:500]}")
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"LLM returned non-JSON response: {resp.text[:200]}"
+                )
+
+            # Check if we got a retryable error
+            if not resp.ok:
+                error_detail = "Unknown error"
+                try:
+                    error_json = response_data if isinstance(response_data, dict) else {}
+                    error_detail = error_json.get("error", {}).get("message", resp.text) if isinstance(error_json.get("error"), dict) else resp.text
+                except:
+                    error_detail = resp.text
+                
+                # Check if this is a retryable error
+                status_code = int(resp.status_code)  # Ensure it's an integer
+                if status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES - 1:
+                    # Calculate exponential backoff delay
+                    delay = min(INITIAL_RETRY_DELAY * (2 ** attempt), MAX_RETRY_DELAY)
+                    # Use debug level to avoid cluttering terminal with retry messages
+                    logger.debug(
+                        f"OpenRouter API error {status_code} (attempt {attempt + 1}/{MAX_RETRIES}): {error_detail[:100]}. "
+                        f"Retrying in {delay}s..."
+                    )
+                    time.sleep(delay)
+                    continue  # Retry the request
+                else:
+                    # Non-retryable error or max retries reached
+                    msg = f"OpenRouter API error {status_code}: {error_detail}".replace("errror", "error")
+                    if attempt == MAX_RETRIES - 1:
+                        msg += f" (after {MAX_RETRIES} attempts)"
+                    logger.error(f"❌ {msg}")
+                    raise HTTPException(status_code=502, detail=msg)
+            
+            # Success - break out of retry loop
+            break
+            
+        except HTTPException:
+            # Re-raise HTTP exceptions immediately (non-retryable)
+            raise
+        except requests.exceptions.Timeout:
+            if attempt < MAX_RETRIES - 1:
+                delay = min(INITIAL_RETRY_DELAY * (2 ** attempt), MAX_RETRY_DELAY)
+                logger.debug(f"LLM request timeout (attempt {attempt + 1}/{MAX_RETRIES}). Retrying in {delay}s...")
+                time.sleep(delay)
+                continue
+            else:
+                logger.error(f"❌ LLM request timeout after {timeout} seconds (after {MAX_RETRIES} attempts)")
+                raise HTTPException(status_code=504, detail=f"LLM timeout after {timeout} seconds")
+        except requests.exceptions.RequestException as e:
+            if attempt < MAX_RETRIES - 1:
+                delay = min(INITIAL_RETRY_DELAY * (2 ** attempt), MAX_RETRY_DELAY)
+                logger.debug(f"Network error (attempt {attempt + 1}/{MAX_RETRIES}): {str(e)[:100]}. Retrying in {delay}s...")
+                time.sleep(delay)
+                continue
+            else:
+                logger.error(f"❌ Network error calling LLM after {MAX_RETRIES} attempts: {e}")
+                raise HTTPException(status_code=500, detail=f"Network error: {str(e)}")
+    
+    # Verify we have a successful response
+    if resp is None or not resp.ok or response_data is None:
+        error_detail = "Request failed after all retries"
+        if resp is not None:
             try:
                 error_json = response_data if isinstance(response_data, dict) else {}
                 error_detail = error_json.get("error", {}).get("message", resp.text) if isinstance(error_json.get("error"), dict) else resp.text
             except:
-                error_detail = resp.text
-            msg = f"OpenRouter API error {resp.status_code}: {error_detail}".replace("errror", "error")
-            logger.error(f"❌ {msg}")
-            raise HTTPException(status_code=502, detail=msg)
-        
-        if "choices" not in response_data or not response_data["choices"]:
-            logger.error("❌ Invalid response format from OpenRouter - no choices found. Response: %s", str(response_data)[:500])
-            raise HTTPException(
-                status_code=502,
-                detail=f"Invalid LLM response: No choices in response."
-            )
+                error_detail = resp.text if resp else "No response received"
+        msg = f"OpenRouter API error: {error_detail} (after {MAX_RETRIES} attempts)".replace("errror", "error")
+        logger.error(f"❌ {msg}")
+        raise HTTPException(status_code=502, detail=msg)
+    
+    # Process successful response
+    if "choices" not in response_data or not response_data["choices"]:
+        logger.error("❌ Invalid response format from OpenRouter - no choices found. Response: %s", str(response_data)[:500])
+        raise HTTPException(
+            status_code=502,
+            detail=f"Invalid LLM response: No choices in response."
+        )
 
-        # Safely extract message content
-        try:
-            first_choice = response_data["choices"][0]
-            if not first_choice:
-                raise HTTPException(status_code=502, detail="Empty choice in LLM response")
-            
-            message_obj = first_choice.get("message")
-            if not message_obj:
-                raise HTTPException(status_code=502, detail="No message object in LLM response choice")
-            
-            message_content = message_obj.get("content") if isinstance(message_obj, dict) else ""
-            if message_content is None:
-                message_content = ""
-        except HTTPException:
-            raise
-        except (KeyError, IndexError, AttributeError) as e:
-            logger.error("❌ Error parsing OpenRouter response: %s", str(e))
-            raise HTTPException(status_code=502, detail=f"Error parsing LLM response: {str(e)}")
+    # Safely extract message content
+    try:
+        first_choice = response_data["choices"][0]
+        if not first_choice:
+            raise HTTPException(status_code=502, detail="Empty choice in LLM response")
         
-        usage = response_data.get("usage", {}) or {}
+        message_obj = first_choice.get("message")
+        if not message_obj:
+            raise HTTPException(status_code=502, detail="No message object in LLM response choice")
         
-        # Ensure message_content is a string
-        if not isinstance(message_content, str):
-            message_content = str(message_content) if message_content else ""
-        
-        # Clean up common token artifacts
-        if message_content:
-            message_content = message_content.replace("BOS", "").replace("EOS", "").strip()
-        
-        result = {
-            "content": message_content or "",
-            "usage": {
-                "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
-                "completion_tokens": usage.get("completion_tokens", 0) or 0,
-                "total_tokens": usage.get("total_tokens", (usage.get("prompt_tokens", 0) or 0) + (usage.get("completion_tokens", 0) or 0)) or 0,
-            },
-            "model": response_data.get("model") or model,
-            "id": response_data.get("id"),
-            "ttft_ms": ttft_ms,
-        }
-        
-        return result
-
+        message_content = message_obj.get("content") if isinstance(message_obj, dict) else ""
+        if message_content is None:
+            message_content = ""
     except HTTPException:
         raise
-    except requests.exceptions.Timeout:
-        logger.error(f"❌ LLM request timeout after {timeout} seconds")
-        raise HTTPException(status_code=504, detail=f"LLM timeout after {timeout} seconds")
-    except requests.exceptions.RequestException as e:
-        logger.error(f"❌ Network error calling LLM: {e}")
-        raise HTTPException(status_code=500, detail=f"Network error: {str(e)}")
-    except Exception as e:
-        logger.error(f"❌ Unexpected error calling LLM: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"LLM error: {str(e)}")
+    except (KeyError, IndexError, AttributeError) as e:
+        logger.error("❌ Error parsing OpenRouter response: %s", str(e))
+        raise HTTPException(status_code=502, detail=f"Error parsing LLM response: {str(e)}")
+    
+    usage = response_data.get("usage", {}) or {}
+    
+    # Ensure message_content is a string
+    if not isinstance(message_content, str):
+        message_content = str(message_content) if message_content else ""
+    
+    # Clean up common token artifacts
+    if message_content:
+        message_content = message_content.replace("BOS", "").replace("EOS", "").strip()
+    
+    result = {
+        "content": message_content or "",
+        "usage": {
+            "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
+            "completion_tokens": usage.get("completion_tokens", 0) or 0,
+            "total_tokens": usage.get("total_tokens", (usage.get("prompt_tokens", 0) or 0) + (usage.get("completion_tokens", 0) or 0)) or 0,
+        },
+        "model": response_data.get("model") or model,
+        "id": response_data.get("id"),
+        "ttft_ms": ttft_ms,
+    }
+    
+    return result
 

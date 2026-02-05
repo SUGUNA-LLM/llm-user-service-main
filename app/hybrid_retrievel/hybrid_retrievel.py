@@ -44,71 +44,56 @@ except ImportError:
     logger.warning("numpy not available. Hybrid retrieval normalization will be limited.")
 
 try:
-    from sklearn.feature_extraction.text import TfidfVectorizer
-    SKLEARN_AVAILABLE = True
+    from rank_bm25 import BM25Okapi
+    BM25_AVAILABLE = True
 except ImportError:
-    SKLEARN_AVAILABLE = False
-    logger.warning("sklearn not available. Hybrid retrieval will use dense search only.")
+    BM25_AVAILABLE = False
+    logger.warning("BM25 not installed. Sparse retrieval disabled.")
 
 
 # --------------------------------------------------
-# 🔹 TF-IDF Sparse Retriever
+# 🔹 BM25 Sparse Retriever
 # --------------------------------------------------
-class TfidfSparseRetriever:
+class BM25SparseRetriever:
     def __init__(self, documents: List[Dict]):
-        if not SKLEARN_AVAILABLE:
-            raise ImportError("scikit-learn is required for sparse retrieval")
+        if not BM25_AVAILABLE:
+            raise ImportError("rank-bm25 required")
 
-        self.filtered_docs = []
-        self.texts = []
+        self.docs = []
+        self.corpus = []
 
         for d in documents:
-            text = d.get("content") or d.get("text") or ""
-            text = text.strip()
+            text = (d.get("content") or d.get("text") or "").strip()
             if len(text.split()) >= 3:
-                self.texts.append(text)
-                self.filtered_docs.append(d)
+                self.docs.append(d)
+                self.corpus.append(text.lower().split())
 
-        if not self.texts:
-            raise ValueError("No valid text available for TF-IDF indexing")
+        if not self.corpus:
+            raise ValueError("No valid documents for BM25")
 
-        self.documents = self.filtered_docs
-
-        self.vectorizer = TfidfVectorizer(
-            stop_words="english",
-            max_features=30000,
-            ngram_range=(1, 2)
-        )
-        self.tfidf_matrix = self.vectorizer.fit_transform(self.texts)
+        self.bm25 = BM25Okapi(self.corpus)
 
     def search(self, query: str, k: int = 5):
-        query_vec = self.vectorizer.transform([query])
-        scores = (query_vec @ self.tfidf_matrix.T).toarray().flatten()
-
-        top_idx = scores.argsort()[::-1][:k]
-
-        results = []
-        for idx in top_idx:
-            results.append({
-                "doc": self.documents[idx],
-                "score": float(scores[idx]),
-                "type": "sparse"
-            })
-        return results
+        tokens = query.lower().split()
+        if not tokens:
+            return []
+        scores = self.bm25.get_scores(tokens)
+        if not NUMPY_AVAILABLE:
+            idx = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:k]
+        else:
+            idx = np.argsort(scores)[::-1][:k]
+        return [
+            {"doc": self.docs[i], "score": float(scores[i]), "type": "sparse"}
+            for i in idx
+        ]
 
 
 # --------------------------------------------------
 # 🔹 Dense Search
 # --------------------------------------------------
-def dense_search_pgvector(
-    db: Session,
-    query_embedding: List[float],
-    k: int = 5
-):
+def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5):
     logger.info(f"🔍 Running dense search with k={k}")
-    logger.info(f"📐 Embedding dim = {len(query_embedding)}")
-
-    embedding_str = '[' + ','.join(str(float(x)) for x in query_embedding) + ']'
+    emb = "[" + ",".join(str(float(x)) for x in query_embedding) + "]"
 
     sql = text("""
         SELECT id, chunk_text, metadata as chunk_metadata,
@@ -120,10 +105,7 @@ def dense_search_pgvector(
     """)
 
     try:
-        rows = db.execute(sql, {
-            "emb": embedding_str,
-            "k": k
-        }).fetchall()
+        rows = db.execute(sql, {"emb": emb, "k": k}).fetchall()
     except Exception as e:
         logger.error(f"❌ Dense search error: {e}", exc_info=True)
         db.rollback()
@@ -131,43 +113,19 @@ def dense_search_pgvector(
 
     logger.info(f"📊 Dense search returned {len(rows)} rows")
 
-    results = []
-    for r in rows:
-        results.append({
+    return [
+        {
             "doc": {
                 "id": r.id,
                 "content": r.chunk_text,
                 "text": r.chunk_text,
-                "metadata": r.chunk_metadata if r.chunk_metadata else {}
+                "metadata": r.chunk_metadata if r.chunk_metadata else {},
             },
             "score": float(r.score),
-            "type": "dense"
-        })
-
-    return results
-
-
-# --------------------------------------------------
-# 🔹 Score Normalization
-# --------------------------------------------------
-def _normalize(scores: List[float]):
-    if not scores:
-        return []
-
-    if not NUMPY_AVAILABLE:
-        if len(scores) == 1:
-            return [1.0]
-        min_score = min(scores)
-        max_score = max(scores)
-        if max_score - min_score < 1e-9:
-            return [1.0] * len(scores)
-        return [(s - min_score) / (max_score - min_score) for s in scores]
-
-    arr = np.array(scores)
-    if arr.max() - arr.min() < 1e-9:
-        return [1.0] * len(arr)
-
-    return list((arr - arr.min()) / (arr.max() - arr.min()))
+            "type": "dense",
+        }
+        for r in rows
+    ]
 
 
 # --------------------------------------------------
@@ -177,70 +135,55 @@ def hybrid_retrieve(
     db: Session,
     query: str,
     query_embedding: List[float],
-    sparse_retriever: Optional[TfidfSparseRetriever] = None,
+    sparse_retriever: Optional[BM25SparseRetriever] = None,
     k: int = 5,
     weight_dense: float = 0.6,
     weight_sparse: float = 0.4,
-    use_sparse: bool = True
 ):
-    dense_results = dense_search_pgvector(db, query_embedding, k * 2)
+    dense = dense_search_pgvector(db, query_embedding, k * 2)
 
-    sparse_results = []
-    if use_sparse and sparse_retriever and SKLEARN_AVAILABLE:
+    sparse = []
+    if sparse_retriever:
         try:
-            sparse_results = sparse_retriever.search(query, k * 2)
+            sparse = sparse_retriever.search(query, k * 2)
+            logger.info(f"🔍 Sparse search returned {len(sparse)}")
         except Exception as e:
             logger.warning(f"Sparse retrieval failed: {e}")
-            use_sparse = False
 
-    if not dense_results and not sparse_results:
-        logger.error("❌ Both dense and sparse retrieval returned 0 results")
-        return []
+    if not sparse:
+        logger.info("⚠️ Using dense-only fallback")
+        return dense[:k]
 
-    if not sparse_results:
-        return [
-            {
-                "doc": r["doc"],
-                "final_score": r["score"],
-                "source": "dense"
-            }
-            for r in dense_results[:k]
-        ]
-
-    dense_norm = _normalize([r["score"] for r in dense_results])
-    sparse_norm = _normalize([r["score"] for r in sparse_results])
+    d_scores = _normalize([r["score"] for r in dense])
+    s_scores = _normalize([r["score"] for r in sparse])
 
     combined = []
+    for i, r in enumerate(dense):
+        combined.append({"doc": r["doc"], "score": d_scores[i] * weight_dense})
+    for i, r in enumerate(sparse):
+        combined.append({"doc": r["doc"], "score": s_scores[i] * weight_sparse})
 
-    for i, r in enumerate(dense_results):
-        combined.append({
-            "doc": r["doc"],
-            "final_score": dense_norm[i] * weight_dense,
-            "source": "dense"
-        })
+    combined.sort(key=lambda x: x["score"], reverse=True)
+    return combined[:k]
 
-    for i, r in enumerate(sparse_results):
-        combined.append({
-            "doc": r["doc"],
-            "final_score": sparse_norm[i] * weight_sparse,
-            "source": "sparse"
-        })
 
-    combined.sort(key=lambda x: x["final_score"], reverse=True)
-
-    seen = set()
-    unique = []
-
-    for item in combined:
-        content = item["doc"].get("content") or item["doc"].get("text", "")
-        key = content[:100] if content else ""
-        if key and key not in seen:
-            seen.add(key)
-            unique.append(item)
-        if len(unique) >= k:
-            break
-
-    return unique
+# --------------------------------------------------
+# 🔹 Normalize
+# --------------------------------------------------
+def _normalize(scores: List[float]):
+    if not scores:
+        return []
+    if not NUMPY_AVAILABLE:
+        if len(scores) == 1:
+            return [1.0]
+        min_s, max_s = min(scores), max(scores)
+        if max_s - min_s < 1e-9:
+            return [1.0] * len(scores)
+        return [(s - min_s) / (max_s - min_s) for s in scores]
+    arr = np.array(scores)
+    if arr.max() - arr.min() < 1e-9:
+        return [1.0] * len(arr)
+    return list((arr - arr.min()) / (arr.max() - arr.min()))
 
 
 # --------------------------------------------------
@@ -249,27 +192,20 @@ def hybrid_retrieve(
 def load_documents_from_db(db: Session) -> List[Dict]:
     """Load all document chunks from database for sparse retrieval."""
     try:
-        sql = text("""
-            SELECT id, chunk_text, metadata
-            FROM document_chunks
-            WHERE chunk_text IS NOT NULL
-            ORDER BY id
-        """)
-        
-        rows = db.execute(sql).fetchall()
+        rows = db.execute(
+            text("SELECT id, chunk_text, metadata FROM document_chunks WHERE chunk_text IS NOT NULL ORDER BY id")
+        ).fetchall()
         logger.info(f"📚 Loaded {len(rows)} documents from database")
-        
-        documents = []
-        for r in rows:
-            documents.append({
+        return [
+            {
                 "id": r.id,
                 "content": r.chunk_text,
                 "text": r.chunk_text,
                 "chunk_text": r.chunk_text,
-                "metadata": r.metadata if r.metadata else {}
-            })
-        
-        return documents
+                "metadata": (getattr(r, "metadata", None) or getattr(r, "chunk_metadata", None) or {}),
+            }
+            for r in rows
+        ]
     except Exception as e:
         logger.error(f"❌ Error loading documents from database: {e}", exc_info=True)
         return []
@@ -281,14 +217,24 @@ def load_documents_from_db(db: Session) -> List[Dict]:
 @router.post("/search", response_model=RetrievalResponse)
 def search_endpoint(payload: RetrievalRequest, db: Session = Depends(get_db)):
     try:
+        sparse_retriever = None
+
+        if payload.use_sparse and BM25_AVAILABLE:
+            docs = load_documents_from_db(db)
+            if docs:
+                sparse_retriever = BM25SparseRetriever(docs)
+                logger.info(f"📚 BM25 index built with {len(docs)} docs")
+
         results = hybrid_retrieve(
             db=db,
             query=payload.query,
             query_embedding=payload.query_embedding,
+            sparse_retriever=sparse_retriever,
             k=payload.k,
-            use_sparse=payload.use_sparse
         )
+
         return {"results": results}
+
     except Exception as e:
         logger.error(f"Retrieval failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))

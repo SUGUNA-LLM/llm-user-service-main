@@ -18,11 +18,21 @@ logger = logging.getLogger("fintax")
 
 class ExpansionStrategy(str, Enum):
     """Supported expansion strategies."""
-    STATIC = "static"  # Static keyword dictionary
-    LLM = "llm"  # Dynamic LLM-based
-    HYBRID = "hybrid"  # Combined static + LLM
-    MODULE_WISE = "module_wise"  # Module-specific expansion
-    TOKEN_OPTIMIZED = "token_optimized"  # Token-optimized expansion
+    static = "static"  # Static keyword dictionary
+    llm = "llm"  # Dynamic LLM-based
+    hybrid = "hybrid"  # Combined static + LLM
+    module_wise = "module_wise"  # Module-specific expansion
+    token_optimized = "token_optimized"  # Token-optimized expansion
+
+
+def parse_strategy(value: Optional[str]) -> ExpansionStrategy:
+    """Safely parse expansion strategy string to enum. Returns static on invalid/None."""
+    try:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return ExpansionStrategy.static
+        return ExpansionStrategy(str(value).strip().lower())
+    except (ValueError, AttributeError, TypeError):
+        return ExpansionStrategy.static
 
 
 class QueryExpansionService:
@@ -55,10 +65,10 @@ class QueryExpansionService:
             if isinstance(test_result, dict) and "expanded_queries" in test_result:
                 self._static_expand_func = static_expand
                 self._static_expansion_available = True
-                self._available_strategies.add(ExpansionStrategy.STATIC)
-                self._available_strategies.add(ExpansionStrategy.HYBRID)
-                self._available_strategies.add(ExpansionStrategy.MODULE_WISE)
-                self._available_strategies.add(ExpansionStrategy.TOKEN_OPTIMIZED)
+                self._available_strategies.add(ExpansionStrategy.static)
+                self._available_strategies.add(ExpansionStrategy.hybrid)
+                self._available_strategies.add(ExpansionStrategy.module_wise)
+                self._available_strategies.add(ExpansionStrategy.token_optimized)
                 logger.info("✅ Static expansion (keyword dictionary) available")
         except ImportError as e:
             logger.warning(f"⚠️ Static expansion module not available: {e}")
@@ -71,8 +81,8 @@ class QueryExpansionService:
             openrouter_key = os.getenv("OPENROUTER_API_KEY")
             if openrouter_key:
                 self._llm_expansion_available = True
-                self._available_strategies.add(ExpansionStrategy.LLM)
-                self._available_strategies.add(ExpansionStrategy.HYBRID)
+                self._available_strategies.add(ExpansionStrategy.llm)
+                self._available_strategies.add(ExpansionStrategy.hybrid)
                 logger.info("✅ LLM-based expansion available")
             else:
                 logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM-based expansion unavailable.")
@@ -118,12 +128,12 @@ class QueryExpansionService:
         # Determine strategy
         if strategy is None:
             # Use hybrid if available, otherwise use first available
-            if ExpansionStrategy.HYBRID in self._available_strategies:
-                strategy = ExpansionStrategy.HYBRID
-            elif ExpansionStrategy.STATIC in self._available_strategies:
-                strategy = ExpansionStrategy.STATIC
-            elif ExpansionStrategy.LLM in self._available_strategies:
-                strategy = ExpansionStrategy.LLM
+            if ExpansionStrategy.hybrid in self._available_strategies:
+                strategy = ExpansionStrategy.hybrid
+            elif ExpansionStrategy.static in self._available_strategies:
+                strategy = ExpansionStrategy.static
+            elif ExpansionStrategy.llm in self._available_strategies:
+                strategy = ExpansionStrategy.llm
             else:
                 logger.warning("⚠️ No expansion strategies available. Returning original query.")
                 return {
@@ -134,15 +144,15 @@ class QueryExpansionService:
         
         # Route to appropriate expansion method
         try:
-            if strategy == ExpansionStrategy.STATIC:
+            if strategy == ExpansionStrategy.static:
                 return self._expand_static(query, use_important_words)
-            elif strategy == ExpansionStrategy.LLM:
+            elif strategy == ExpansionStrategy.llm:
                 return self._expand_llm(query, use_important_words)
-            elif strategy == ExpansionStrategy.HYBRID:
+            elif strategy == ExpansionStrategy.hybrid:
                 return self._expand_hybrid(query, use_important_words)
-            elif strategy == ExpansionStrategy.MODULE_WISE:
+            elif strategy == ExpansionStrategy.module_wise:
                 return self._expand_module_wise(query, use_important_words)
-            elif strategy == ExpansionStrategy.TOKEN_OPTIMIZED:
+            elif strategy == ExpansionStrategy.token_optimized:
                 return self._expand_token_optimized(query, max_tokens, use_important_words)
             else:
                 logger.warning(f"⚠️ Unknown expansion strategy: {strategy}. Using static.")

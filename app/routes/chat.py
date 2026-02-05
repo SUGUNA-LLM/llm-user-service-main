@@ -14,7 +14,11 @@ from sentence_transformers import SentenceTransformer
 from app.database import get_db
 from app import schemas, crud
 from app.vector_search import semantic_search
-from app.services.prompt_templates import build_prompt_from_template
+from app.services.prompt_templates import (
+    detect_template_from_question,
+    build_prompt_from_template,
+    get_rag_template_ids_note
+)
 from app.services.llm_service import clean_markdown_formatting
 
 from app.services.openrouter import call_openrouter_chat
@@ -184,33 +188,16 @@ async def query_rag(
     
     if query_expansion_enabled:
         try:
-            from app.services.query_expansion_service import get_expansion_service, ExpansionStrategy
+            from app.services.query_expansion_service import get_expansion_service, parse_strategy
             
             expansion_service = get_expansion_service()
             
-            # Determine expansion strategy
-            strategy_enum = None
-            if expansion_strategy:
-                try:
-                    # Ensure expansion_strategy is a string before calling .lower()
-                    strategy_str = str(expansion_strategy).lower() if expansion_strategy else None
-                    if strategy_str:
-                        strategy_enum = ExpansionStrategy(strategy_str)
-                except (ValueError, AttributeError) as e:
-                    logger.warning(f"⚠️ Unknown expansion strategy: {expansion_strategy}. Using default. Error: {e}")
-            
-            # Get environment variable for default strategy
+            # Determine expansion strategy (use safe parse: string or None -> enum)
             default_strategy_env = os.getenv("QUERY_EXPANSION_STRATEGY", "hybrid")
-            if not strategy_enum:
-                try:
-                    # Ensure default_strategy_env is a string
-                    default_strategy_str = str(default_strategy_env).lower() if default_strategy_env else "hybrid"
-                    strategy_enum = ExpansionStrategy(default_strategy_str)
-                except (ValueError, AttributeError) as e:
-                    logger.warning(f"⚠️ Invalid default expansion strategy: {default_strategy_env}. Using service default. Error: {e}")
-                    strategy_enum = None  # Will use service default
+            strategy_input = expansion_strategy if expansion_strategy else default_strategy_env
+            strategy_enum = parse_strategy(strategy_input)
             
-            logger.info(f"🔄 Expanding query using strategy: {strategy_enum or 'default'}")
+            logger.info(f"🔄 Expanding query using strategy: {strategy_enum}")
             
             # Perform expansion
             expansion_result = expansion_service.expand(
@@ -375,7 +362,7 @@ async def query_rag(
     # 5️⃣ Content Preparation (Merge, Reranking, Trim)
     logger.info(f"📦 Content Preparation: Starting with {len(chunks)} chunks from retrieval")
     
-    # Step 5.1: Merge - Ensure all chunks are in consistent format and have text content
+    # Step 5.1: Merge - Ensure all chunks are in consistent format an  d have text content
     merged_chunks = []
     for i, chunk in enumerate(chunks):
         # Normalize chunk structure - try all possible field names
@@ -526,16 +513,26 @@ async def query_rag(
         else:
             logger.info(f"✅ Built context with {len(context_parts)} chunks ({len(context)} chars)")
     
-    # Create prompt template
+    # Create prompt template with auto-detection
     logger.info(f"📝 Creating prompt (context length: {len(context)} chars)")
-    prompt = build_prompt_from_template(
-        template_id="rag",
-        params={
-            "retrieved_context": context,
-            "user_query": question,
-            "template_ids_note": "APPLICABLE FORMATS: General Q&A (qa), Section Reference (section_reference) — structure your answer using these when relevant.\n\n",
-        }
-    )
+    
+    # 🧠 AUTO TEMPLATE DETECTION
+    template_id, extra_params = detect_template_from_question(question)
+    logger.info(f"🧠 Prompt Template Selected: {template_id}")
+    
+    params = {
+        "retrieved_context": context,
+        "user_query": question,
+        **extra_params
+    }
+    
+    # Only RAG template needs UI format note
+    if template_id == "rag":
+        params["template_ids_note"] = get_rag_template_ids_note()
+    
+    # 🧾 BUILD PROMPT DYNAMICALLY
+    prompt = build_prompt_from_template(template_id=template_id, params=params)
+    logger.info(f"📋 Prompt built using template: {template_id}")
     logger.debug(f"📋 Generated prompt length: {len(prompt)} chars")
     
     # Verify prompt template includes KB context
@@ -608,6 +605,7 @@ async def query_rag(
                         answer = re.sub(r'\[SOURCE\s+\d+\]', '', answer)
                         answer = re.sub(r'\[Chunk\s+\d+\]', '', answer)
                         answer = re.sub(r'\[Source\s+\d+\]', '', answer, flags=re.IGNORECASE)
+                        # Emojis removed in clean_markdown_formatting (llm_service)
                         # Collapse only spaces/tabs (preserve newlines for structure)
                         answer = re.sub(r'[ \t]+', ' ', answer)
                         answer = answer.strip()

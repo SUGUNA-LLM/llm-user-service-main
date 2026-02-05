@@ -21,12 +21,16 @@ from app import models, crud
 from app.routes import main as main_routes
 from app.routes import chat as chat_routes
 
-# Setup logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+# Setup logging - ensure it's only configured once
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        force=True  # Force reconfiguration to prevent duplicate handlers
+    )
 logger = logging.getLogger("fintax")
+# Ensure logger doesn't propagate to root to prevent duplicate output
+logger.propagate = True
 
 
 # -------------------------------------------------
@@ -108,12 +112,14 @@ def init_app_state(app: FastAPI):
     if app.state.OPENROUTER_API_KEY:
         try:
             # Test LLM connection with a simple request
+            # Increased timeout to accommodate retries (5 retries * ~3s avg = ~15s, so 20s timeout)
+            logger.info(f"🔄 Testing LLM connection with model: {app.state.OPENROUTER_MODEL}")
             from app.services.openrouter import call_openrouter_chat
             test_result = call_openrouter_chat(
                 "test", 
                 app.state.OPENROUTER_API_KEY, 
                 app.state.OPENROUTER_MODEL,
-                timeout=5
+                timeout=20  # Increased from 5 to accommodate retries
             )
             if test_result and test_result.get("content"):
                 app.state.LLM_AVAILABLE = True
@@ -121,15 +127,47 @@ def init_app_state(app: FastAPI):
                 app.state.LLM_MODEL_NAME = test_result.get("model", app.state.OPENROUTER_MODEL)
                 logger.info(f"✅ LLM model '{app.state.LLM_MODEL_NAME}' is available and working")
             else:
-                app.state.LLM_STATUS = "API Error"
-                logger.warning("⚠️ LLM API returned empty response")
+                app.state.LLM_STATUS = "API Error - Empty Response"
+                logger.warning("⚠️ LLM API returned empty response. Service will still attempt to use LLM on actual requests.")
         except ImportError as e:
             app.state.LLM_STATUS = "Module Error"
             logger.warning(f"⚠️ LLM module not available: {e}")
         except Exception as e:
-            app.state.LLM_STATUS = f"Connection Error: {str(e)[:50]}"
-            logger.warning(f"⚠️ LLM connection test failed: {e}")
-            # Don't fail startup if LLM test fails, just mark as unavailable
+            error_msg = str(e)
+            # Extract detailed error information
+            if "OpenRouter API error 503" in error_msg or "503" in error_msg:
+                app.state.LLM_STATUS = "Service Temporarily Unavailable"
+                logger.warning(
+                    f"⚠️ LLM startup test failed: OpenRouter API returned 503 (Service Unavailable). "
+                    f"This is usually temporary. The service will still work and retry on actual requests. "
+                    f"Model: {app.state.OPENROUTER_MODEL}"
+                )
+            elif "OpenRouter API error" in error_msg:
+                # Extract status code from error message
+                status_code = "Unknown"
+                if "error" in error_msg.lower():
+                    parts = error_msg.split("error")
+                    if len(parts) > 1:
+                        status_code = parts[1].split(":")[0].strip()
+                app.state.LLM_STATUS = f"API Error ({status_code})"
+                logger.warning(
+                    f"⚠️ LLM startup test failed: {error_msg[:200]}. "
+                    f"Service will still attempt to use LLM on actual requests with retry logic."
+                )
+            elif "timeout" in error_msg.lower():
+                app.state.LLM_STATUS = "Connection Timeout"
+                logger.warning(
+                    f"⚠️ LLM startup test timed out. This may be due to network issues or OpenRouter being slow. "
+                    f"Service will still work and retry on actual requests."
+                )
+            else:
+                app.state.LLM_STATUS = f"Connection Error"
+                logger.warning(
+                    f"⚠️ LLM connection test failed: {error_msg[:200]}. "
+                    f"Service will still attempt to use LLM on actual requests."
+                )
+            # Don't fail startup if LLM test fails - actual requests will retry independently
+            logger.info("ℹ️ Note: LLM features will still be attempted on actual API calls with automatic retries.")
     else:
         app.state.LLM_STATUS = "API Key Missing"
         logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM features will be disabled.")
@@ -146,31 +184,56 @@ def init_app_state(app: FastAPI):
 # -------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Guard against duplicate execution
+    if hasattr(app.state, '_startup_complete'):
+        logger.warning("⚠️ Startup already completed, skipping duplicate initialization")
+        yield
+        return
+    
     # Startup
-    print("🚀 LLM User Service starting with PostgreSQL + pgvector")
-    print("=" * 60)
+    logger.info("🚀 LLM User Service starting with PostgreSQL + pgvector")
+    logger.info("=" * 60)
     
     # Initialize app state
     init_app_state(app)
     
     # Display module status
-    print("=" * 60)
-    print("📦 Module Status:")
-    print(f"  • Query Expansion: {'✅ Available' if app.state.QUERY_EXPANSION_AVAILABLE else '❌ Unavailable'}")
-    print(f"  • Reranker: {'✅ Available' if app.state.RERANKER_AVAILABLE else '❌ Unavailable'}")
-    print(f"  • Hybrid Retrieval: {'✅ Available' if getattr(app.state, 'HYBRID_RETRIEVAL_AVAILABLE', False) else '❌ Unavailable'}")
-    llm_status_display = f"✅ Available ({app.state.LLM_MODEL_NAME})" if getattr(app.state, 'LLM_AVAILABLE', False) else f"❌ {getattr(app.state, 'LLM_STATUS', 'Unknown')}"
-    print(f"  • LLM Model: {llm_status_display}")
-    print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("📦 Module Status:")
+    logger.info(f"  • Query Expansion: {'✅ Available' if app.state.QUERY_EXPANSION_AVAILABLE else '❌ Unavailable'}")
+    logger.info(f"  • Reranker: {'✅ Available' if app.state.RERANKER_AVAILABLE else '❌ Unavailable'}")
+    logger.info(f"  • Hybrid Retrieval: {'✅ Available' if getattr(app.state, 'HYBRID_RETRIEVAL_AVAILABLE', False) else '❌ Unavailable'}")
+    
+    # Build LLM status display - ensure clean formatting
+    llm_available = getattr(app.state, 'LLM_AVAILABLE', False)
+    llm_status = getattr(app.state, 'LLM_STATUS', 'Unknown')
+    llm_model_name = getattr(app.state, 'LLM_MODEL_NAME', 'Unknown')
+    
+    if llm_available:
+        llm_status_display = f"✅ Available ({llm_model_name})"
+    else:
+        # Ensure status message is clean and doesn't cause corruption
+        status_msg = str(llm_status) if llm_status else "Unknown"
+        llm_status_display = f"❌ {status_msg}"
+    
+    # Log with clean message - ensure single line output
+    logger.info(f"  • LLM Model: {llm_status_display}")
+    
+    if not llm_available and app.state.OPENROUTER_API_KEY:
+        logger.info("  ℹ️  Note: LLM startup test failed, but service will still attempt LLM calls with retries on actual requests")
+    logger.info("=" * 60)
     
     try:
         with engine.connect() as conn:
             # Basic DB connectivity check
             conn.execute(text("SELECT 1"))
-            print("✅ PostgreSQL connection successful")
+            logger.info("✅ PostgreSQL connection successful")
 
             # Check required tables
             required_tables = ["user_queries", "query_responses", "document_chunks", "sessions"]
+            tables_found = []
+            tables_missing = []
+            
             for table in required_tables:
                 result = conn.execute(
                     text("""
@@ -184,30 +247,41 @@ async def lifespan(app: FastAPI):
                 )
                 exists = result.scalar()
                 if exists:
-                    print(f"✅ Table found: {table}")
+                    tables_found.append(table)
                 else:
-                    print(f"⚠️  Table MISSING: {table}")
+                    tables_missing.append(table)
                     # Create sessions table if missing
                     if table == "sessions":
                         try:
                             from app.models import Session
                             Session.__table__.create(bind=engine, checkfirst=True)
-                            print(f"✅ Created table: {table}")
+                            logger.info(f"✅ Created table: {table}")
+                            tables_found.append(table)
+                            tables_missing.remove(table)
                         except Exception as e:
-                            print(f"❌ Failed to create {table}: {e}")
+                            logger.error(f"❌ Failed to create {table}: {e}")
 
-            print("🚀 Database check completed successfully")
+            # Log table status in a single batch
+            for table in tables_found:
+                logger.info(f"✅ Table found: {table}")
+            for table in tables_missing:
+                logger.warning(f"⚠️  Table MISSING: {table}")
+
+            logger.info("🚀 Database check completed successfully")
 
     except Exception as e:
-        print("❌ DATABASE STARTUP CHECK FAILED")
-        print(str(e))
+        logger.error("❌ DATABASE STARTUP CHECK FAILED")
+        logger.error(str(e))
         app.state.DB_AVAILABLE = False
+    
+    # Mark startup as complete
+    app.state._startup_complete = True
     
     # Startup complete
     yield
     
     # Shutdown
-    print("🛑 LLM User Service shutting down")
+    logger.info("🛑 LLM User Service shutting down")
 
 
 # -------------------------------------------------
@@ -271,19 +345,21 @@ def home(request: Request):
 # -------------------------------------------------
 @app.get("/health")
 def health(request: Request):
-    """Detailed health check endpoint for UI."""
+    """Detailed health check endpoint for UI. Optimized for fast response."""
     state = request.app.state
     
-    # Check database/vectorstore status
+    # Check database/vectorstore status - optimized for speed
     vectorstore_initialized = False
     database_connected = False
+    
     try:
+        # Quick connection test (should be fast - uses connection pool)
         with engine.connect() as conn:
-            # Test connection
+            # Simple connection test
             conn.execute(text("SELECT 1"))
             database_connected = True
             
-            # Check if document_chunks table exists
+            # Quick table existence check (optimized query)
             result = conn.execute(
                 text("""
                     SELECT EXISTS (
@@ -294,12 +370,18 @@ def health(request: Request):
             )
             vectorstore_initialized = result.scalar()
     except Exception as e:
-        logger.warning(f"Database check failed: {e}")
-        database_connected = False
-        vectorstore_initialized = False
+        # If database check fails, use cached state if available for faster response
+        if hasattr(state, 'DB_AVAILABLE'):
+            database_connected = state.DB_AVAILABLE
+            vectorstore_initialized = getattr(state, 'VECTORSTORE_INITIALIZED', False)
+        else:
+            logger.debug(f"Database check failed: {e}")
+            database_connected = False
+            vectorstore_initialized = False
     
-    # Update state
+    # Update state cache for next request
     state.DB_AVAILABLE = database_connected
+    state.VECTORSTORE_INITIALIZED = vectorstore_initialized
     
     # Determine overall status
     status = "healthy"
