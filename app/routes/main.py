@@ -2,11 +2,12 @@
 Main routes - home, health, diagnostics (FastAPI).
 """
 
-from fastapi import APIRouter, Request, Depends, Body
+from fastapi import APIRouter, Request, Depends, Body, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import Dict, List
+from typing import Dict, List, Optional
 import logging
+import uuid
 import platform
 import time
 import requests
@@ -266,7 +267,7 @@ def get_response_log(db: Session = Depends(get_db), limit: int = 20):
     ]
 
 
-@router.post("/api/session/track", response_model=schemas.SessionOut)
+@router.post("/session/track", response_model=schemas.SessionOut)
 def track_session_endpoint(data: schemas.SessionIn, db: Session = Depends(get_db)):
     """Track a session and update its activity."""
     from app.services.session_service import track_session as track_session_service
@@ -280,7 +281,7 @@ def track_session_endpoint(data: schemas.SessionIn, db: Session = Depends(get_db
     }
 
 
-@router.get("/api/session/list")
+@router.get("/session/list")
 def list_sessions(db: Session = Depends(get_db)):
     """List all sessions ordered by last activity."""
     sessions = (
@@ -579,5 +580,246 @@ def get_endpoints_status(request: Request):
         },
         "endpoints": results,  # Keep for backward compatibility
         "timestamp": datetime.utcnow().isoformat() + "Z"
+    }
+
+
+# =============================================================================
+# ChatSession, ChatMessage, Subscription, FileUpload
+# =============================================================================
+
+@router.post("/sessions", response_model=schemas.ChatSessionOut)
+def create_session(data: schemas.ChatSessionCreate, db: Session = Depends(get_db)):
+    """Create a new chat session. If session_id is omitted, a UUID is generated."""
+    session_id = data.session_id or str(uuid.uuid4())
+    existing = crud.get_chat_session_by_session_id(db, session_id)
+    if existing:
+        raise HTTPException(status_code=409, detail="Session with this session_id already exists")
+    chat_session = crud.create_chat_session(db, data, session_id=session_id)
+    return chat_session
+
+
+@router.get("/sessions/{session_id}", response_model=schemas.ChatSessionOut)
+def get_session(session_id: str, db: Session = Depends(get_db)):
+    """Get a chat session by session_id."""
+    chat = crud.get_chat_session_by_session_id(db, session_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return chat
+
+
+@router.get("/sessions", response_model=list[schemas.ChatSessionOut])
+def list_sessions_by_user(
+    user_id: str = Query(..., description="User ID to list sessions for"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """List chat sessions for a user, ordered by updated_at descending."""
+    return crud.get_chat_sessions_by_user(db, user_id, limit=limit)
+
+
+@router.patch("/sessions/{session_id}", response_model=schemas.ChatSessionOut)
+def update_session(session_id: str, data: schemas.ChatSessionUpdate, db: Session = Depends(get_db)):
+    """Update a chat session (e.g. is_temporary)."""
+    chat = crud.update_chat_session(db, session_id, data)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return chat
+
+
+@router.patch("/sessions", response_model=schemas.ChatSessionOut)
+def update_session_by_body(data: schemas.ChatSessionUpdateWithId, db: Session = Depends(get_db)):
+    """Update a chat session by session_id in body (e.g. PATCH /api/sessions with body session_id + is_temporary)."""
+    chat = crud.update_chat_session(db, data.session_id, schemas.ChatSessionUpdate(is_temporary=data.is_temporary))
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return chat
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str, db: Session = Depends(get_db)):
+    """Delete a chat session and its messages (cascade)."""
+    if not crud.delete_chat_session(db, session_id):
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return None
+
+
+@router.post("/messages", response_model=schemas.ChatMessageOut)
+def create_message(data: schemas.ChatMessageCreate, db: Session = Depends(get_db)):
+    """Create a chat message linking a query and response. Session must exist."""
+    chat = crud.get_chat_session_by_session_id(db, data.session_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    if not crud.get_query_by_id(db, data.query_id):
+        raise HTTPException(status_code=404, detail="Query not found")
+    if not crud.get_response_by_id(db, data.response_id):
+        raise HTTPException(status_code=404, detail="Response not found")
+    return crud.create_chat_message(db, data)
+
+
+@router.get("/messages/{message_id}", response_model=schemas.ChatMessageOut)
+def get_message(message_id: int, db: Session = Depends(get_db)):
+    """Get a chat message by ID."""
+    msg = crud.get_chat_message_by_id(db, message_id)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Chat message not found")
+    return msg
+
+
+@router.get("/messages", response_model=list[schemas.ChatMessageOut])
+def list_messages_by_session(
+    session_id: str = Query(..., description="Session ID"),
+    favourites_only: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """List messages in a session, optionally only favourites."""
+    return crud.get_chat_messages_by_session(db, session_id, favourites_only=favourites_only, limit=limit)
+
+
+@router.patch("/messages/{message_id}", response_model=schemas.ChatMessageOut)
+def update_message(message_id: int, data: schemas.ChatMessageUpdate, db: Session = Depends(get_db)):
+    """Update message (is_favourite, tags, feedback)."""
+    msg = crud.update_chat_message(db, message_id, data)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Chat message not found")
+    return msg
+
+
+@router.delete("/messages/{message_id}", status_code=204)
+def delete_message(message_id: int, db: Session = Depends(get_db)):
+    """Delete a chat message."""
+    if not crud.delete_chat_message(db, message_id):
+        raise HTTPException(status_code=404, detail="Chat message not found")
+    return None
+
+
+@router.post("/subscriptions", response_model=schemas.SubscriptionOut)
+def create_subscription(data: schemas.SubscriptionCreate, db: Session = Depends(get_db)):
+    """Create a subscription for a user. Fails if user already has a subscription."""
+    existing = crud.get_subscription_by_user(db, data.user_id)
+    if existing:
+        raise HTTPException(status_code=409, detail="User already has a subscription")
+    return crud.create_subscription(db, data)
+
+
+@router.get("/subscriptions/{user_id}", response_model=schemas.SubscriptionOut)
+def get_subscription(user_id: str, db: Session = Depends(get_db)):
+    """Get subscription by user_id."""
+    sub = crud.get_subscription_by_user(db, user_id)
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return sub
+
+
+@router.patch("/subscriptions/{user_id}", response_model=schemas.SubscriptionOut)
+def update_subscription(user_id: str, data: schemas.SubscriptionUpdate, db: Session = Depends(get_db)):
+    """Update subscription (plan_type, features, usage_limits, expires_at)."""
+    sub = crud.update_subscription(db, user_id, data)
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return sub
+
+
+@router.delete("/subscriptions/{user_id}", status_code=204)
+def delete_subscription(user_id: str, db: Session = Depends(get_db)):
+    """Delete subscription for a user."""
+    if not crud.delete_subscription(db, user_id):
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    return None
+
+
+@router.post("/files", response_model=schemas.FileUploadOut)
+def create_file_upload(data: schemas.FileUploadCreate, db: Session = Depends(get_db)):
+    """Record a file upload. Optionally link to a chat session."""
+    if data.session_id:
+        chat = crud.get_chat_session_by_session_id(db, data.session_id)
+        if not chat:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+    return crud.create_file_upload(db, data)
+
+
+@router.get("/files/{file_id}", response_model=schemas.FileUploadOut)
+def get_file_upload(file_id: int, db: Session = Depends(get_db)):
+    """Get a file upload record by ID."""
+    fu = crud.get_file_upload_by_id(db, file_id)
+    if not fu:
+        raise HTTPException(status_code=404, detail="File upload not found")
+    return fu
+
+
+@router.get("/files", response_model=list[schemas.FileUploadOut])
+def list_file_uploads(
+    user_id: str = Query(..., description="User ID"),
+    session_id: Optional[str] = Query(None),
+    folder: Optional[str] = Query(None, description="Folder assignment: GST, IT, ETC"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """List file uploads for a user, optionally filtered by session or folder."""
+    return crud.get_file_uploads_by_user(db, user_id, session_id=session_id, folder=folder, limit=limit)
+
+
+@router.patch("/files/{file_id}", response_model=schemas.FileUploadOut)
+def update_file_upload(file_id: int, data: schemas.FileUploadUpdate, db: Session = Depends(get_db)):
+    """Update file upload (folder_assignment, tags)."""
+    fu = crud.update_file_upload(db, file_id, data)
+    if not fu:
+        raise HTTPException(status_code=404, detail="File upload not found")
+    return fu
+
+
+@router.delete("/files/{file_id}", status_code=204)
+def delete_file_upload(file_id: int, db: Session = Depends(get_db)):
+    """Delete a file upload record (does not delete file from storage)."""
+    if not crud.delete_file_upload(db, file_id):
+        raise HTTPException(status_code=404, detail="File upload not found")
+    return None
+
+
+# =============================================================================
+# Phase 2: Subscription plans (placeholder) & Privacy info
+# =============================================================================
+
+@router.get("/subscription/plans")
+def get_subscription_plans():
+    """Get subscription plans (placeholder). Returns static plan definitions."""
+    return {
+        "plans": [
+            {
+                "id": "free",
+                "name": "Free",
+                "description": "Basic access with limited queries per day",
+                "features": ["Up to 10 queries/day", "Basic support"],
+                "usage_limits": {"queries_per_day": 10},
+                "price": 0,
+            },
+            {
+                "id": "pro",
+                "name": "Pro",
+                "description": "Extended usage for professionals",
+                "features": ["Up to 100 queries/day", "Priority support", "Export history"],
+                "usage_limits": {"queries_per_day": 100},
+                "price": 29,
+            },
+            {
+                "id": "enterprise",
+                "name": "Enterprise",
+                "description": "Unlimited usage and dedicated support",
+                "features": ["Unlimited queries", "Dedicated support", "SSO", "Custom integrations"],
+                "usage_limits": {},
+                "price": None,
+            },
+        ]
+    }
+
+
+@router.get("/privacy/info")
+def get_privacy_info():
+    """Get privacy information (placeholder)."""
+    return {
+        "privacy_policy_url": "/privacy-policy",
+        "data_retention_days": 365,
+        "data_usage": "Queries and responses are stored to improve service and for history. No data is shared with third parties for marketing.",
+        "contact": "privacy@example.com",
     }
 
