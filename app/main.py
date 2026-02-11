@@ -20,6 +20,7 @@ from app.database import get_db, engine
 from app import models, crud
 from app.routes import main as main_routes
 from app.routes import chat as chat_routes
+from app.routes import upload as upload_routes
 
 # Setup logging - ensure it's only configured once
 if not logging.getLogger().handlers:
@@ -267,6 +268,33 @@ async def lifespan(app: FastAPI):
             for table in tables_missing:
                 logger.warning(f"⚠️  Table MISSING: {table}")
 
+            # Migration: create chat_sessions, chat_messages, subscriptions, file_uploads if missing
+            try:
+                from app.migrations.tables_migration import run_tables_migration
+                run_tables_migration(engine)
+            except Exception as mig_e:
+                logger.warning("⚠️ Tables migration skipped or partial: %s", mig_e)
+
+            # Check extra tables and display connected or not in terminal
+            extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]
+            logger.info("📋 Tables status:")
+            for table in extra_tables:
+                result = conn.execute(
+                    text("""
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM information_schema.tables
+                            WHERE table_name = :table_name
+                        )
+                    """),
+                    {"table_name": table}
+                )
+                exists = result.scalar()
+                if exists:
+                    logger.info(f"  ✅ Table connected: {table}")
+                else:
+                    logger.warning(f"  ⚠️  Table NOT connected: {table}")
+
             logger.info("🚀 Database check completed successfully")
 
     except Exception as e:
@@ -320,6 +348,9 @@ app.include_router(main_routes.router, prefix="/api")
 # Include chat/query routes under both new service prefix and original root paths
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
+# Include upload routes (Phase 2: folder assignment, tag extraction)
+app.include_router(upload_routes.router, prefix="/api/user")
+app.include_router(upload_routes.router, prefix="/api")
 
 # Include hybrid retrieval routes (if router exists)
 try:

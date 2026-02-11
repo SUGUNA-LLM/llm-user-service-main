@@ -4,10 +4,26 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 import logging
+import json
+import os
 
 logger = logging.getLogger("fintax")
 
 router = APIRouter(prefix="/retrieval", tags=["Retrieval"])
+
+# Expected embedding dimension (matches all-MiniLM-L6-v2 model)
+EXPECTED_EMBEDDING_DIM = 384
+
+# Initialize embedding model (shared across requests)
+try:
+    from sentence_transformers import SentenceTransformer
+    embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+    EMBEDDING_MODEL_AVAILABLE = True
+    logger.info(f"✅ Embedding model loaded: all-MiniLM-L6-v2 (dimension: {EXPECTED_EMBEDDING_DIM})")
+except Exception as e:
+    EMBEDDING_MODEL_AVAILABLE = False
+    embedding_model = None
+    logger.warning(f"⚠️ Embedding model not available: {e}")
 
 # ---------------------------
 # DB Dependency
@@ -25,7 +41,7 @@ def get_db():
 # ---------------------------
 class RetrievalRequest(BaseModel):
     query: str
-    query_embedding: List[float]
+    query_embedding: Optional[List[float]] = None  # Made optional
     k: int = 5
     use_sparse: bool = True
 
@@ -216,7 +232,58 @@ def load_documents_from_db(db: Session) -> List[Dict]:
 # --------------------------------------------------
 @router.post("/search", response_model=RetrievalResponse)
 def search_endpoint(payload: RetrievalRequest, db: Session = Depends(get_db)):
+    # #region agent log
+    log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cursor', 'debug.log')
     try:
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"hybrid_retrievel.py:search_endpoint","message":"Endpoint called","data":{"query":payload.query[:50],"has_embedding":payload.query_embedding is not None,"embedding_dim":len(payload.query_embedding) if payload.query_embedding else None},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+    except: pass
+    # #endregion
+    try:
+        # Auto-generate embedding if not provided OR if dimension is wrong
+        query_embedding = payload.query_embedding
+        needs_regeneration = False
+        
+        if query_embedding is None:
+            needs_regeneration = True
+            # #region agent log
+            try:
+                with open(log_path, 'a') as f:
+                    f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"hybrid_retrievel.py:search_endpoint","message":"Embedding not provided, will auto-generate","data":{"model_available":EMBEDDING_MODEL_AVAILABLE},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+            except: pass
+            # #endregion
+        elif len(query_embedding) != EXPECTED_EMBEDDING_DIM:
+            # Wrong dimension - auto-generate instead
+            needs_regeneration = True
+            # #region agent log
+            try:
+                with open(log_path, 'a') as f:
+                    f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"A","location":"hybrid_retrievel.py:search_endpoint","message":"Wrong dimension detected, will auto-generate","data":{"provided_dim":len(query_embedding),"expected_dim":EXPECTED_EMBEDDING_DIM},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+            except: pass
+            # #endregion
+            logger.warning(f"⚠️ Invalid embedding dimension: {len(query_embedding)}. Expected {EXPECTED_EMBEDDING_DIM}. Auto-generating from query text.")
+        
+        if needs_regeneration:
+            if not EMBEDDING_MODEL_AVAILABLE:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"query_embedding is required when embedding model is not available. "
+                        f"Please provide a {EXPECTED_EMBEDDING_DIM}-dimensional vector or ensure "
+                        "sentence-transformers is installed."
+                    )
+                )
+            
+            logger.info(f"🔄 Auto-generating embedding for query: {payload.query[:50]}...")
+            query_embedding = embedding_model.encode(payload.query).tolist()
+            # #region agent log
+            try:
+                with open(log_path, 'a') as f:
+                    f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"hybrid_retrievel.py:search_endpoint","message":"Embedding auto-generated","data":{"dimension":len(query_embedding),"expected":EXPECTED_EMBEDDING_DIM},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+            except: pass
+            # #endregion
+            logger.info(f"✅ Generated {len(query_embedding)}-dimensional embedding")
+        
         sparse_retriever = None
 
         if payload.use_sparse and BM25_AVAILABLE:
@@ -228,13 +295,40 @@ def search_endpoint(payload: RetrievalRequest, db: Session = Depends(get_db)):
         results = hybrid_retrieve(
             db=db,
             query=payload.query,
-            query_embedding=payload.query_embedding,
+            query_embedding=query_embedding,
             sparse_retriever=sparse_retriever,
             k=payload.k,
         )
+        
+        # #region agent log
+        try:
+            with open(log_path, 'a') as f:
+                f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"A","location":"hybrid_retrievel.py:search_endpoint","message":"Search successful","data":{"results_count":len(results)},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+        except: pass
+        # #endregion
 
         return {"results": results}
 
+    except HTTPException:
+        raise
     except Exception as e:
+        error_msg = str(e)
+        # #region agent log
+        try:
+            with open(log_path, 'a') as f:
+                f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"D","location":"hybrid_retrievel.py:search_endpoint","message":"Error caught","data":{"error":error_msg[:200]},"timestamp":int(__import__('time').time()*1000)}) + '\n')
+        except: pass
+        # #endregion
+        # Check for dimension mismatch error
+        if "different vector dimensions" in error_msg or "dimension" in error_msg.lower():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Vector dimension mismatch: {error_msg}. "
+                    f"Please provide a {EXPECTED_EMBEDDING_DIM}-dimensional embedding vector "
+                    f"generated using SentenceTransformer('all-MiniLM-L6-v2'), or omit query_embedding "
+                    "to auto-generate it from the query text."
+                )
+            )
         logger.error(f"Retrieval failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))

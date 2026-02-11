@@ -1,6 +1,54 @@
+import uuid
+import logging
+from typing import Tuple
 from sqlalchemy.orm import Session
 from datetime import datetime
-from app.models import Session as SessionModel
+from app.models import Session as SessionModel, ChatSession
+
+logger = logging.getLogger("fintax")
+
+
+def create_temporary_session(db: Session, user_id: str) -> ChatSession:
+    """Create a new temporary chat session and commit."""
+    session_id = f"tmp-{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+    chat_session = ChatSession(
+        user_id=user_id,
+        session_id=session_id,
+        is_temporary=True,
+    )
+    db.add(chat_session)
+    db.commit()
+    db.refresh(chat_session)
+    return chat_session
+
+
+def get_or_create_session(
+    db: Session,
+    user_id: str,
+    session_id: str | None = None,
+    is_temporary: bool = False,
+) -> Tuple[ChatSession, bool]:
+    """
+    Get existing ChatSession by session_id, or create new one. Returns (session, created).
+    If session_id is None, generates a new one. Commits when creating.
+    """
+    if session_id:
+        existing = db.query(ChatSession).filter(
+            ChatSession.session_id == session_id,
+            ChatSession.is_deleted == False,
+        ).first()
+        if existing:
+            return existing, False
+    sid = session_id or f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+    chat_session = ChatSession(
+        user_id=user_id,
+        session_id=sid,
+        is_temporary=is_temporary,
+    )
+    db.add(chat_session)
+    db.commit()
+    db.refresh(chat_session)
+    return chat_session, True
 
 
 def track_session(db: Session, session_id: str) -> SessionModel:

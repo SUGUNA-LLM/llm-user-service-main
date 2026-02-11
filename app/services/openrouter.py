@@ -132,6 +132,17 @@ CRITICAL LANGUAGE REQUIREMENT:
 Your response must be 100% in Tamil when the question is in Tamil."""
         })
     
+    # Debug logging for computation template prompts
+    if "REQUIRED RESPONSE FORMAT" in prompt_text or "Formula Used" in prompt_text:
+        logger.info(f"🔍 [COMPUTATION DEBUG] Prompt contains computation format instructions")
+        logger.info(f"🔍 [COMPUTATION DEBUG] Full prompt length: {len(prompt_text)}")
+        logger.info(f"🔍 [COMPUTATION DEBUG] User content length: {len(user_content)}")
+        logger.info(f"🔍 [COMPUTATION DEBUG] User content preview: {user_content[:500]}")
+        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'REQUIRED RESPONSE FORMAT': {'REQUIRED RESPONSE FORMAT' in user_content}")
+        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'Formula Used': {'Formula Used' in user_content}")
+        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'CRITICAL': {'CRITICAL' in user_content}")
+        print(f"[DEBUG] [COMPUTATION] User content being sent to LLM:\n{user_content[:800]}")
+    
     # Add user message
     messages.append({"role": "user", "content": user_content})
     

@@ -11,6 +11,11 @@ import re
 from fastapi import FastAPI, HTTPException, Query, Body
 from pydantic import BaseModel
 import json
+import os
+import time
+import logging
+
+logger_prompt = logging.getLogger("fintax")
 
 # --------------------------------------------------------------------
 # 🔹 Helper Functions
@@ -65,7 +70,7 @@ class TemplateInfo(BaseModel):
 # 🔹 Prompt Library (25+ templates)
 # --------------------------------------------------------------------
 PROMPT_LIBRARY = [
-    # 1. General Q&A
+    # 1. General Q&A (answer format adapts to user question)
     {
         "id": "qa",
         "category": "General Q&A",
@@ -77,16 +82,18 @@ PROMPT_LIBRARY = [
             "Answer the question using clear, concise bullet points and cite any law sections if relevant.\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
-            "Answer Format:\n{answer_format}\n\nAnswer:"
+            "{answer_format}\n\nAnswer:"
         ),
         "default_params": {
             "retrieved_context": "",
-            "answer_format": bullet_list([
-                "Main Answer",
-                "Applicable Section/Rule",
-                "Example",
-                "Quick Tip"
-            ])
+            "user_query": "",
+            "answer_format": (
+                "ANSWER FORMAT (follow exactly): "
+                "1) One short paragraph giving the direct answer first. "
+                "2) Then use bullet symbol '• ' for each point (do NOT use 'Formula Used', 'Step-by-Step Calculation', 'Final Answer' or 'Explanation' headings unless the user explicitly asked to calculate an amount). "
+                "3) For rate/definition questions: state the answer clearly, then bullet points for details (e.g. categories, rates, applicable section). "
+                "4) Cite law sections when relevant. Keep the response focused; add a brief example only if it helps."
+            )
         },
         "example_input": {
             "user_query": "What is the GST rate for restaurant services?",
@@ -116,17 +123,12 @@ PROMPT_LIBRARY = [
             "   1. Section Title\n"
             "   2. Section Title\n"
             "4. Under each section use bullet symbol '• ' before each point.\n"
-            "5. Leave ONE blank line between sections.\n"
+            "5. Leave ONE blank line between sections. DO NOT use '---' or horizontal lines as separators.\n"
             "5a. Leave ONE blank line between each section title and its first bullet point.\n"
             "6. Bold key terms, dates, document names, notifications, section numbers.\n"
             "7. DO NOT use dashes (-) as bullets.\n"
-            "8. DO NOT show citations like [Source].\n"
-            "9. For tables (e.g. Related Terms, comparisons): use proper markdown table format.\n"
-            "   One line per row; separate cells with pipes (|). Example:\n"
-            "   | Term | Definition |\n"
-            "   |------|------------|\n"
-            "   | A    | Text here  |\n"
-            "   Do not break table rows into paragraphs; keep each row on a single line.\n\n"
+            "8. DO NOT show any citations or source IDs: no [Source], no 'Source: ID 4795', no '(ID 4792)', no chunk IDs. Answer in plain content only.\n"
+            "9. DO NOT use markdown tables (with |). Use bullet points • for lists, comparisons, or term definitions.\n\n"
 
             "If context does not contain answer, write:\n"
             "\"Information not available in the provided knowledge base.\"\n\n"
@@ -258,11 +260,20 @@ PROMPT_LIBRARY = [
         "description": "Perform tax/GST calculations",
         "required_fields": ["financial_data"],
         "template": (
-            "You are a tax calculator. Compute using values below.\n\n"
+            "SYSTEM ROLE:\n"
+            "You are a professional tax calculator. Your task is to perform accurate tax and GST calculations.\n\n"
+            "CRITICAL FORMATTING REQUIREMENTS:\n"
+            "You MUST structure your answer EXACTLY in this format:\n"
+            "{compute_format}\n\n"
+            "MANDATORY SECTIONS:\n"
+            "1. Formula Used - Show the exact formula/equation\n"
+            "2. Step-by-Step Calculation - Show all intermediate calculation steps\n"
+            "3. Final Answer - Provide the final calculated amount clearly\n"
+            "4. Explanation - Explain the calculation and any relevant tax rules\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
-            "Inputs:\n{financial_data}\n\n"
-            "{compute_format}\n\nProvide full calculation steps and final amount."
+            "CALCULATION INPUTS:\n{financial_data}\n\n"
+            "Now perform the calculation and provide your answer in the REQUIRED FORMAT above."
         ),
         "default_params": {
             "retrieved_context": "",
@@ -295,6 +306,7 @@ PROMPT_LIBRARY = [
         ),
         "default_params": {
             "retrieved_context": "",
+            "user_query": "",
             "advisory_format": bullet_list([
                 "Summary",
                 "Action Plan",
@@ -873,8 +885,55 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
         option_a, option_b = _parse_comparison_options(question)
         return "comparison", {"option_a": option_a, "option_b": option_b}
 
-    # Definition: what is, define, meaning of
-    if any(q.startswith(k) or (" " + k + " ") in q for k in ("what is ", "define ", "definition of ", "meaning of ", "explain the term ")):
+    # Computation: calculate, computation, tax/gst on amount, how much
+    # CHECK THIS BEFORE "what is" definition detection to avoid conflicts
+    # (e.g., "what is the GST on 10000" should be computation, not definition)
+    # #region agent log
+    log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cursor', 'debug.log')
+    computation_keywords = (
+        "calculate", "computation", "compute", "calculating",
+        "how much", "what is the", "find the", "determine the",
+        "rate of", "gst on", "tax on", "cgst on", "sgst on", "igst on",
+        "amount", "total", "sum", "value", "cost", "price",
+        "gst calculation", "tax calculation", "compute gst", "calculate tax"
+    )
+    # Check for numbers with currency/amount indicators
+    has_numbers = bool(re.search(r'\d+[,\d]*(?:\.\d+)?\s*(?:rupees?|rs|rs\.|inr|₹|lakh|lakhs|crore|crores|thousand|thousands)?', q, re.IGNORECASE))
+    # Match computation keywords OR (numbers AND tax-related terms)
+    keyword_match = any(k in q for k in computation_keywords)
+    number_tax_match = has_numbers and any(k in q for k in ("gst", "tax", "cgst", "sgst", "igst", "tds"))
+    computation_matched = keyword_match or number_tax_match
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"A","location":"prompt_templates.py:detect_template_from_question","message":"Checking computation detection","data":{"question":question[:100],"lowercase_q":q[:100],"computation_matched":computation_matched,"keyword_match":keyword_match,"number_tax_match":number_tax_match,"has_numbers":has_numbers,"matched_keywords":[k for k in computation_keywords if k in q]},"timestamp":int(time.time()*1000)}) + '\n')
+    except Exception as e:
+        logger_prompt.debug(f"Debug log write failed: {e}")
+    # #endregion
+    if computation_matched:
+        # Extract financial data from question (numbers, amounts, rates)
+        financial_data = question.strip()
+        logger_prompt.info(f"✅ Computation template detected for: {question[:50]}...")
+        logger_prompt.info(f"✅ Matched keywords: {[k for k in computation_keywords if k in q]}")
+        logger_prompt.info(f"✅ Has numbers: {has_numbers}, Number+Tax match: {number_tax_match}")
+        print(f"[DEBUG] [OK] Computation template detected for: {question[:50]}...")
+        print(f"[DEBUG] [OK] Matched keywords: {[k for k in computation_keywords if k in q]}")
+        print(f"[DEBUG] [OK] Has numbers: {has_numbers}, Keyword match: {keyword_match}, Number+Tax match: {number_tax_match}")
+        # #region agent log
+        try:
+            os.makedirs(os.path.dirname(log_path), exist_ok=True)
+            with open(log_path, 'a') as f:
+                f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"A","location":"prompt_templates.py:detect_template_from_question","message":"Computation template detected","data":{"template_id":"computation","financial_data":financial_data[:100],"matched_keywords":[k for k in computation_keywords if k in q],"keyword_match":keyword_match,"number_tax_match":number_tax_match},"timestamp":int(time.time()*1000)}) + '\n')
+        except Exception as e:
+            print(f"[DEBUG] Log write failed: {e}")
+        # #endregion
+        return "computation", {"financial_data": financial_data}
+
+    # Definition: what is, define, meaning of (AFTER computation check)
+    # Exclude calculation-related questions from definition detection
+    calculation_indicators_for_def = ("calculate", "computation", "compute", "how much", "what is the", "find the", "amount", "total", "sum", "gst on", "tax on")
+    is_calculation_for_def = any(indicator in q for indicator in calculation_indicators_for_def)
+    if not is_calculation_for_def and any(q.startswith(k) or (" " + k + " ") in q for k in ("what is ", "define ", "definition of ", "meaning of ", "explain the term ")):
         term = question.strip()
         for prefix in ("what is ", "define ", "definition of ", "meaning of ", "explain the term "):
             if term.lower().startswith(prefix):
@@ -888,8 +947,11 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
         section_number = m.group(1).strip() if m else question
         return "section_reference", {"section_number": section_number}
 
-    # Procedure / process: how to, steps, procedure
-    if any(k in q for k in ("how to ", "procedure for", "steps to", "process for", "filing process", "registration process")):
+    # Procedure / process: how to, steps, procedure (AFTER computation check)
+    # Exclude calculation-related questions from procedure detection
+    calculation_indicators = ("calculate", "computation", "compute", "how much", "what is the", "find the", "amount", "total", "sum")
+    is_calculation_question = any(indicator in q for indicator in calculation_indicators)
+    if not is_calculation_question and any(k in q for k in ("how to ", "procedure for", "steps to", "process for", "filing process", "registration process")):
         process_name = question.strip().rstrip("?")
         return "procedure", {"process_name": process_name}
 
@@ -897,10 +959,6 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
     if any(k in q for k in ("gst filing", "gstr-", "gst return", "gst registration")):
         topic = question.strip().rstrip("?")
         return "gst_process", {"topic": topic}
-
-    # Computation: calculate, computation
-    if any(k in q for k in ("calculate", "computation", "how much", "rate of")):
-        return "computation", {"financial_data": question}
 
     # Error help: error, invalid, fix error
     if any(k in q for k in ("error ", "invalid ", "fix this", "error code", "error message")):
@@ -968,12 +1026,26 @@ def get_rag_template_ids_note() -> str:
 # ==========================================================
 
 def build_prompt_from_template(template_id: str, params: Dict[str, Any]) -> str:
+    # #region agent log
+    log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cursor', 'debug.log')
+    try:
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"prompt_templates.py:build_prompt_from_template","message":"Building prompt from template","data":{"template_id":template_id,"params_keys":list(params.keys())},"timestamp":int(time.time()*1000)}) + '\n')
+    except: pass
+    # #endregion
     if not template_id:
         raise ValueError("template_id is required")
     if not isinstance(params, dict):
         raise ValueError("params must be dict")
 
-    return get_prompt(template_id, **params)
+    result = get_prompt(template_id, **params)
+    # #region agent log
+    try:
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"prompt_templates.py:build_prompt_from_template","message":"Prompt built successfully","data":{"template_id":template_id,"prompt_length":len(result)},"timestamp":int(time.time()*1000)}) + '\n')
+    except: pass
+    # #endregion
+    return result
 
 
 # ==========================================================
@@ -981,14 +1053,85 @@ def build_prompt_from_template(template_id: str, params: Dict[str, Any]) -> str:
 # ==========================================================
 
 def get_prompt(template_id: str, **kwargs) -> str:
+    # #region agent log
+    log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.cursor', 'debug.log')
+    try:
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"B","location":"prompt_templates.py:get_prompt","message":"Building prompt","data":{"template_id":template_id,"kwargs_keys":list(kwargs.keys())},"timestamp":int(time.time()*1000)}) + '\n')
+    except: pass
+    # #endregion
     for tpl in PROMPT_LIBRARY:
         if tpl["id"] == template_id:
             try:
                 params = tpl.get("default_params", {}).copy()
+                # #region agent log
+                try:
+                    with open(log_path, 'a') as f:
+                        f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"D","location":"prompt_templates.py:get_prompt","message":"Merging params","data":{"template_id":template_id,"default_params_keys":list(params.keys()),"kwargs_keys":list(kwargs.keys())},"timestamp":int(time.time()*1000)}) + '\n')
+                except: pass
+                # #endregion
                 params.update(kwargs)
-                return tpl["template"].format(**params)
+                # #region agent log
+                try:
+                    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+                    with open(log_path, 'a') as f:
+                        f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"B","location":"prompt_templates.py:get_prompt","message":"Before template format","data":{"template_id":template_id,"final_params_keys":list(params.keys()),"has_compute_format":"compute_format" in params,"has_financial_data":"financial_data" in params},"timestamp":int(time.time()*1000)}) + '\n')
+                except Exception as e:
+                    print(f"[DEBUG] Log write failed in get_prompt: {e}")
+                # #endregion
+                if template_id == "computation":
+                    print(f"[DEBUG] get_prompt - template_id: {template_id}")
+                    print(f"[DEBUG] get_prompt - params keys: {list(params.keys())}")
+                    print(f"[DEBUG] get_prompt - compute_format present: {'compute_format' in params}")
+                    print(f"[DEBUG] get_prompt - financial_data present: {'financial_data' in params}")
+                    if 'compute_format' in params:
+                        print(f"[DEBUG] get_prompt - compute_format value: {params['compute_format'][:200]}")
+                    else:
+                        print(f"[DEBUG] ERROR: compute_format missing from params!")
+                try:
+                    result = tpl["template"].format(**params)
+                    if template_id == "computation":
+                        print(f"[DEBUG] [OK] Template formatted successfully, result length: {len(result)}")
+                        print(f"[DEBUG] [OK] Result contains 'Formula Used': {'Formula Used' in result}")
+                        print(f"[DEBUG] [OK] Result contains 'Step-by-Step': {'Step-by-Step' in result}")
+                        # Log first 300 chars of formatted prompt
+                        print(f"[DEBUG] [OK] Formatted prompt preview:\n{result[:300]}")
+                        logger_prompt.info(f"✅ Computation prompt formatted successfully: {len(result)} chars")
+                except KeyError as e:
+                    error_msg = f"Template format failed - missing key: {e}"
+                    print(f"[DEBUG] [ERROR] {error_msg}")
+                    print(f"[DEBUG] [ERROR] Template requires: {tpl.get('required_fields', [])}")
+                    print(f"[DEBUG] [ERROR] Available params: {list(params.keys())}")
+                    logger_prompt.error(f"❌ {error_msg}")
+                    logger_prompt.error(f"❌ Template requires: {tpl.get('required_fields', [])}")
+                    logger_prompt.error(f"❌ Available params: {list(params.keys())}")
+                    raise
+                except Exception as e:
+                    error_msg = f"Template format failed with error: {e}"
+                    print(f"[DEBUG] [ERROR] {error_msg}")
+                    logger_prompt.error(f"❌ {error_msg}")
+                    raise
+                # #region agent log
+                try:
+                    with open(log_path, 'a') as f:
+                        f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"B","location":"prompt_templates.py:get_prompt","message":"Template formatted successfully","data":{"template_id":template_id,"prompt_length":len(result)},"timestamp":int(time.time()*1000)}) + '\n')
+                except: pass
+                # #endregion
+                return result
             except KeyError as e:
+                # #region agent log
+                try:
+                    with open(log_path, 'a') as f:
+                        f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"B","location":"prompt_templates.py:get_prompt","message":"Template format failed - missing field","data":{"template_id":template_id,"error":str(e),"params_keys":list(params.keys())},"timestamp":int(time.time()*1000)}) + '\n')
+                except: pass
+                # #endregion
                 raise ValueError(f"Missing required field: {e.args[0]}")
+    # #region agent log
+    try:
+        with open(log_path, 'a') as f:
+            f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"prompt_templates.py:get_prompt","message":"Template not found","data":{"template_id":template_id},"timestamp":int(time.time()*1000)}) + '\n')
+    except: pass
+    # #endregion
     raise ValueError(f"No template found for ID: {template_id}")
 
 

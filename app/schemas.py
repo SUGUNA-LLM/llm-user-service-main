@@ -1,7 +1,11 @@
-from pydantic import BaseModel
-from typing import Optional, List
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
 from datetime import datetime
 
+
+# =============================================================================
+# QUERY / RESPONSE (existing + Phase 2 updates)
+# =============================================================================
 
 class QueryRequest(BaseModel):
     question: str
@@ -13,9 +17,10 @@ class QueryCreate(BaseModel):
     question: Optional[str] = None  # Alias for query_text
     user_id: Optional[str] = None
     session_id: Optional[str] = None
+    is_temporary: Optional[bool] = False
     language: Optional[str] = None
     query_metadata: Optional[dict] = None
-    
+
     def get_question_text(self) -> str:
         """Get question text (supports both 'question' and 'query_text' fields)."""
         return self.question or self.query_text or ""
@@ -24,9 +29,10 @@ class QueryCreate(BaseModel):
 class QueryOut(BaseModel):
     id: int
     query_text: str
-    user_id: Optional[str]
-    session_id: Optional[str]
-    language: Optional[str]
+    user_id: Optional[str] = None
+    session_id: Optional[str] = None
+    is_temporary: Optional[bool] = False
+    language: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -43,17 +49,25 @@ class ResponseCreate(BaseModel):
     total_tokens: Optional[int] = None
     latency_ms: Optional[int] = None
     response_metadata: Optional[dict] = None
+    tags: Optional[List[str]] = None
+    language_response: Optional[Dict[str, str]] = None  # e.g. {"english": "...", "tamil": "..."}
 
 
 class ResponseOut(BaseModel):
     id: int
-    query_id: int
+    query_id: Optional[int] = None
     response_text: str
+    tags: Optional[List[str]] = None
+    language_response: Optional[Dict[str, str]] = None
     created_at: datetime
 
     class Config:
         from_attributes = True
 
+
+# =============================================================================
+# LEGACY SESSION (existing - sessions table)
+# =============================================================================
 
 class SessionIn(BaseModel):
     session_id: str
@@ -64,3 +78,132 @@ class SessionOut(BaseModel):
     created_at: str
     last_activity_at: str
     query_count: int
+
+
+# =============================================================================
+# PHASE 2: ChatSession
+# =============================================================================
+
+class ChatSessionCreate(BaseModel):
+    user_id: str
+    session_id: Optional[str] = None  # If not provided, API can generate UUID
+    is_temporary: bool = False
+
+
+class ChatSessionOut(BaseModel):
+    id: int
+    user_id: str
+    session_id: str
+    is_temporary: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ChatSessionUpdate(BaseModel):
+    is_temporary: Optional[bool] = None
+
+
+class ChatSessionUpdateWithId(BaseModel):
+    """For PATCH /api/sessions (session_id in body)."""
+    session_id: str
+    is_temporary: Optional[bool] = None
+
+
+# =============================================================================
+# PHASE 2: ChatMessage
+# =============================================================================
+
+class ChatMessageCreate(BaseModel):
+    session_id: str
+    query_id: int
+    response_id: int
+    is_favourite: bool = False
+    tags: Optional[List[str]] = None
+    feedback: Optional[str] = Field(None, pattern="^(up|down)$")
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    session_id: str
+    query_id: int
+    response_id: int
+    is_favourite: bool
+    tags: Optional[List[str]] = None
+    feedback: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ChatMessageUpdate(BaseModel):
+    is_favourite: Optional[bool] = None
+    tags: Optional[List[str]] = None
+    feedback: Optional[str] = Field(None, pattern="^(up|down)$")
+
+
+# =============================================================================
+# PHASE 2: Subscription
+# =============================================================================
+
+class SubscriptionCreate(BaseModel):
+    user_id: str
+    plan_type: str = "Free"  # Free, Pro, Enterprise
+    features: Optional[Dict[str, Any]] = None
+    usage_limits: Optional[Dict[str, Any]] = None
+    expires_at: Optional[datetime] = None
+
+
+class SubscriptionOut(BaseModel):
+    id: int
+    user_id: str
+    plan_type: str
+    features: Optional[Dict[str, Any]] = None
+    usage_limits: Optional[Dict[str, Any]] = None
+    created_at: datetime
+    expires_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class SubscriptionUpdate(BaseModel):
+    plan_type: Optional[str] = None
+    features: Optional[Dict[str, Any]] = None
+    usage_limits: Optional[Dict[str, Any]] = None
+    expires_at: Optional[datetime] = None
+
+
+# =============================================================================
+# PHASE 2: FileUpload
+# =============================================================================
+
+class FileUploadCreate(BaseModel):
+    user_id: str
+    session_id: Optional[str] = None
+    file_path: str
+    file_type: Optional[str] = None
+    folder_assignment: Optional[str] = None  # GST, IT, ETC
+    tags: Optional[List[str]] = None
+
+
+class FileUploadOut(BaseModel):
+    id: int
+    user_id: str
+    session_id: Optional[str] = None
+    file_path: str
+    file_type: Optional[str] = None
+    folder_assignment: Optional[str] = None
+    tags: Optional[List[str]] = None
+    uploaded_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FileUploadUpdate(BaseModel):
+    folder_assignment: Optional[str] = None
+    tags: Optional[List[str]] = None

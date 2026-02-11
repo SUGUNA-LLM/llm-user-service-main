@@ -16,8 +16,9 @@ class DocumentChunk(Base):
     chunk_index = Column(Integer)
     section = Column(String(200))
     file_type = Column(String(50))
+    folder_assignment = Column(String(50), nullable=True, index=True)  # GST, IT, ETC - Phase 2
     ingested_at = Column(TIMESTAMP, server_default=func.now())
-    chunk_metadata = Column(JSON, name="metadata")
+    chunk_metadata = Column(JSON, name="metadata")  # may include "tags" array
 
 
 # ============================================================================
@@ -39,10 +40,19 @@ class FolderAssignmentEnum(str, enum.Enum):
 
 
 # ============================================================================
+# SOFT DELETE MIXIN
+# ============================================================================
+
+class SoftDeleteMixin:
+    """Mixin adding soft-delete flag; filter with is_deleted==False to exclude deleted rows."""
+    is_deleted = Column(Boolean, default=False, index=True)
+
+
+# ============================================================================
 # PHASE 1: NEW MODELS - Foundation & Database Schema Updates
 # ============================================================================
 
-class ChatSession(Base):
+class ChatSession(Base, SoftDeleteMixin):
     
     __tablename__ = "chat_sessions"
 
@@ -62,8 +72,8 @@ class ChatMessage(Base):
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=False, index=True)  # Foreign key to ChatSession
     query_id = Column(Integer, ForeignKey("user_queries.id"), nullable=False, index=True)  # Foreign key to UserQuery
     response_id = Column(Integer, ForeignKey("query_responses.id"), nullable=False, index=True)  # Foreign key to QueryResponse
-    is_favourite = Column(Boolean, default=False, nullable=False)  # User favorite flag
-    tags = Column(JSON, nullable=True)  # JSON array of tags (e.g., ["important", "tax"])
+    is_favourite = Column(Boolean, default=False, nullable=False, index=True)  # User favorite flag
+    tags = Column(JSON, nullable=True, index=True)  # JSON array of tags (e.g., ["important", "tax"])
     feedback = Column(String(10), nullable=True)  # 'up', 'down', or null for user feedback
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
 
@@ -123,8 +133,8 @@ class QueryResponse(Base):
     retrieved_context_ids = Column(ARRAY(Integer), nullable=True)
     llm_model = Column(String(100), nullable=True)
     latency_ms = Column(Integer, nullable=True)
-    tags = Column(JSON, nullable=True)  # NEW: JSON array of tags
-    language_response = Column(JSON, nullable=True)  # NEW: Multi-language response JSON
+    tags = Column(JSON, nullable=True)  # JSON array of tags
+    language_response = Column(JSON, nullable=True)  # {"english": "", "tamil": ""}
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)
     response_metadata = Column(JSON, nullable=True)
 
