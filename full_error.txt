@@ -1,0 +1,58 @@
+python : Traceback (most 
+recent call last):
+At line:1 char:20
++ set PYTHONPATH=. ; python 
+-m src.main 2>&1 | 
+Tee-Object -FilePath "st ...
++                    
+~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo           
+   : NotSpecified: (Traceba  
+  ck (most recent call las   
+ t)::String) [], RemoteEx    
+ception
+    + FullyQualifiedErrorId  
+   : NativeCommandError
+ 
+  File "C:\Users\admin\AppDat
+a\Local\Programs\Python\Pytho
+n310\lib\runpy.py", line 
+196, in _run_module_as_main
+    return _run_code(code, 
+main_globals, None,
+  File "C:\Users\admin\AppDat
+a\Local\Programs\Python\Pytho
+n310\lib\runpy.py", line 86, 
+in _run_code
+    exec(code, run_globals)
+  File "C:\DEVELOPING-PROJECT
+\NEW-LLM-PROJECT\12022026_use
+r_service\llm-user-service-ma
+in\src\main.py", line 25, in 
+<module>
+    from 
+src.chat_service.api import 
+routes as chat_routes
+  File "C:\DEVELOPING-PROJECT
+\NEW-LLM-PROJECT\12022026_use
+r_service\llm-user-service-ma
+in\src\chat_service\api\route
+s.py", line 15, in <module>
+    from src.chat_service.app
+lication.chat_service import 
+ChatService
+  File "C:\DEVELOPING-PROJECT
+\NEW-LLM-PROJECT\12022026_use
+r_service\llm-user-service-ma
+in\src\chat_service\applicati
+on\chat_service.py", line 
+11, in <module>
+    from src.shared import 
+schemas, crud
+ImportError: cannot import 
+name 'crud' from 
+'src.shared' (C:\DEVELOPING-P
+ROJECT\NEW-LLM-PROJECT\120220
+26_user_service\llm-user-serv
+ice-main\src\shared\__init__.
+py)
