@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,7 +11,7 @@
             padding: 0;
             box-sizing: border-box;
         }
-        
+
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
             background: #343541;
@@ -19,7 +20,7 @@
             display: flex;
             flex-direction: column;
         }
-        
+
         /* Header */
         .header {
             background: #202123;
@@ -31,18 +32,18 @@
             color: white;
             z-index: 100;
         }
-        
+
         .header h1 {
             font-size: 1.2em;
             font-weight: 600;
         }
-        
+
         .header-actions {
             display: flex;
             gap: 10px;
             align-items: center;
         }
-        
+
         .btn-header {
             background: transparent;
             border: 1px solid #565869;
@@ -53,11 +54,11 @@
             font-size: 0.9em;
             transition: background 0.2s;
         }
-        
+
         .btn-header:hover {
             background: #40414f;
         }
-        
+
         /* Main Chat Container */
         .chat-container {
             flex: 1;
@@ -66,7 +67,7 @@
             overflow: hidden;
             background: #343541;
         }
-        
+
         /* Messages Area */
         .messages-area {
             flex: 1;
@@ -76,20 +77,20 @@
             flex-direction: column;
             gap: 20px;
         }
-        
+
         .messages-area::-webkit-scrollbar {
             width: 8px;
         }
-        
+
         .messages-area::-webkit-scrollbar-track {
             background: #343541;
         }
-        
+
         .messages-area::-webkit-scrollbar-thumb {
             background: #565869;
             border-radius: 4px;
         }
-        
+
         /* Message Bubbles - 70% window width for readable display size */
         .message {
             display: flex;
@@ -98,11 +99,11 @@
             margin: 0 auto;
             width: 100%;
         }
-        
+
         .message.user {
             flex-direction: row-reverse;
         }
-        
+
         .message-content {
             flex: 1;
             padding: 12px 16px;
@@ -110,65 +111,67 @@
             line-height: 1.6;
             word-wrap: break-word;
         }
-        
+
         .message.user .message-content {
             background: #333333;
             color: white;
         }
-        
+
         .message.assistant .message-content {
             background: #444654;
             color: #ececf1;
         }
-        
+
         .message-content pre {
-            background: rgba(0,0,0,0.2);
+            background: rgba(0, 0, 0, 0.2);
             padding: 10px;
             border-radius: 4px;
             overflow-x: auto;
             margin: 10px 0;
         }
-        
+
         .message-content code {
-            background: rgba(0,0,0,0.2);
+            background: rgba(0, 0, 0, 0.2);
             padding: 2px 6px;
             border-radius: 3px;
             font-family: 'Courier New', monospace;
         }
-        
-        .message-content ul, .message-content ol {
+
+        .message-content ul,
+        .message-content ol {
             margin: 10px 0 10px 20px;
         }
-        
+
         .message-content li {
             margin: 5px 0;
         }
-        
+
         .message-content table {
             width: 100%;
             border-collapse: collapse;
             margin: 10px 0;
         }
-        
-        .message-content th, .message-content td {
-            border: 1px solid rgba(255,255,255,0.1);
+
+        .message-content th,
+        .message-content td {
+            border: 1px solid rgba(255, 255, 255, 0.1);
             padding: 8px;
             text-align: left;
         }
-        
+
         .message-content th {
-            background: rgba(0,0,0,0.2);
+            background: rgba(0, 0, 0, 0.2);
         }
-        
+
         .message-files {
             margin-top: 8px;
             display: flex;
             flex-wrap: wrap;
             gap: 8px;
         }
-        
+
         .file-tag {
-            background: rgba(255,255,255,0.1);
+            background: rgba(255, 255, 255, 0.1);
             padding: 4px 8px;
             border-radius: 4px;
             font-size: 0.85em;
@@ -176,14 +179,14 @@
             align-items: center;
             gap: 6px;
         }
-        
+
         /* Input Area */
         .input-area {
             background: #40414f;
             padding: 15px 20px;
             border-top: 1px solid #565869;
         }
-        
+
         .input-container {
             max-width: 800px;
             margin: 0 auto;
@@ -191,7 +194,7 @@
             gap: 10px;
             align-items: flex-end;
         }
-        
+
         .input-wrapper {
             flex: 1;
             position: relative;
@@ -203,11 +206,11 @@
             display: flex;
             align-items: center;
         }
-        
+
         .input-wrapper:focus-within {
             border-color: #19c37d;
         }
-        
+
         #chatInput {
             width: 100%;
             background: transparent;
@@ -220,11 +223,11 @@
             max-height: 200px;
             overflow-y: auto;
         }
-        
+
         #chatInput::placeholder {
             color: #8e8ea0;
         }
-        
+
         .input-actions {
             position: absolute;
             right: 10px;
@@ -232,7 +235,7 @@
             display: flex;
             gap: 8px;
         }
-        
+
         .btn-icon {
             background: transparent;
             border: none;
@@ -245,12 +248,12 @@
             justify-content: center;
             transition: background 0.2s, color 0.2s;
         }
-        
+
         .btn-icon:hover {
             background: #565869;
             color: white;
         }
-        
+
         .btn-send {
             background: #19c37d;
             color: white;
@@ -262,23 +265,23 @@
             transition: background 0.2s;
             min-width: 80px;
         }
-        
+
         .btn-send:hover:not(:disabled) {
             background: #16a570;
         }
-        
+
         .btn-send:disabled {
             background: #565869;
             cursor: not-allowed;
         }
-        
+
         /* Loading Indicator */
         .loading-dots {
             display: inline-flex;
             gap: 4px;
             padding: 10px 0;
         }
-        
+
         .loading-dots span {
             width: 8px;
             height: 8px;
@@ -286,29 +289,33 @@
             border-radius: 50%;
             animation: bounce 1.4s infinite ease-in-out both;
         }
-        
+
         .loading-dots span:nth-child(1) {
             animation-delay: -0.32s;
         }
-        
+
         .loading-dots span:nth-child(2) {
             animation-delay: -0.16s;
         }
-        
+
         @keyframes bounce {
-            0%, 80%, 100% {
+
+            0%,
+            80%,
+            100% {
                 transform: scale(0);
             }
+
             40% {
                 transform: scale(1);
             }
         }
-        
+
         /* File Upload */
         #fileInput {
             display: none;
         }
-        
+
         .file-preview {
             display: flex;
             flex-wrap: wrap;
@@ -318,7 +325,7 @@
             background: #343541;
             border-radius: 8px;
         }
-        
+
         .file-preview-item {
             background: #565869;
             padding: 6px 12px;
@@ -329,13 +336,13 @@
             font-size: 0.9em;
             color: white;
         }
-        
+
         .file-preview-item .remove {
             cursor: pointer;
             color: #ff6b6b;
             font-weight: bold;
         }
-        
+
         /* Status Bar */
         .status-bar {
             background: #202123;
@@ -347,37 +354,37 @@
             color: #8e8ea0;
             border-top: 1px solid #4d4d4f;
         }
-        
+
         .status-items {
             display: flex;
             gap: 20px;
         }
-        
+
         .status-item {
             display: flex;
             align-items: center;
             gap: 6px;
         }
-        
+
         .status-indicator {
             width: 8px;
             height: 8px;
             border-radius: 50%;
             background: #565869;
         }
-        
+
         .status-indicator.healthy {
             background: #19c37d;
         }
-        
+
         .status-indicator.degraded {
             background: #ffb347;
         }
-        
+
         .status-indicator.unavailable {
             background: #ff6b6b;
         }
-        
+
         /* Welcome Screen */
         .welcome-screen {
             flex: 1;
@@ -389,18 +396,18 @@
             color: #8e8ea0;
             padding: 40px;
         }
-        
+
         .welcome-screen h2 {
             font-size: 2em;
             color: white;
             margin-bottom: 10px;
         }
-        
+
         .welcome-screen p {
             font-size: 1.1em;
             margin-bottom: 30px;
         }
-        
+
         .example-questions {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -409,7 +416,7 @@
             width: 100%;
             margin-top: 20px;
         }
-        
+
         .example-question {
             background: #40414f;
             padding: 15px;
@@ -419,26 +426,26 @@
             text-align: left;
             border: 1px solid transparent;
         }
-        
+
         .example-question:hover {
             background: #565869;
             border-color: #19c37d;
         }
-        
+
         /* Responsive */
         @media (max-width: 768px) {
             .message {
                 max-width: 100%;
             }
-            
+
             .input-container {
                 flex-direction: column;
             }
-            
+
             .btn-send {
                 width: 100%;
             }
-            
+
             .status-bar {
                 flex-direction: column;
                 gap: 10px;
@@ -446,6 +453,7 @@
         }
     </style>
 </head>
+
 <body>
     <!-- Header -->
     <div class="header">
@@ -455,7 +463,7 @@
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
         </div>
     </div>
-    
+
     <!-- Main Chat Container -->
     <div class="chat-container">
         <!-- Messages Area -->
@@ -480,19 +488,16 @@
                 </div>
             </div>
         </div>
-        
+
         <!-- Input Area -->
         <div class="input-area">
             <div id="filePreview" class="file-preview" style="display: none;"></div>
             <div class="input-container">
                 <div class="input-wrapper">
-                    <textarea 
-                        id="chatInput" 
-                        placeholder="Ask any GST or tax-related question..."
-                        rows="1"
-                    ></textarea>
+                    <textarea id="chatInput" placeholder="Ask any GST or tax-related question..." rows="1"></textarea>
                     <div class="input-actions">
-                        <button class="btn-icon" onclick="document.getElementById('fileInput').click()" title="Upload File">
+                        <button class="btn-icon" onclick="document.getElementById('fileInput').click()"
+                            title="Upload File">
                             📎
                         </button>
                         <input type="file" id="fileInput" multiple accept=".pdf,.txt,.docx,.csv,.xlsx,.xls,.md">
@@ -502,7 +507,7 @@
             </div>
         </div>
     </div>
-    
+
     <!-- Status Bar -->
     <div class="status-bar">
         <div class="status-items">
@@ -523,30 +528,30 @@
                 <span>Reranking</span>
             </div>
         </div>
-        <div style="color: #565869;">AI Tax Assistant v1.0</div>
+        <div style="color: #565869;">AI Tax Assistant version 0.1</div>
     </div>
 
     <script>
         let selectedFiles = [];
         let messageHistory = [];
-        
+
         // Auto-resize textarea
         const chatInput = document.getElementById('chatInput');
-        chatInput.addEventListener('input', function() {
+        chatInput.addEventListener('input', function () {
             this.style.height = 'auto';
             this.style.height = Math.min(this.scrollHeight, 200) + 'px';
         });
-        
+
         // Enter to send, Shift+Enter for new line
-        chatInput.addEventListener('keydown', function(e) {
+        chatInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 sendMessage();
             }
         });
-        
+
         // File input handler testing no backend
-        document.getElementById('fileInput').addEventListener('change', function(e) {
+        document.getElementById('fileInput').addEventListener('change', function (e) {
             const files = Array.from(e.target.files);
             files.forEach(file => {
                 if (!selectedFiles.find(f => f.name === file.name && f.size === file.size)) {
@@ -555,14 +560,14 @@
             });
             updateFilePreview();
         });
-        
+
         function updateFilePreview() {
             const preview = document.getElementById('filePreview');
             if (selectedFiles.length === 0) {
                 preview.style.display = 'none';
                 return;
             }
-            
+
             preview.style.display = 'flex';
             preview.innerHTML = selectedFiles.map((file, index) => `
                 <div class="file-preview-item">
@@ -571,83 +576,83 @@
                 </div>
             `).join('');
         }
-        
+
         function removeFile(index) {
             selectedFiles.splice(index, 1);
             updateFilePreview();
         }
-        
+
         function askQuestion(question) {
             document.getElementById('chatInput').value = question;
             sendMessage();
         }
-        
+
         function addMessage(role, content, files = []) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
-            
+
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
             }
-            
+
             const messageDiv = document.createElement('div');
             messageDiv.className = `message ${role}`;
-            
+
             let filesHtml = '';
             if (files && files.length > 0) {
                 filesHtml = `<div class="message-files">${files.map(f => `
                     <div class="file-tag">📎 ${f.name}</div>
                 `).join('')}</div>`;
             }
-            
+
             messageDiv.innerHTML = `
                 <div class="message-content">
                     ${formatMessageContent(content)}
                     ${filesHtml}
                 </div>
             `;
-            
+
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
-            
+
             messageHistory.push({ role, content, files });
         }
-        
+
         function formatMessageContent(text) {
             if (!text) return '';
-            
+
             // Escape HTML first
             let formatted = text
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;');
-            
+
             // Parse markdown tables so they render as proper HTML tables (fix column alignment, rows preserved)
             formatted = parseMarkdownTables(formatted);
-            
+
             // Convert markdown bold
             formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-            
+
             // Convert bullet points
             formatted = formatted.replace(/^(\s*)-\s+/gm, '$1• ');
-            
+
             // Convert numbered lists
             formatted = formatted.replace(/^(\d+)\.\s+/gm, '$1. ');
-            
+
             // Convert newlines to <br>
             formatted = formatted.replace(/\n/g, '<br>');
-            
+
             // Remove emojis from displayed answer (Unicode ranges + common symbols)
             formatted = formatted.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F1E0}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{203C}\u{2049}\u{2122}\u{2139}\u{2194}-\u{2199}\u{231A}-\u{231B}\u{2328}\u{23CF}\u{23E9}-\u{23F3}\u{25AA}-\u{25AB}\u{25B6}\u{25C0}\u{25FB}-\u{25FE}\u{2614}-\u{2615}\u{2648}-\u{2653}\u{267F}\u{2693}\u{26A1}\u{26AA}-\u{26AB}\u{26BD}-\u{26BE}\u{26C4}-\u{26C5}\u{26CE}\u{26D4}\u{26EA}\u{26F2}-\u{26F3}\u{26F5}\u{26FA}\u{26FD}\u{2702}\u{2705}\u{2708}-\u{270D}\u{270F}\u{2712}\u{2714}\u{2716}\u{271D}\u{2721}\u{2728}\u{2733}-\u{2734}\u{2744}\u{2747}\u{274C}\u{274E}\u{2753}-\u{2755}\u{2757}\u{2763}-\u{2764}\u{2795}-\u{2797}\u{27A1}\u{27B0}\u{27BF}\u{2934}-\u{2935}\u{2B05}-\u{2B07}\u{2B1B}-\u{2B1C}\u{2B50}\u{2B55}\u{3030}\u{303D}\u{3297}\u{3299}]/gu, '');
-            
+
             return formatted;
         }
-        
+
         function parseMarkdownTables(text) {
             var lines = text.split('\n');
             var out = [];
             var i = 0;
-            
+
             function isTableRow(line) {
                 var t = line.trim();
                 if (!t || !t.startsWith('|') || !t.endsWith('|')) return false;
@@ -659,12 +664,12 @@
                 return /^\|[\s\-:|]+\|$/.test(t);
             }
             function parseRow(line) {
-                var cells = line.trim().split('|').map(function(s) { return s.trim(); });
+                var cells = line.trim().split('|').map(function (s) { return s.trim(); });
                 if (cells.length && cells[0] === '') cells.shift();
                 if (cells.length && cells[cells.length - 1] === '') cells.pop();
                 return cells;
             }
-            
+
             while (i < lines.length) {
                 var line = lines[i];
                 if (isTableRow(line)) {
@@ -698,15 +703,15 @@
             }
             return out.join('\n');
         }
-        
+
         function showLoading() {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
-            
+
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
             }
-            
+
             const loadingDiv = document.createElement('div');
             loadingDiv.className = 'message assistant';
             loadingDiv.id = 'loadingMessage';
@@ -719,43 +724,43 @@
                     </div>
                 </div>
             `;
-            
+
             messagesArea.appendChild(loadingDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
         }
-        
+
         function removeLoading() {
             const loading = document.getElementById('loadingMessage');
             if (loading) {
                 loading.remove();
             }
         }
-        
+
         async function sendMessage() {
             const question = chatInput.value.trim();
             const files = [...selectedFiles];
-            
+
             if (!question && files.length === 0) {
                 return;
             }
-            
+
             // Add user message
             addMessage('user', question, files);
-            
+
             // Clear input and files
             chatInput.value = '';
             chatInput.style.height = 'auto';
             selectedFiles = [];
             updateFilePreview();
-            
+
             // Disable send button
             const sendBtn = document.getElementById('sendBtn');
             sendBtn.disabled = true;
             sendBtn.textContent = 'Sending...';
-            
+
             // Show loading
             showLoading();
-            
+
             try {
                 // For now, backend only supports text questions
                 // Files are shown in UI but not sent to backend yet
@@ -767,27 +772,27 @@
                     },
                     body: JSON.stringify({ question })
                 });
-                
+
                 const text = await response.text();
                 let data;
-                
+
                 try {
                     data = JSON.parse(text);
                 } catch (parseError) {
                     throw new Error("Server returned invalid JSON");
                 }
-                
+
                 removeLoading();
-                
+
                 if (data.status === "error") {
                     addMessage('assistant', `Error: ${data.message}`);
                     return;
                 }
-                
+
                 // Handle success response
                 const answerText = data.answer || data.reply || 'No answer provided';
                 addMessage('assistant', answerText);
-                
+
             } catch (error) {
                 removeLoading();
                 addMessage('assistant', `Error: ${error.message || 'Failed to get response'}`);
@@ -796,19 +801,19 @@
                 sendBtn.textContent = 'Send';
             }
         }
-        
+
         // Health check
         async function checkHealth() {
             try {
                 const response = await fetch('/health');
                 const data = await response.json();
-                
+
                 // Update status indicators
                 updateStatusIndicator('dbStatus', data.vectorstore_initialized && data.database_connected);
                 updateStatusIndicator('llmStatus', data.llm_available);
                 updateStatusIndicator('expansionStatus', data.query_expansion_available);
                 updateStatusIndicator('rerankStatus', data.reranking_available);
-                
+
             } catch (error) {
                 // Set all to unavailable on error
                 ['dbStatus', 'llmStatus', 'expansionStatus', 'rerankStatus'].forEach(id => {
@@ -816,17 +821,18 @@
                 });
             }
         }
-        
+
         function updateStatusIndicator(id, isHealthy) {
             const indicator = document.getElementById(id);
             if (indicator) {
                 indicator.className = 'status-indicator ' + (isHealthy ? 'healthy' : 'unavailable');
             }
         }
-        
+
         // Initial health check
         checkHealth();
         setInterval(checkHealth, 30000);
     </script>
 </body>
+
 </html>
