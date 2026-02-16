@@ -149,7 +149,7 @@ class ChatService:
         try:
             from src.rag_service.application.query_expansion_service import get_expansion_service, parse_strategy
             service = get_expansion_service()
-            strat_enum = parse_strategy(strategy or settings.get("QUERY_EXPANSION_STRATEGY", "hybrid")) # Using settings in future
+            strat_enum = parse_strategy(strategy or settings.QUERY_EXPANSION_STRATEGY)
             
             result = service.expand(query, strat_enum, max_tokens=200, use_important_words=True)
             
