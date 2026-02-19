@@ -183,6 +183,30 @@ def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[
     )
 
 
+def verify_message_ownership(db: Session, message_id: int, user_id: str) -> bool:
+    """Verify that a message belongs to a specific user."""
+    msg = get_chat_message_by_id(db, message_id)
+    if not msg:
+        return False
+    # Get the session to check user_id
+    session = get_chat_session_by_session_id(db, msg.session_id)
+    if not session:
+        return False
+    # Compare user_ids (handle case where session might have "anonymous" but user_id matches)
+    # If session user_id is "anonymous", allow if user_id also matches or if it's a new user
+    if session.user_id == "anonymous" and user_id != "anonymous":
+        # Update session with actual user_id for future requests
+        try:
+            session.user_id = user_id
+            db.commit()
+            db.refresh(session)
+            return True
+        except Exception:
+            db.rollback()
+            return False
+    return session.user_id == user_id
+
+
 def update_chat_message(db: Session, message_id: int, data: schemas.ChatMessageUpdate) -> Optional[models.ChatMessage]:
     msg = get_chat_message_by_id(db, message_id)
     if not msg:

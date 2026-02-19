@@ -675,8 +675,22 @@ def list_messages_by_session(
 
 
 @router.patch("/messages/{message_id}", response_model=schemas.ChatMessageOut)
-def update_message(message_id: int, data: schemas.ChatMessageUpdate, db: Session = Depends(get_db)):
-    """Update message (is_favourite, tags, feedback)."""
+def update_message(
+    message_id: int, 
+    data: schemas.ChatMessageUpdate, 
+    db: Session = Depends(get_db),
+    user_id: Optional[str] = Query(None, description="Optional: User ID for authorization check")
+):
+    """
+    Update message (is_favourite, tags, feedback).
+    If user_id is provided, verifies message ownership.
+    Admin endpoints can update any message without user_id.
+    """
+    # If user_id provided, verify ownership
+    if user_id:
+        if not crud.verify_message_ownership(db, message_id, user_id):
+            raise HTTPException(status_code=403, detail="You can only update your own messages.")
+    
     msg = crud.update_chat_message(db, message_id, data)
     if not msg:
         raise HTTPException(status_code=404, detail="Chat message not found")

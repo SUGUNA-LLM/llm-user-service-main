@@ -6,17 +6,33 @@ import logging
 import uuid
 import time
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy.orm import Session
 from sentence_transformers import SentenceTransformer
+from typing import Optional
 
 from src.db_service.database import get_db
+from src.db_service import crud
 from src.shared import schemas
 from src.chat_service.application.chat_service import ChatService
 
 logger = logging.getLogger("fintax")
 
 router = APIRouter(tags=["Chat"])
+
+
+def get_current_user_id(
+    user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    authorization: Optional[str] = Header(None)
+) -> Optional[str]:
+    """Extract user_id from header or authorization token. Returns None if not provided."""
+    # TODO: Implement proper JWT token extraction if authorization header is used
+    # For now, use X-User-ID header or extract from token
+    if user_id:
+        return user_id
+    # If authorization header exists, extract user_id from token
+    # This is a placeholder - implement proper JWT decoding
+    return None
 
 # Initialize embedding model (shared across requests)
 # TODO: Move this to a dedicated ModelService or Singleton to avoid circular imports
@@ -34,6 +50,7 @@ async def chat(
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
     limit: int = Query(5),
     hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
     Chat endpoint - KB + LLM = Answer (RAG Pipeline)
@@ -55,14 +72,15 @@ async def chat(
             session_id = f"{date_str}-{short_uuid}"
             
         is_temporary = payload.get("is_temporary", False)
-        user_id = payload.get("user_id") or ""
+        # Use user_id from header first, then from payload, then fallback
+        user_id = current_user_id or payload.get("user_id") or "anonymous"
         
         query_create = schemas.QueryCreate(
             query_text=question,
             language=payload.get("language"),
             session_id=session_id,
             is_temporary=is_temporary,
-            user_id=user_id or None,
+            user_id=user_id,  # Use actual user_id (not None)
         )
         
         service = ChatService(db, embedding_model)
@@ -127,3 +145,141 @@ async def query_rag(
     except Exception as e:
         logger.error(f"❌ Query RAG failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# Favourite (Like/Unlike) Endpoints
+# =============================================================================
+
+@router.post("/messages/{message_id}/like", response_model=schemas.ChatMessageOut)
+def like_message(
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Like a message (set is_favourite=True).
+    Requires user_id in X-User-ID header or authorization token.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Verify message ownership - with better error logging
+    if not crud.verify_message_ownership(db, message_id, current_user_id):
+        # Get message and session for debugging
+        msg = crud.get_chat_message_by_id(db, message_id)
+        if msg:
+            session = crud.get_chat_session_by_session_id(db, msg.session_id)
+            if session:
+                logger.warning(f"Ownership check failed: message {message_id} belongs to user {session.user_id}, but request from {current_user_id}")
+            else:
+                logger.warning(f"Session not found for message {message_id}")
+        else:
+            logger.warning(f"Message {message_id} not found")
+        raise HTTPException(status_code=403, detail="You can only like your own messages.")
+    
+    # Update message to favourite
+    update_data = schemas.ChatMessageUpdate(is_favourite=True)
+    msg = crud.update_chat_message(db, message_id, update_data)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    
+    return msg
+
+
+@router.post("/messages/{message_id}/unlike", response_model=schemas.ChatMessageOut)
+def unlike_message(
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Unlike a message (set is_favourite=False).
+    Requires user_id in X-User-ID header or authorization token.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Verify message ownership
+    if not crud.verify_message_ownership(db, message_id, current_user_id):
+        raise HTTPException(status_code=403, detail="You can only unlike your own messages.")
+    
+    # Update message to unfavourite
+    update_data = schemas.ChatMessageUpdate(is_favourite=False)
+    msg = crud.update_chat_message(db, message_id, update_data)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    
+    return msg
+
+
+@router.patch("/messages/{message_id}/favourite", response_model=schemas.ChatMessageOut)
+def toggle_favourite(
+    message_id: int,
+    data: schemas.ChatMessageUpdate,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Update message favourite status (like/unlike).
+    Requires user_id in X-User-ID header or authorization token.
+    Only is_favourite field is updated.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Verify message ownership
+    if not crud.verify_message_ownership(db, message_id, current_user_id):
+        raise HTTPException(status_code=403, detail="You can only update your own messages.")
+    
+    # Only allow is_favourite update
+    if data.is_favourite is None:
+        raise HTTPException(status_code=400, detail="is_favourite field is required.")
+    
+    update_data = schemas.ChatMessageUpdate(is_favourite=data.is_favourite)
+    msg = crud.update_chat_message(db, message_id, update_data)
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    
+    return msg
+
+
+@router.get("/favourites", response_model=list[schemas.ChatMessageOut])
+def get_user_favourites(
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Get all favourite messages for the current user (across all sessions).
+    Requires user_id in X-User-ID header or authorization token.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    return crud.get_favourites_by_user(db, current_user_id, limit=limit)
+
+
+@router.get("/sessions/{session_id}/favourites", response_model=list[schemas.ChatMessageOut])
+def get_session_favourites(
+    session_id: str,
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Get favourite messages for a specific session.
+    Requires user_id in X-User-ID header or authorization token.
+    Verifies that the session belongs to the user.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Verify session ownership
+    session = crud.get_chat_session_by_session_id(db, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="You can only access your own sessions.")
+    
+    return crud.get_chat_messages_by_session(db, session_id, favourites_only=True, limit=limit)

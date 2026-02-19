@@ -507,6 +507,7 @@ Expanded Query:"""
             # Add module-specific expansions
             expanded_queries = static_result.get("expanded_queries", [query])
             important_words = static_result.get("important_words", [])
+
             
             # Add module context to important words
             if detected_modules:

@@ -31,6 +31,7 @@ def get_or_create_session(
     """
     Get existing ChatSession by session_id, or create new one. Returns (session, created).
     If session_id is None, generates a new one. Commits when creating.
+    Updates user_id if session exists with "anonymous" and new user_id is provided.
     """
     if session_id:
         existing = db.query(ChatSession).filter(
@@ -38,6 +39,11 @@ def get_or_create_session(
             ChatSession.is_deleted == False,
         ).first()
         if existing:
+            # Update user_id if it was "anonymous" and we have a real user_id
+            if existing.user_id == "anonymous" and user_id != "anonymous":
+                existing.user_id = user_id
+                db.commit()
+                db.refresh(existing)
             return existing, False
     sid = session_id or f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
     chat_session = ChatSession(

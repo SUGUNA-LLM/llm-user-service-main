@@ -53,7 +53,7 @@ class ChatService:
         if not question:
             raise HTTPException(status_code=400, detail="Missing question text")
 
-        # 1. Session Setup
+        # 1. Session Setup - Ensure session exists with correct user_id
         self._ensure_session(payload)
         
         # 2. Save Initial Query
@@ -104,11 +104,12 @@ class ChatService:
             )
 
             # 9. Create ChatMessage (for feedback linkage)
-            self._create_chat_message(
+            chat_message = self._create_chat_message(
                 payload.session_id, 
                 query_row.id, 
                 response_row.id, 
-                answer_data.get("tags")
+                answer_data.get("tags"),
+                payload.user_id  # Pass actual user_id
             )
 
             return {
@@ -119,7 +120,7 @@ class ChatService:
                 "tags": answer_data.get("tags", []),
                 "query_id": query_row.id,
                 "response_id": response_row.id,
-                "message_id": response_row.id, # Placeholder, strictly should be chat_message.id
+                "message_id": chat_message.id if chat_message else None, # Actual chat_message.id
                 "session_id": payload.session_id
             }
 
@@ -133,6 +134,14 @@ class ChatService:
             date_str = datetime.now().strftime("%d%m%Y")
             short_uuid = str(uuid.uuid4())[:8]
             payload.session_id = f"{date_str}-{short_uuid}"
+        
+        # Ensure session exists with correct user_id
+        try:
+            from src.auth_service.application.session_service import get_or_create_session
+            user_id = payload.user_id or "anonymous"
+            get_or_create_session(self.db, session_id=payload.session_id, user_id=user_id)
+        except Exception as e:
+            logger.warning(f"Failed to ensure session: {e}")
 
     def _track_session(self, session_id: str):
         if session_id:
@@ -359,11 +368,13 @@ class ChatService:
         )
         return crud.create_response(self.db, response_create)
 
-    def _create_chat_message(self, session_id, query_id, response_id, tags):
+    def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
         try:
             from src.auth_service.application.session_service import get_or_create_session
-            # Ensure session exists first
-            get_or_create_session(self.db, session_id=session_id, user_id="anonymous")
+            # Use actual user_id or fallback to "anonymous"
+            actual_user_id = user_id or "anonymous"
+            # Ensure session exists first with correct user_id
+            get_or_create_session(self.db, session_id=session_id, user_id=actual_user_id)
             
             msg = schemas.ChatMessageCreate(
                 session_id=session_id,
@@ -372,9 +383,11 @@ class ChatService:
                 tags=tags,
                 is_favourite=False
             )
-            crud.create_chat_message(self.db, msg)
+            chat_message = crud.create_chat_message(self.db, msg)
+            return chat_message
         except Exception as e:
             logger.warning(f"Failed to create chat message: {e}")
+            return None
 
     def _record_failure(self, query, start_time, error, session_id):
         latency = int((time.time() - start_time) * 1000)

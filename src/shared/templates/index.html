@@ -180,6 +180,64 @@
             gap: 6px;
         }
 
+        /* Message Actions (Like/Unlike) */
+        .message-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .message.assistant .message-actions {
+            justify-content: flex-start;
+        }
+
+        .btn-like, .btn-unlike {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #ececf1;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85em;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            margin-right: 8px;
+        }
+
+        .btn-like:hover:not(:disabled) {
+            background: rgba(25, 195, 125, 0.1);
+            border-color: #19c37d;
+            color: #19c37d;
+        }
+
+        .btn-unlike:hover:not(:disabled) {
+            background: rgba(255, 100, 100, 0.1);
+            border-color: #ff6464;
+            color: #ff6464;
+        }
+
+        .btn-like.active {
+            background: rgba(25, 195, 125, 0.2);
+            border-color: #19c37d;
+            color: #19c37d;
+        }
+
+        .btn-unlike.active {
+            background: rgba(255, 100, 100, 0.2);
+            border-color: #ff6464;
+            color: #ff6464;
+        }
+
+        .btn-like:disabled, .btn-unlike:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
         /* Input Area */
         .input-area {
             background: #40414f;
@@ -534,6 +592,13 @@
     <script>
         let selectedFiles = [];
         let messageHistory = [];
+        let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        let currentSessionId = localStorage.getItem('sessionId') || null;
+        
+        // Save user ID to localStorage if not exists
+        if (!localStorage.getItem('userId')) {
+            localStorage.setItem('userId', currentUserId);
+        }
 
         // Auto-resize textarea
         const chatInput = document.getElementById('chatInput');
@@ -587,7 +652,7 @@
             sendMessage();
         }
 
-        function addMessage(role, content, files = []) {
+        function addMessage(role, content, files = [], messageId = null, isFavourite = false) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
 
@@ -597,6 +662,9 @@
 
             const messageDiv = document.createElement('div');
             messageDiv.className = `message ${role}`;
+            if (messageId) {
+                messageDiv.setAttribute('data-message-id', messageId);
+            }
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -605,17 +673,38 @@
                 `).join('')}</div>`;
             }
 
+            // Add both Like and Unlike buttons for assistant messages (both always clickable, both inactive by default)
+            let actionsHtml = '';
+            if (role === 'assistant' && messageId) {
+                // Both buttons inactive by default (isFavourite=null)
+                // Like active when isFavourite=true, Unlike active when isFavourite=false
+                const likeButtonClass = (isFavourite === true) ? 'btn-like active' : 'btn-like';
+                const unlikeButtonClass = (isFavourite === false) ? 'btn-unlike active' : 'btn-unlike';
+                
+                actionsHtml = `
+                    <div class="message-actions">
+                        <button class="${likeButtonClass}" onclick="likeMessage(${messageId}, this)" data-message-id="${messageId}">
+                            🤍 Like
+                        </button>
+                        <button class="${unlikeButtonClass}" onclick="unlikeMessage(${messageId}, this)" data-message-id="${messageId}">
+                            ❤️ Unlike
+                        </button>
+                    </div>
+                `;
+            }
+
             messageDiv.innerHTML = `
                 <div class="message-content">
                     ${formatMessageContent(content)}
                     ${filesHtml}
+                    ${actionsHtml}
                 </div>
             `;
 
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files });
+            messageHistory.push({ role, content, files, messageId, isFavourite });
         }
 
         function formatMessageContent(text) {
@@ -744,7 +833,7 @@
                 return;
             }
 
-            // Add user message
+            // Add user message no backend implementation
             addMessage('user', question, files);
 
             // Clear input and files
@@ -769,8 +858,13 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
                     },
-                    body: JSON.stringify({ question })
+                    body: JSON.stringify({ 
+                        question,
+                        user_id: currentUserId,
+                        session_id: currentSessionId
+                    })
                 });
 
                 const text = await response.text();
@@ -791,7 +885,24 @@
 
                 // Handle success response
                 const answerText = data.answer || data.reply || 'No answer provided';
-                addMessage('assistant', answerText);
+                const messageId = data.message_id || null;
+                const sessionId = data.session_id || null;
+                
+                // Store session_id if provided
+                if (sessionId && !currentSessionId) {
+                    currentSessionId = sessionId;
+                    localStorage.setItem('sessionId', sessionId);
+                }
+                
+                // Debug: Log message_id to console
+                if (messageId) {
+                    console.log('Message ID received:', messageId);
+                } else {
+                    console.warn('Warning: No message_id in response. Like feature will not work for this message.');
+                }
+                
+                // Add message with like/unlike functionality (is_favourite=null by default)
+                addMessage('assistant', answerText, [], messageId, null);
 
             } catch (error) {
                 removeLoading();
@@ -799,6 +910,164 @@
             } finally {
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send';
+            }
+        }
+
+        // Like functionality - Separate button (no alerts, both buttons always clickable)
+        async function likeMessage(messageId, buttonElement) {
+            if (!messageId) {
+                console.error('Message ID not available');
+                return;
+            }
+
+            const messageDiv = buttonElement.closest('.message');
+            const likeButton = messageDiv.querySelector('.btn-like');
+            const unlikeButton = messageDiv.querySelector('.btn-unlike');
+
+            // Show loading state on clicked button only
+            const originalText = likeButton.textContent;
+            likeButton.textContent = 'Adding...';
+            likeButton.disabled = true;
+
+            try {
+                // Ensure user_id is set
+                if (!currentUserId) {
+                    throw new Error('User ID not found. Please refresh the page.');
+                }
+
+                console.log('Like request:', { messageId, currentUserId });
+
+                const response = await fetch(`/api/user/messages/${messageId}/like`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
+                    }
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ detail: 'Unknown error' }));
+                    const errorMsg = errorData.detail || `HTTP ${response.status}`;
+                    console.error('Like API error:', errorMsg, { messageId, currentUserId });
+                    throw new Error(errorMsg);
+                }
+
+                const updatedMessage = await response.json();
+                console.log('Like success:', updatedMessage);
+
+                // Update UI automatically - Like becomes active, Unlike becomes inactive
+                // is_favourite will be true from backend response
+                updateLikeUnlikeButtons(messageDiv, updatedMessage.is_favourite);
+
+                // Update messageHistory
+                const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
+                if (messageIndex !== -1) {
+                    messageHistory[messageIndex].isFavourite = updatedMessage.is_favourite;
+                }
+
+            } catch (error) {
+                console.error('Error liking message:', error);
+                // Revert button state on error
+                likeButton.disabled = false;
+                likeButton.textContent = originalText;
+            }
+        }
+
+        // Unlike functionality - Separate button (no alerts, both buttons always clickable)
+        async function unlikeMessage(messageId, buttonElement) {
+            if (!messageId) {
+                console.error('Message ID not available');
+                return;
+            }
+
+            const messageDiv = buttonElement.closest('.message');
+            const likeButton = messageDiv.querySelector('.btn-like');
+            const unlikeButton = messageDiv.querySelector('.btn-unlike');
+
+            // Show loading state on clicked button only
+            const originalText = unlikeButton.textContent;
+            unlikeButton.textContent = 'Removing...';
+            unlikeButton.disabled = true;
+
+            try {
+                // Ensure user_id is set
+                if (!currentUserId) {
+                    throw new Error('User ID not found. Please refresh the page.');
+                }
+
+                console.log('Unlike request:', { messageId, currentUserId });
+
+                const response = await fetch(`/api/user/messages/${messageId}/unlike`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
+                    }
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ detail: 'Unknown error' }));
+                    const errorMsg = errorData.detail || `HTTP ${response.status}`;
+                    console.error('Unlike API error:', errorMsg, { messageId, currentUserId });
+                    throw new Error(errorMsg);
+                }
+
+                const updatedMessage = await response.json();
+                console.log('Unlike success:', updatedMessage);
+
+                // Update UI automatically - Unlike becomes active, Like becomes inactive
+                // is_favourite will be false from backend response
+                updateLikeUnlikeButtons(messageDiv, updatedMessage.is_favourite);
+
+                // Update messageHistory
+                const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
+                if (messageIndex !== -1) {
+                    messageHistory[messageIndex].isFavourite = updatedMessage.is_favourite;
+                }
+
+            } catch (error) {
+                console.error('Error unliking message:', error);
+                // Revert button state on error
+                unlikeButton.disabled = false;
+                unlikeButton.textContent = originalText;
+            }
+        }
+
+        function updateLikeUnlikeButtons(messageDiv, isFavourite) {
+            const actionsDiv = messageDiv.querySelector('.message-actions');
+            if (!actionsDiv) return;
+
+            const likeButton = actionsDiv.querySelector('.btn-like');
+            const unlikeButton = actionsDiv.querySelector('.btn-unlike');
+            
+            if (!likeButton || !unlikeButton) return;
+
+            // Both buttons always remain clickable, only one active at a time
+            // isFavourite: null = no feedback, true = liked, false = disliked
+            if (isFavourite === true) {
+                // Message is liked - Like button active (green), Unlike button inactive (default)
+                likeButton.disabled = false;
+                likeButton.className = 'btn-like active';
+                likeButton.textContent = '🤍 Like';
+                unlikeButton.disabled = false;
+                unlikeButton.className = 'btn-unlike';
+                unlikeButton.textContent = '❤️ Unlike';
+            } else if (isFavourite === false) {
+                // Message is disliked - Unlike button active (red), Like button inactive (default)
+                likeButton.disabled = false;
+                likeButton.className = 'btn-like';
+                likeButton.textContent = '🤍 Like';
+                unlikeButton.disabled = false;
+                unlikeButton.className = 'btn-unlike active';
+                unlikeButton.textContent = '❤️ Unlike';
+            } else {
+                // Default state (isFavourite === null) - Both buttons inactive (default state)
+                likeButton.disabled = false;
+                likeButton.className = 'btn-like';
+                likeButton.textContent = '🤍 Like';
+                unlikeButton.disabled = false;
+                unlikeButton.className = 'btn-unlike';
+                unlikeButton.textContent = '❤️ Unlike';
             }
         }
 
