@@ -96,7 +96,7 @@ class ChatMessageCreate(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    is_favourite: bool = False
+    react: bool = False
     tags: List[str] = []
     feedback: Optional[str] = None
 ```

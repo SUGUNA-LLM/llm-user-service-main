@@ -682,7 +682,7 @@ def update_message(
     user_id: Optional[str] = Query(None, description="Optional: User ID for authorization check")
 ):
     """
-    Update message (is_favourite, tags, feedback).
+    Update message (react, tags, feedback).
     If user_id is provided, verifies message ownership.
     Admin endpoints can update any message without user_id.
     """

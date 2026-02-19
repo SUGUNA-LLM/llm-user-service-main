@@ -120,7 +120,7 @@ class ChatMessageCreate(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    is_favourite: bool = False
+    react: bool = False
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 
@@ -130,7 +130,7 @@ class ChatMessageOut(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    is_favourite: bool
+    react: bool
     tags: Optional[List[str]] = None
     feedback: Optional[str] = None
     created_at: datetime
@@ -140,7 +140,7 @@ class ChatMessageOut(BaseModel):
 
 
 class ChatMessageUpdate(BaseModel):
-    is_favourite: Optional[bool] = None
+    react: Optional[bool] = None
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 

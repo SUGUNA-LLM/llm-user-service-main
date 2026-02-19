@@ -901,7 +901,7 @@
                     console.warn('Warning: No message_id in response. Like feature will not work for this message.');
                 }
                 
-                // Add message with like/unlike functionality (is_favourite=null by default)
+                // Add message with like/unlike functionality (react=null by default)
                 addMessage('assistant', answerText, [], messageId, null);
 
             } catch (error) {
@@ -956,13 +956,13 @@
                 console.log('Like success:', updatedMessage);
 
                 // Update UI automatically - Like becomes active, Unlike becomes inactive
-                // is_favourite will be true from backend response
-                updateLikeUnlikeButtons(messageDiv, updatedMessage.is_favourite);
+                // react will be true from backend response
+                updateLikeUnlikeButtons(messageDiv, updatedMessage.react);
 
                 // Update messageHistory
                 const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
                 if (messageIndex !== -1) {
-                    messageHistory[messageIndex].isFavourite = updatedMessage.is_favourite;
+                    messageHistory[messageIndex].isFavourite = updatedMessage.react;
                 }
 
             } catch (error) {
@@ -1016,13 +1016,13 @@
                 console.log('Unlike success:', updatedMessage);
 
                 // Update UI automatically - Unlike becomes active, Like becomes inactive
-                // is_favourite will be false from backend response
-                updateLikeUnlikeButtons(messageDiv, updatedMessage.is_favourite);
+                // react will be false from backend response
+                updateLikeUnlikeButtons(messageDiv, updatedMessage.react);
 
                 // Update messageHistory
                 const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
                 if (messageIndex !== -1) {
-                    messageHistory[messageIndex].isFavourite = updatedMessage.is_favourite;
+                    messageHistory[messageIndex].isFavourite = updatedMessage.react;
                 }
 
             } catch (error) {

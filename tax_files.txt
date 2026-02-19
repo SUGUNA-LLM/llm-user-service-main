@@ -1,5 +1,0 @@
-C:\DEVELOPING-PROJECT\NEW-LLM-PROJECT\12022026_user_service\llm-user-service-main\tax_files.txt
-C:\DEVELOPING-PROJECT\NEW-LLM-PROJECT\12022026_user_service\llm-user-service-main\.venv\Lib\site-packages\pip\_vendor\rich\syntax.py
-C:\DEVELOPING-PROJECT\NEW-LLM-PROJECT\12022026_user_service\llm-user-service-main\.venv\Lib\site-packages\pip\_vendor\rich\__pycache__\syntax.cpython-310.pyc
-C:\DEVELOPING-PROJECT\NEW-LLM-PROJECT\12022026_user_service\llm-user-service-main\.venv\Lib\site-packages\rich\syntax.py
-C:\DEVELOPING-PROJECT\NEW-LLM-PROJECT\12022026_user_service\llm-user-service-main\.venv\Lib\site-packages\rich\__pycache__\syntax.cpython-310.pyc

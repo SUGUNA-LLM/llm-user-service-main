@@ -149,7 +149,7 @@ def create_chat_message(db: Session, data: schemas.ChatMessageCreate) -> models.
         session_id=data.session_id,
         query_id=data.query_id,
         response_id=data.response_id,
-        is_favourite=data.is_favourite,
+        react=data.react,
         tags=data.tags,
         feedback=data.feedback,
     )
@@ -166,7 +166,7 @@ def get_chat_message_by_id(db: Session, message_id: int) -> Optional[models.Chat
 def get_chat_messages_by_session(db: Session, session_id: str, favourites_only: bool = False, limit: int = 100) -> List[models.ChatMessage]:
     q = db.query(models.ChatMessage).filter(models.ChatMessage.session_id == session_id)
     if favourites_only:
-        q = q.filter(models.ChatMessage.is_favourite == True)
+        q = q.filter(models.ChatMessage.react == True)
     return q.order_by(desc(models.ChatMessage.created_at)).limit(limit).all()
 
 
@@ -176,7 +176,7 @@ def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[
         db.query(models.ChatMessage)
         .join(models.ChatSession, models.ChatMessage.session_id == models.ChatSession.session_id)
         .filter(models.ChatSession.user_id == user_id, models.ChatSession.is_deleted == False)
-        .filter(models.ChatMessage.is_favourite == True)
+        .filter(models.ChatMessage.react == True)
         .order_by(desc(models.ChatMessage.created_at))
         .limit(limit)
         .all()
@@ -211,8 +211,8 @@ def update_chat_message(db: Session, message_id: int, data: schemas.ChatMessageU
     msg = get_chat_message_by_id(db, message_id)
     if not msg:
         return None
-    if data.is_favourite is not None:
-        msg.is_favourite = data.is_favourite
+    if data.react is not None:
+        msg.react = data.react
     if data.tags is not None:
         msg.tags = data.tags
     if data.feedback is not None:

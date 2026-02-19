@@ -64,12 +64,11 @@ async def chat(
         
         logger.info(f"📨 Chat request: {question[:100]}")
         
-        # Session setup
+        # Session setup (unique session_id is generated per request inside ChatService._ensure_session)
         session_id = payload.get("session_id")
         if not session_id:
             date_str = datetime.now().strftime("%d%m%Y")
-            short_uuid = str(uuid.uuid4())[:8]
-            session_id = f"{date_str}-{short_uuid}"
+            session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
             
         is_temporary = payload.get("is_temporary", False)
         # Use user_id from header first, then from payload, then fallback
@@ -93,7 +92,7 @@ async def chat(
             query_expansion_enabled=True # Default for chat endpoint
         )
         
-        # Return format expected by frontend
+        # Return format expected by frontend (use session_id from result - unique per request)
         return {
             "status": "success",
             "answer": result["answer"],
@@ -104,7 +103,7 @@ async def chat(
             "query_id": result.get("query_id"),
             "response_id": result.get("response_id"),
             "message_id": result.get("message_id"),
-            "session_id": session_id,
+            "session_id": result.get("session_id"),
         }
 
     except HTTPException:
@@ -158,7 +157,7 @@ def like_message(
     current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
-    Like a message (set is_favourite=True).
+    Like a message (set react=True).
     Requires user_id in X-User-ID header or authorization token.
     """
     if not current_user_id:
@@ -179,7 +178,7 @@ def like_message(
         raise HTTPException(status_code=403, detail="You can only like your own messages.")
     
     # Update message to favourite
-    update_data = schemas.ChatMessageUpdate(is_favourite=True)
+    update_data = schemas.ChatMessageUpdate(react=True)
     msg = crud.update_chat_message(db, message_id, update_data)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
@@ -194,7 +193,7 @@ def unlike_message(
     current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
-    Unlike a message (set is_favourite=False).
+    Unlike a message (set react=False).
     Requires user_id in X-User-ID header or authorization token.
     """
     if not current_user_id:
@@ -205,7 +204,7 @@ def unlike_message(
         raise HTTPException(status_code=403, detail="You can only unlike your own messages.")
     
     # Update message to unfavourite
-    update_data = schemas.ChatMessageUpdate(is_favourite=False)
+    update_data = schemas.ChatMessageUpdate(react=False)
     msg = crud.update_chat_message(db, message_id, update_data)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
@@ -223,7 +222,7 @@ def toggle_favourite(
     """
     Update message favourite status (like/unlike).
     Requires user_id in X-User-ID header or authorization token.
-    Only is_favourite field is updated.
+    Only react field is updated.
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
@@ -232,11 +231,11 @@ def toggle_favourite(
     if not crud.verify_message_ownership(db, message_id, current_user_id):
         raise HTTPException(status_code=403, detail="You can only update your own messages.")
     
-    # Only allow is_favourite update
-    if data.is_favourite is None:
-        raise HTTPException(status_code=400, detail="is_favourite field is required.")
+    # Only allow react update
+    if data.react is None:
+        raise HTTPException(status_code=400, detail="react field is required.")
     
-    update_data = schemas.ChatMessageUpdate(is_favourite=data.is_favourite)
+    update_data = schemas.ChatMessageUpdate(react=data.react)
     msg = crud.update_chat_message(db, message_id, update_data)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")

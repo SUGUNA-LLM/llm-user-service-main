@@ -149,6 +149,13 @@ def init_app_state(app: FastAPI):
                     f"This is usually temporary. The service will still work and retry on actual requests. "
                     f"Model: {settings.OPENROUTER_MODEL}"
                 )
+            elif "401" in error_msg or "User not found" in error_msg:
+                app.state.LLM_STATUS = "Invalid API Key (401)"
+                logger.warning(
+                    "⚠️ LLM startup test failed: OpenRouter returned 401 (invalid or expired API key). "
+                    "Set a valid OPENROUTER_API_KEY in .env from https://openrouter.ai/keys. "
+                    "Service will still attempt to use LLM on actual requests."
+                )
             elif "OpenRouter API error" in error_msg:
                 # Extract status code from error message
                 status_code = "Unknown"

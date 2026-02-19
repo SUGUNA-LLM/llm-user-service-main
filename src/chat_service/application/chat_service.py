@@ -130,10 +130,9 @@ class ChatService:
             raise HTTPException(status_code=500, detail=str(e))
 
     def _ensure_session(self, payload: schemas.QueryCreate):
-        if not payload.session_id:
-            date_str = datetime.now().strftime("%d%m%Y")
-            short_uuid = str(uuid.uuid4())[:8]
-            payload.session_id = f"{date_str}-{short_uuid}"
+        # Always generate a unique session_id per request so each DB row has a unique id (no reuse from client).
+        date_str = datetime.now().strftime("%d%m%Y")
+        payload.session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
         
         # Ensure session exists with correct user_id
         try:
@@ -381,7 +380,7 @@ class ChatService:
                 query_id=query_id,
                 response_id=response_id,
                 tags=tags,
-                is_favourite=False
+                react=False
             )
             chat_message = crud.create_chat_message(self.db, msg)
             return chat_message

@@ -72,7 +72,7 @@ class ChatMessage(Base):
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=False, index=True)  # Foreign key to ChatSession
     query_id = Column(Integer, ForeignKey("user_queries.id"), nullable=False, index=True)  # Foreign key to UserQuery
     response_id = Column(Integer, ForeignKey("query_responses.id"), nullable=False, index=True)  # Foreign key to QueryResponse
-    is_favourite = Column(Boolean, default=False, nullable=False, index=True)  # User favorite flag
+    react = Column(Boolean, default=False, nullable=False, index=True)  # User favorite flag
     tags = Column(JSON, nullable=True, index=True)  # JSON array of tags (e.g., ["important", "tax"])
     feedback = Column(String(10), nullable=True)  # 'up', 'down', or null for user feedback
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation

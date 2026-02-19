@@ -1,5 +1,5 @@
 """
-Migration: add indexes on session_id, user_id, is_favourite for performance.
+Migration: add indexes on session_id, user_id, react for performance.
 Run once after deploying models. Uses IF NOT EXISTS so safe to re-run.
 Usage: from src.db_service.database import engine; from src.db_service.migrations.add_indexes import run; run(engine)
 """
@@ -14,7 +14,7 @@ INDEXES = [
     ("chat_sessions", "ix_chat_sessions_session_id", "CREATE INDEX IF NOT EXISTS ix_chat_sessions_session_id ON chat_sessions (session_id)"),
     # chat_messages
     ("chat_messages", "ix_chat_messages_session_id", "CREATE INDEX IF NOT EXISTS ix_chat_messages_session_id ON chat_messages (session_id)"),
-    ("chat_messages", "ix_chat_messages_is_favourite", "CREATE INDEX IF NOT EXISTS ix_chat_messages_is_favourite ON chat_messages (is_favourite)"),
+    ("chat_messages", "ix_chat_messages_react", "CREATE INDEX IF NOT EXISTS ix_chat_messages_react ON chat_messages (react)"),
     ("chat_messages", "ix_chat_messages_query_id", "CREATE INDEX IF NOT EXISTS ix_chat_messages_query_id ON chat_messages (query_id)"),
     ("chat_messages", "ix_chat_messages_response_id", "CREATE INDEX IF NOT EXISTS ix_chat_messages_response_id ON chat_messages (response_id)"),
     # user_queries
