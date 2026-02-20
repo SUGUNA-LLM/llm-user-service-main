@@ -130,17 +130,25 @@ class ChatService:
             raise HTTPException(status_code=500, detail=str(e))
 
     def _ensure_session(self, payload: schemas.QueryCreate):
-        # Always generate a unique session_id per request so each DB row has a unique id (no reuse from client).
-        date_str = datetime.now().strftime("%d%m%Y")
-        payload.session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
-        
-        # Ensure session exists with correct user_id
+        """
+        Ensure an active session exists for the user.
+        Reuses existing active session or creates a new one if none exists.
+        """
         try:
-            from src.auth_service.application.session_service import get_or_create_session
+            from src.auth_service.application.session_service import get_or_create_active_session
             user_id = payload.user_id or "anonymous"
-            get_or_create_session(self.db, session_id=payload.session_id, user_id=user_id)
+            
+            # Get or create active session for this user
+            active_session = get_or_create_active_session(self.db, user_id)
+            payload.session_id = active_session.session_id
+            
+            logger.info(f"Using session {payload.session_id} for user {user_id}")
         except Exception as e:
-            logger.warning(f"Failed to ensure session: {e}")
+            logger.error(f"Failed to ensure session: {e}", exc_info=True)
+            # Fallback: generate a new session_id if service fails
+            date_str = datetime.now().strftime("%d%m%Y")
+            payload.session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
+            logger.warning(f"Fallback: Generated new session_id {payload.session_id}")
 
     def _track_session(self, session_id: str):
         if session_id:

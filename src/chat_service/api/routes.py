@@ -12,7 +12,7 @@ from sentence_transformers import SentenceTransformer
 from typing import Optional
 
 from src.db_service.database import get_db
-from src.db_service import crud
+from src.db_service import crud, models
 from src.shared import schemas
 from src.chat_service.application.chat_service import ChatService
 
@@ -54,6 +54,7 @@ async def chat(
 ):
     """
     Chat endpoint - KB + LLM = Answer (RAG Pipeline)
+    Uses get_or_create_active_session() to reuse existing active session or create new one.
     Delegates to ChatService.
     """
     start_time = time.time()
@@ -64,22 +65,19 @@ async def chat(
         
         logger.info(f"📨 Chat request: {question[:100]}")
         
-        # Session setup (unique session_id is generated per request inside ChatService._ensure_session)
-        session_id = payload.get("session_id")
-        if not session_id:
-            date_str = datetime.now().strftime("%d%m%Y")
-            session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
-            
+        # Session will be handled by ChatService._ensure_session() using get_or_create_active_session()
+        # Frontend can optionally send session_id, but backend will use active session for user
         is_temporary = payload.get("is_temporary", False)
         # Use user_id from header first, then from payload, then fallback
         user_id = current_user_id or payload.get("user_id") or "anonymous"
         
+        # session_id will be set by ChatService._ensure_session() based on active session
         query_create = schemas.QueryCreate(
             query_text=question,
             language=payload.get("language"),
-            session_id=session_id,
+            session_id=None,  # Will be set by ChatService._ensure_session()
             is_temporary=is_temporary,
-            user_id=user_id,  # Use actual user_id (not None)
+            user_id=user_id,
         )
         
         service = ChatService(db, embedding_model)
@@ -92,7 +90,7 @@ async def chat(
             query_expansion_enabled=True # Default for chat endpoint
         )
         
-        # Return format expected by frontend (use session_id from result - unique per request)
+        # Return format expected by frontend (session_id from active session)
         return {
             "status": "success",
             "answer": result["answer"],
@@ -110,6 +108,51 @@ async def chat(
         raise
     except Exception as e:
         logger.error(f"❌ Chat error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/chat/new")
+async def new_chat(
+    payload: dict = {},
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Create a new chat session by closing the current active session.
+    Returns the new session_id for the frontend to use.
+    """
+    try:
+        from src.auth_service.application.session_service import get_or_create_active_session, close_session
+        
+        # Use user_id from header first, then from payload, then fallback
+        user_id = current_user_id or payload.get("user_id") or "anonymous"
+        
+        # Get current active session (if exists)
+        current_session = (
+            db.query(models.ChatSession)
+            .filter(
+                models.ChatSession.user_id == user_id,
+                models.ChatSession.is_deleted == False
+            )
+            .order_by(models.ChatSession.updated_at.desc())
+            .first()
+        )
+        
+        # Close current active session if it exists
+        if current_session:
+            close_session(db, current_session.session_id)
+            logger.info(f"Closed session {current_session.session_id} for user {user_id}")
+        
+        # Create new active session
+        new_session = get_or_create_active_session(db, user_id)
+        
+        return {
+            "status": "success",
+            "session_id": new_session.session_id,
+            "message": "New chat session created"
+        }
+    except Exception as e:
+        logger.error(f"❌ New chat session creation failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

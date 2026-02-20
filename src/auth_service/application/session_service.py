@@ -57,6 +57,76 @@ def get_or_create_session(
     return chat_session, True
 
 
+def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
+    """
+    Get the most recent active session for a user, or create a new one if none exists.
+    Returns the active session (never creates a duplicate).
+    
+    Args:
+        db: Database session
+        user_id: User identifier
+        
+    Returns:
+        ChatSession: Active session for the user
+    """
+    # Find the most recent active (non-deleted) session for this user
+    active_session = (
+        db.query(ChatSession)
+        .filter(
+            ChatSession.user_id == user_id,
+            ChatSession.is_deleted == False
+        )
+        .order_by(ChatSession.updated_at.desc())
+        .first()
+    )
+    
+    if active_session:
+        return active_session
+    
+    # No active session exists, create a new one
+    session_id = f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+    chat_session = ChatSession(
+        user_id=user_id,
+        session_id=session_id,
+        is_temporary=False,
+    )
+    db.add(chat_session)
+    db.commit()
+    db.refresh(chat_session)
+    return chat_session
+
+
+def close_session(db: Session, session_id: str) -> bool:
+    """
+    Close (soft delete) a session by marking it as deleted.
+    
+    Args:
+        db: Database session
+        session_id: Session identifier to close
+        
+    Returns:
+        bool: True if session was found and closed, False otherwise
+    """
+    session = (
+        db.query(ChatSession)
+        .filter(
+            ChatSession.session_id == session_id,
+            ChatSession.is_deleted == False
+        )
+        .first()
+    )
+    
+    if not session:
+        logger.warning(f"Session {session_id} not found or already closed")
+        return False
+    
+    # Soft delete by setting is_deleted flag
+    session.is_deleted = True
+    db.commit()
+    logger.info(f"Session {session_id} closed successfully")
+    return True
+
+
 def track_session(db: Session, session_id: str) -> SessionModel:
     """Track or create a session and update its activity. Increments query_count for each call."""
     if not session_id:

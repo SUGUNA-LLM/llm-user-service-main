@@ -611,6 +611,7 @@
     <div class="header">
         <h1>🧾 Tax Assistant</h1>
         <div class="header-actions">
+            <button class="btn-header" onclick="newChat()">➕ New Chat</button>
             <a href="/history" class="btn-header" style="text-decoration: none;">📜 History</a>
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
         </div>
@@ -959,8 +960,8 @@
                     },
                     body: JSON.stringify({ 
                         question,
-                        user_id: currentUserId,
-                        session_id: currentSessionId
+                        user_id: currentUserId
+                        // session_id removed - backend will use get_or_create_active_session()
                     })
                 });
 
@@ -985,10 +986,11 @@
                 const messageId = data.message_id || null;
                 const sessionId = data.session_id || null;
                 
-                // Store session_id if provided
-                if (sessionId && !currentSessionId) {
+                // Always update and store session_id from response
+                if (sessionId) {
                     currentSessionId = sessionId;
                     localStorage.setItem('sessionId', sessionId);
+                    console.log('Session ID updated:', sessionId);
                 }
                 
                 // Debug: Log message_id to console
@@ -1014,6 +1016,88 @@
             } finally {
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send';
+            }
+        }
+
+        // New Chat functionality - Close current session and start fresh
+        async function newChat() {
+            try {
+                // Call backend to close current session and create new one
+                const response = await fetch('/chat/new', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
+                    },
+                    body: JSON.stringify({
+                        user_id: currentUserId
+                    })
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ detail: 'Failed to create new chat' }));
+                    console.error('New chat error:', errorData.detail || 'Unknown error');
+                    // Continue anyway - clear UI even if backend call fails
+                } else {
+                    const data = await response.json();
+                    if (data.session_id) {
+                        currentSessionId = data.session_id;
+                        localStorage.setItem('sessionId', data.session_id);
+                        console.log('New session created:', data.session_id);
+                    }
+                }
+
+                // Clear chat UI
+                const messagesArea = document.getElementById('messagesArea');
+                const welcomeScreen = document.getElementById('welcomeScreen');
+                
+                // Remove all messages
+                messagesArea.innerHTML = '';
+                
+                // Show welcome screen
+                if (welcomeScreen) {
+                    welcomeScreen.style.display = 'block';
+                } else {
+                    // Recreate welcome screen if it was removed
+                    const welcomeDiv = document.createElement('div');
+                    welcomeDiv.className = 'welcome-screen';
+                    welcomeDiv.id = 'welcomeScreen';
+                    welcomeDiv.innerHTML = `
+                        <h2>Welcome to Tax Assistant</h2>
+                        <p>AI-powered GST and Tax Consultation</p>
+                        <div class="example-questions">
+                            <div class="example-question" onclick="askQuestion('What is GST?')">
+                                💡 What is GST?
+                            </div>
+                            <div class="example-question" onclick="askQuestion('How to file GST returns?')">
+                                📋 How to file GST returns?
+                            </div>
+                            <div class="example-question" onclick="askQuestion('Difference between Old and New Tax Regime')">
+                                💰 Difference between Old and New Tax Regime
+                            </div>
+                            <div class="example-question" onclick="askQuestion('What are the GST rates in India?')">
+                                📊 What are the GST rates in India?
+                            </div>
+                        </div>
+                    `;
+                    messagesArea.appendChild(welcomeDiv);
+                }
+                
+                // Clear message history
+                messageHistory = [];
+                
+                // Clear input
+                chatInput.value = '';
+                chatInput.style.height = 'auto';
+                selectedFiles = [];
+                updateFilePreview();
+                
+            } catch (error) {
+                console.error('Error creating new chat:', error);
+                // Still clear UI even if API call fails
+                const messagesArea = document.getElementById('messagesArea');
+                messagesArea.innerHTML = '';
+                messageHistory = [];
             }
         }
 
