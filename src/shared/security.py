@@ -4,7 +4,7 @@ from jose import jwt, JWTError
 from passlib.context import CryptContext
 from src.shared.config import settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
 ALGORITHM = "HS256"
 
@@ -31,3 +31,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
+
+from fastapi import Cookie
+def get_current_user_from_cookie(access_token: Optional[str] = Cookie(None)) -> Optional[str]:
+    if not access_token:
+        return None
+    return decode_access_token(access_token)

@@ -375,6 +375,11 @@ app.mount(
     name="static"
 )
 
+# Auth Service Static
+AUTH_STATIC_DIR = os.path.join(BASE_DIR, "auth_service", "static")
+os.makedirs(AUTH_STATIC_DIR, exist_ok=True) # Ensure it exists
+app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_static")
+
 # -------------------------------------------------
 # INCLUDE ROUTERS
 # -------------------------------------------------
@@ -402,12 +407,20 @@ try:
 except (ImportError, AttributeError) as e:
     logger.debug(f"Hybrid retrieval router not available: {e}")
 
+from fastapi.responses import RedirectResponse
+from src.shared.security import get_current_user_from_cookie
+from typing import Optional
+
 # -------------------------------------------------
 # ROOT UI (Override API root)
 # -------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request):
+@app.get("/chat", response_class=HTMLResponse)
+def home(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve the main dashboard UI."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+
     return templates.TemplateResponse(
         "index.html",
         {"request": request}
@@ -493,8 +506,11 @@ def chrome_devtools_manifest():
 # HISTORY
 # -------------------------------------------------
 @app.get("/history", response_class=HTMLResponse)
-def history_page(request: Request):
+def history_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve history page."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+
     return templates.TemplateResponse(
         "history.html",
         {"request": request}

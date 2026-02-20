@@ -26,6 +26,7 @@ except Exception as e:
     logger.error(f"Failed to load embedding model: {e}")
     embedding_model = None
 
+#the chat creation point
 @router.post("/chat")
 async def chat(
     payload: dict,
