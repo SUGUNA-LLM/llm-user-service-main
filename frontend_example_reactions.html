@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emoji Reactions - Chat Messages</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #1c1e21;
+            margin-bottom: 20px;
+        }
+
+        .message {
+            background: #f0f2f5;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 20px;
+        }
+
+        .message-content {
+            color: #1c1e21;
+            margin-bottom: 12px;
+            line-height: 1.5;
+        }
+
+        .reactions-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .reaction-button {
+            background: #e4e6eb;
+            border: none;
+            border-radius: 18px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .reaction-button:hover {
+            background: #d8dadf;
+            transform: scale(1.05);
+        }
+
+        .reaction-button.active {
+            background: #e7f3ff;
+            border: 1px solid #1877f2;
+        }
+
+        .reaction-emoji {
+            font-size: 18px;
+        }
+
+        .reaction-count {
+            font-size: 13px;
+            color: #65676b;
+            font-weight: 500;
+        }
+
+        .reaction-button.active .reaction-count {
+            color: #1877f2;
+            font-weight: 600;
+        }
+
+        .add-reaction-btn {
+            background: #e4e6eb;
+            border: none;
+            border-radius: 18px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 16px;
+            color: #65676b;
+            transition: all 0.2s;
+        }
+
+        .add-reaction-btn:hover {
+            background: #d8dadf;
+        }
+
+        .emoji-picker {
+            display: none;
+            position: absolute;
+            background: white;
+            border: 1px solid #ccd0d5;
+            border-radius: 8px;
+            padding: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 1000;
+            margin-top: 4px;
+        }
+
+        .emoji-picker.show {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 4px;
+        }
+
+        .emoji-option {
+            background: transparent;
+            border: none;
+            font-size: 24px;
+            padding: 8px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        .emoji-option:hover {
+            background: #f0f2f5;
+        }
+
+        .loading {
+            opacity: 0.6;
+            pointer-events: none;
+        }
+
+        .error {
+            color: #f02849;
+            margin-top: 8px;
+            font-size: 14px;
+        }
+
+        .loading-indicator {
+            color: #65676b;
+            font-size: 14px;
+            margin-top: 8px;
+            font-style: italic;
+        }
+
+        .no-reactions {
+            color: #65676b;
+            font-size: 14px;
+            margin-top: 8px;
+            font-style: italic;
+        }
+
+        .config-section {
+            background: #f0f2f5;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .config-section label {
+            display: block;
+            margin-bottom: 8px;
+            color: #65676b;
+            font-weight: 500;
+        }
+
+        .config-section input {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ccd0d5;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>💬 Chat Messages with Emoji Reactions</h1>
+
+        <!-- Configuration Section -->
+        <div class="config-section">
+            <label for="apiUrl">API Base URL:</label>
+            <input type="text" id="apiUrl" value="http://localhost:8000/api" placeholder="http://localhost:8000/api">
+            
+            <label for="userId" style="margin-top: 12px;">User ID:</label>
+            <input type="text" id="userId" value="user123" placeholder="user123">
+            
+            <label for="messageId" style="margin-top: 12px;">Message ID:</label>
+            <input type="number" id="messageId" value="1" placeholder="1">
+        </div>
+
+        <!-- Message Display -->
+        <div class="message" id="messageContainer">
+            <div class="message-content">
+                <strong>Sample Message:</strong> This is a sample chat message. Click on an emoji below to react!
+            </div>
+            
+            <div class="reactions-container" id="reactionsContainer">
+                <!-- Reactions will be dynamically loaded here -->
+            </div>
+            
+            <div class="loading-indicator" id="loadingIndicator" style="display: none;">Loading reactions...</div>
+            <div class="no-reactions" id="noReactionsMessage" style="display: none;">No reactions yet. Click + to add one!</div>
+            <div class="error" id="errorMessage"></div>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+        const API_BASE = document.getElementById('apiUrl').value;
+        let currentUserId = document.getElementById('userId').value;
+        let currentMessageId = parseInt(document.getElementById('messageId').value);
+        let currentReactions = {};
+        let userReaction = null;
+
+        // Update config when inputs change
+        document.getElementById('apiUrl').addEventListener('change', (e) => {
+            API_BASE = e.target.value;
+        });
+
+        document.getElementById('userId').addEventListener('change', (e) => {
+            currentUserId = e.target.value;
+            loadReactions();
+        });
+
+        document.getElementById('messageId').addEventListener('change', (e) => {
+            currentMessageId = parseInt(e.target.value);
+            loadReactions();
+        });
+
+        /**
+         * Fetch reactions for a message from the backend
+         */
+        async function loadReactions() {
+            const errorEl = document.getElementById('errorMessage');
+            const loadingEl = document.getElementById('loadingIndicator');
+            const noReactionsEl = document.getElementById('noReactionsMessage');
+            
+            errorEl.textContent = '';
+            loadingEl.style.display = 'block';
+            noReactionsEl.style.display = 'none';
+            
+            try {
+                const response = await fetch(`${API_BASE}/react/${currentMessageId}`, {
+                    method: 'GET',
+                    headers: {
+                        'X-User-ID': currentUserId,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (!response.ok) {
+                    // Try to parse error response
+                    let errorMessage = 'Failed to load reactions';
+                    try {
+                        const error = await response.json();
+                        errorMessage = error.detail || errorMessage;
+                    } catch (e) {
+                        errorMessage = `HTTP ${response.status}: ${response.statusText}`;
+                    }
+                    throw new Error(errorMessage);
+                }
+
+                const data = await response.json();
+                
+                // Store reactions
+                currentReactions = {};
+                if (data.reactions && Array.isArray(data.reactions)) {
+                    data.reactions.forEach(r => {
+                        currentReactions[r.reaction] = r.count;
+                    });
+                }
+
+                // Get user's current reaction
+                await loadUserReaction();
+
+                // Render reactions
+                renderReactions();
+                
+                // Show "no reactions" message if there are none
+                const totalReactions = Object.values(currentReactions).reduce((sum, count) => sum + count, 0);
+                if (totalReactions === 0 && !userReaction) {
+                    noReactionsEl.style.display = 'block';
+                }
+            } catch (error) {
+                errorEl.textContent = `Error: ${error.message}`;
+                console.error('Failed to load reactions:', error);
+                // Still render empty state so user can add reactions
+                renderReactions();
+                noReactionsEl.style.display = 'block';
+            } finally {
+                loadingEl.style.display = 'none';
+            }
+        }
+
+        /**
+         * Load user's current reaction (if any)
+         * Note: This is a helper function - you may need to add an endpoint for this
+         */
+        async function loadUserReaction() {
+            // For now, we'll check by trying to react and seeing if it updates
+            // In production, you might want a GET /react/{message_id}/user/{user_id} endpoint
+            userReaction = null;
+        }
+
+        /**
+         * Render reaction buttons
+         */
+        function renderReactions() {
+            const container = document.getElementById('reactionsContainer');
+            container.innerHTML = '';
+
+            // Render all reactions that have a count > 0 or are the user's current reaction
+            EMOJIS.forEach(emoji => {
+                const count = currentReactions[emoji] || 0;
+                // Show reaction if it has any count OR if it's the user's current reaction
+                if (count > 0 || userReaction === emoji) {
+                    const button = createReactionButton(emoji, count, userReaction === emoji);
+                    container.appendChild(button);
+                }
+            });
+
+            // Always show "Add Reaction" button so users can add reactions even when none exist
+            const addBtn = document.createElement('button');
+            addBtn.className = 'add-reaction-btn';
+            addBtn.textContent = '+';
+            addBtn.title = 'Add reaction';
+            addBtn.onclick = () => showEmojiPicker(addBtn);
+            container.appendChild(addBtn);
+        }
+
+        /**
+         * Create a reaction button element
+         */
+        function createReactionButton(emoji, count, isActive) {
+            const button = document.createElement('button');
+            button.className = `reaction-button ${isActive ? 'active' : ''}`;
+            button.onclick = () => handleReactionClick(emoji);
+
+            const emojiSpan = document.createElement('span');
+            emojiSpan.className = 'reaction-emoji';
+            emojiSpan.textContent = emoji;
+
+            const countSpan = document.createElement('span');
+            countSpan.className = 'reaction-count';
+            countSpan.textContent = count;
+
+            button.appendChild(emojiSpan);
+            button.appendChild(countSpan);
+
+            return button;
+        }
+
+        /**
+         * Show emoji picker dropdown
+         */
+        function showEmojiPicker(button) {
+            // Remove existing picker if any
+            const existingPicker = document.querySelector('.emoji-picker');
+            if (existingPicker) {
+                existingPicker.remove();
+            }
+
+            const picker = document.createElement('div');
+            picker.className = 'emoji-picker show';
+
+            EMOJIS.forEach(emoji => {
+                const option = document.createElement('button');
+                option.className = 'emoji-option';
+                option.textContent = emoji;
+                option.onclick = () => {
+                    handleReactionClick(emoji);
+                    picker.remove();
+                };
+                picker.appendChild(option);
+            });
+
+            // Position picker relative to button
+            const rect = button.getBoundingClientRect();
+            picker.style.position = 'fixed';
+            picker.style.left = `${rect.left}px`;
+            picker.style.top = `${rect.bottom + 4}px`;
+
+            document.body.appendChild(picker);
+
+            // Close picker when clicking outside
+            setTimeout(() => {
+                document.addEventListener('click', function closePicker(e) {
+                    if (!picker.contains(e.target) && e.target !== button) {
+                        picker.remove();
+                        document.removeEventListener('click', closePicker);
+                    }
+                });
+            }, 0);
+        }
+
+        /**
+         * Handle reaction button click - POST to /react endpoint
+         */
+        async function handleReactionClick(emoji) {
+            const errorEl = document.getElementById('errorMessage');
+            errorEl.textContent = '';
+            
+            const container = document.getElementById('messageContainer');
+            container.classList.add('loading');
+
+            try {
+                const response = await fetch(`${API_BASE}/react`, {
+                    method: 'POST',
+                    headers: {
+                        'X-User-ID': currentUserId,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        message_id: currentMessageId,
+                        user_id: currentUserId,
+                        reaction: emoji
+                    })
+                });
+
+                if (!response.ok) {
+                    // Try to parse error response
+                    let errorMessage = 'Failed to save reaction';
+                    try {
+                        const error = await response.json();
+                        errorMessage = error.detail || errorMessage;
+                    } catch (e) {
+                        errorMessage = `HTTP ${response.status}: ${response.statusText}`;
+                    }
+                    throw new Error(errorMessage);
+                }
+
+                const result = await response.json();
+                
+                // Update user's reaction
+                userReaction = emoji;
+
+                // Reload reactions to get updated counts
+                await loadReactions();
+            } catch (error) {
+                errorEl.textContent = `Error: ${error.message}`;
+                console.error('Failed to save reaction:', error);
+                // Reload reactions anyway to refresh UI
+                await loadReactions();
+            } finally {
+                container.classList.remove('loading');
+            }
+        }
+
+        // Initial load
+        loadReactions();
+    </script>
+</body>
+</html>

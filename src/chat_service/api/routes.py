@@ -282,3 +282,65 @@ def get_session_favourites(
         raise HTTPException(status_code=403, detail="You can only access your own sessions.")
     
     return crud.get_chat_messages_by_session(db, session_id, favourites_only=True, limit=limit)
+
+
+# =============================================================================
+# Emoji Reaction Endpoints
+# =============================================================================
+
+@router.post("/react", response_model=schemas.ReactionOut)
+def save_reaction(
+    data: schemas.ReactionCreate,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Save or update a reaction for a message.
+    If user already reacted → update reaction
+    Else → insert new row
+    
+    Requires user_id in X-User-ID header or authorization token.
+    Router delegates to service layer (no DB logic here).
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Use user_id from header (override payload user_id for security)
+    user_id = current_user_id
+    
+    # Verify message ownership (user can only react to their own messages)
+    if not crud.verify_message_ownership(db, data.message_id, user_id):
+        raise HTTPException(status_code=403, detail="You can only react to your own messages.")
+    
+    # Delegate to service layer
+    service = ChatService(db, embedding_model)
+    reaction = service.save_reaction(user_id, data.message_id, data.reaction)
+    
+    return reaction
+
+
+@router.get("/react/{message_id}", response_model=schemas.MessageReactionsResponse)
+def get_reactions(
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Get reaction summary for a message.
+    Returns reaction counts grouped by emoji.
+    
+    Requires user_id in X-User-ID header or authorization token.
+    Router delegates to service layer (no DB logic here).
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
+    
+    # Verify message ownership
+    if not crud.verify_message_ownership(db, message_id, current_user_id):
+        raise HTTPException(status_code=403, detail="You can only view reactions for your own messages.")
+    
+    # Delegate to service layer
+    service = ChatService(db, embedding_model)
+    result = service.get_reactions_for_message(message_id)
+    
+    return result

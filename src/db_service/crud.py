@@ -332,3 +332,101 @@ def delete_file_upload(db: Session, file_id: int) -> bool:
     db.commit()
     return True
 
+
+# =============================================================================
+# MessageReaction (Emoji Reactions)
+# =============================================================================
+
+def save_or_update_reaction(db: Session, user_id: str, message_id: int, reaction: str) -> models.MessageReaction:
+    """
+    Save or update a reaction for a user and message.
+    If user already reacted to this message, update the reaction.
+    Otherwise, insert a new reaction.
+    """
+    try:
+        # Check if reaction already exists
+        existing_reaction = (
+            db.query(models.MessageReaction)
+            .filter(
+                models.MessageReaction.user_id == user_id,
+                models.MessageReaction.message_id == message_id
+            )
+            .first()
+        )
+        
+        if existing_reaction:
+            # Update existing reaction
+            existing_reaction.reaction = reaction
+            db.commit()
+            db.refresh(existing_reaction)
+            return existing_reaction
+        else:
+            # Create new reaction
+            new_reaction = models.MessageReaction(
+                user_id=user_id,
+                message_id=message_id,
+                reaction=reaction
+            )
+            db.add(new_reaction)
+            db.commit()
+            db.refresh(new_reaction)
+            return new_reaction
+    except Exception as e:
+        db.rollback()
+        import logging
+        logger = logging.getLogger("fintax")
+        logger.error(f"❌ Failed to save/update reaction: {e}", exc_info=True)
+        raise
+
+
+def get_reactions_for_message(db: Session, message_id: int) -> List[dict]:
+    """
+    Get reaction counts grouped by emoji for a specific message.
+    Returns a list of dictionaries with 'reaction' (emoji) and 'count' (number of users).
+    """
+    from sqlalchemy import func
+    
+    results = (
+        db.query(
+            models.MessageReaction.reaction,
+            func.count(models.MessageReaction.id).label('count')
+        )
+        .filter(models.MessageReaction.message_id == message_id)
+        .group_by(models.MessageReaction.reaction)
+        .all()
+    )
+    
+    return [
+        {"reaction": reaction, "count": count}
+        for reaction, count in results
+    ]
+
+
+def get_user_reaction_for_message(db: Session, user_id: str, message_id: int) -> Optional[models.MessageReaction]:
+    """Get a specific user's reaction for a message (if exists)."""
+    return (
+        db.query(models.MessageReaction)
+        .filter(
+            models.MessageReaction.user_id == user_id,
+            models.MessageReaction.message_id == message_id
+        )
+        .first()
+    )
+
+
+def delete_reaction(db: Session, user_id: str, message_id: int) -> bool:
+    """Delete a user's reaction from a message."""
+    try:
+        reaction = get_user_reaction_for_message(db, user_id, message_id)
+        if not reaction:
+            return False
+        db.delete(reaction)
+        db.commit()
+        return True
+    except Exception as e:
+        db.rollback()
+        import logging
+        logger = logging.getLogger("fintax")
+        logger.error(f"❌ Failed to delete reaction: {e}", exc_info=True)
+        raise
+

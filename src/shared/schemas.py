@@ -207,3 +207,39 @@ class FileUploadOut(BaseModel):
 class FileUploadUpdate(BaseModel):
     folder_assignment: Optional[str] = None
     tags: Optional[List[str]] = None
+
+
+# =============================================================================
+# PHASE 2: MessageReaction (Emoji Reactions)
+# =============================================================================
+
+class ReactionCreate(BaseModel):
+    """Schema for creating or updating a reaction."""
+    message_id: int
+    user_id: str
+    reaction: str = Field(..., description="Emoji string (e.g., '👍', '❤️', '😂')")
+
+
+class ReactionOut(BaseModel):
+    """Schema for reaction output."""
+    id: int
+    message_id: int
+    user_id: str
+    reaction: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ReactionSummary(BaseModel):
+    """Schema for reaction summary grouped by emoji."""
+    reaction: str  # Emoji string
+    count: int  # Number of users who reacted with this emoji
+
+
+class MessageReactionsResponse(BaseModel):
+    """Schema for GET /react/{message_id} response."""
+    message_id: int
+    reactions: List[ReactionSummary]  # List of reactions with counts
+    total_reactions: int  # Total number of reactions

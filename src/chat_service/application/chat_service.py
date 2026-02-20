@@ -397,3 +397,61 @@ class ChatService:
             error=str(error),
             session_id=session_id
         )
+
+    # =============================================================================
+    # Reaction Service Methods
+    # =============================================================================
+
+    def save_reaction(self, user_id: str, message_id: int, reaction: str):
+        """
+        Save or update a reaction for a user and message.
+        If user already reacted → update reaction
+        Else → insert new row
+        
+        Args:
+            user_id: User identifier
+            message_id: Message ID to react to
+            reaction: Emoji string (e.g., "👍", "❤️", "😂")
+        
+        Returns:
+            MessageReaction model instance
+        """
+        # Verify message exists and belongs to user (optional check)
+        msg = crud.get_chat_message_by_id(self.db, message_id)
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+        
+        # Save or update reaction
+        return crud.save_or_update_reaction(self.db, user_id, message_id, reaction)
+
+    def get_reactions_for_message(self, message_id: int) -> Dict[str, Any]:
+        """
+        Get reaction counts grouped by emoji for a specific message.
+        
+        Args:
+            message_id: Message ID to get reactions for
+        
+        Returns:
+            Dictionary with reaction summary:
+            {
+                "message_id": int,
+                "reactions": [{"reaction": "👍", "count": 5}, ...],
+                "total_reactions": int
+            }
+        """
+        # Verify message exists
+        msg = crud.get_chat_message_by_id(self.db, message_id)
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+        
+        # Get reaction counts grouped by emoji
+        reaction_counts = crud.get_reactions_for_message(self.db, message_id)
+        
+        # Calculate total reactions
+        total = sum(r["count"] for r in reaction_counts)
+        
+        return {
+            "message_id": message_id,
+            "reactions": reaction_counts,
+            "total_reactions": total
+        }

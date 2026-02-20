@@ -238,6 +238,100 @@
             pointer-events: none;
         }
 
+        /* Emoji Reactions */
+        .reactions-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 8px;
+        }
+
+        .reaction-button {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            padding: 4px 10px;
+            cursor: pointer;
+            font-size: 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            transition: all 0.2s;
+        }
+
+        .reaction-button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .reaction-button.active {
+            background: rgba(25, 195, 125, 0.2);
+            border-color: #19c37d;
+        }
+
+        .reaction-emoji {
+            font-size: 16px;
+        }
+
+        .reaction-count {
+            font-size: 12px;
+            color: #ececf1;
+            font-weight: 500;
+        }
+
+        .reaction-button.active .reaction-count {
+            color: #19c37d;
+        }
+
+        .add-reaction-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            padding: 4px 10px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #8e8ea0;
+            transition: all 0.2s;
+        }
+
+        .add-reaction-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: #ececf1;
+        }
+
+        .emoji-picker {
+            display: none;
+            position: absolute;
+            background: #40414f;
+            border: 1px solid #565869;
+            border-radius: 8px;
+            padding: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            z-index: 1000;
+            margin-top: 4px;
+        }
+
+        .emoji-picker.show {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 4px;
+        }
+
+        .emoji-option {
+            background: transparent;
+            border: none;
+            font-size: 20px;
+            padding: 8px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        .emoji-option:hover {
+            background: #565869;
+        }
+
         /* Input Area */
         .input-area {
             background: #40414f;
@@ -689,6 +783,9 @@
                         <button class="${unlikeButtonClass}" onclick="unlikeMessage(${messageId}, this)" data-message-id="${messageId}">
                             ❤️ Unlike
                         </button>
+                        <div class="reactions-container" id="reactions-${messageId}" data-message-id="${messageId}">
+                            <!-- Reactions will be loaded here -->
+                        </div>
                     </div>
                 `;
             }
@@ -903,6 +1000,13 @@
                 
                 // Add message with like/unlike functionality (react=null by default)
                 addMessage('assistant', answerText, [], messageId, null);
+                
+                // Load reactions for the new message (with small delay to ensure DOM is ready)
+                if (messageId) {
+                    setTimeout(() => {
+                        loadReactions(messageId);
+                    }, 100);
+                }
 
             } catch (error) {
                 removeLoading();
@@ -1101,6 +1205,200 @@
         // Initial health check
         checkHealth();
         setInterval(checkHealth, 30000);
+
+        // =============================================================================
+        // Emoji Reactions Functionality
+        // =============================================================================
+        const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+        let userReactions = {}; // Store user's reaction for each message
+
+        /**
+         * Load reactions for a message
+         */
+        async function loadReactions(messageId) {
+            if (!messageId) return;
+
+            const container = document.getElementById(`reactions-${messageId}`);
+            if (!container) return;
+
+            try {
+                const response = await fetch(`/api/user/react/${messageId}`, {
+                    method: 'GET',
+                    headers: {
+                        'X-User-ID': currentUserId,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (!response.ok) {
+                    console.error('Failed to load reactions:', response.status);
+                    return;
+                }
+
+                const data = await response.json();
+                
+                // Store reactions
+                const reactions = {};
+                if (data.reactions && Array.isArray(data.reactions)) {
+                    data.reactions.forEach(r => {
+                        reactions[r.reaction] = r.count;
+                    });
+                }
+
+                // Get user's reaction (we'll track this locally)
+                const userReaction = userReactions[messageId] || null;
+
+                // Render reactions
+                renderReactions(messageId, reactions, userReaction);
+            } catch (error) {
+                console.error('Error loading reactions:', error);
+                // Still render empty state so user can add reactions
+                renderReactions(messageId, {}, null);
+            }
+        }
+
+        /**
+         * Render reaction buttons for a message
+         */
+        function renderReactions(messageId, reactions, userReaction) {
+            const container = document.getElementById(`reactions-${messageId}`);
+            if (!container) return;
+
+            container.innerHTML = '';
+
+            // Render reactions that have a count > 0 or are the user's current reaction
+            REACTION_EMOJIS.forEach(emoji => {
+                const count = reactions[emoji] || 0;
+                if (count > 0 || userReaction === emoji) {
+                    const button = createReactionButton(messageId, emoji, count, userReaction === emoji);
+                    container.appendChild(button);
+                }
+            });
+
+            // Always show "Add Reaction" button
+            const addBtn = document.createElement('button');
+            addBtn.className = 'add-reaction-btn';
+            addBtn.textContent = '+';
+            addBtn.title = 'Add reaction';
+            addBtn.onclick = () => showEmojiPicker(messageId, addBtn);
+            container.appendChild(addBtn);
+        }
+
+        /**
+         * Create a reaction button element
+         */
+        function createReactionButton(messageId, emoji, count, isActive) {
+            const button = document.createElement('button');
+            button.className = `reaction-button ${isActive ? 'active' : ''}`;
+            button.onclick = () => handleReactionClick(messageId, emoji);
+
+            const emojiSpan = document.createElement('span');
+            emojiSpan.className = 'reaction-emoji';
+            emojiSpan.textContent = emoji;
+
+            const countSpan = document.createElement('span');
+            countSpan.className = 'reaction-count';
+            countSpan.textContent = count;
+
+            button.appendChild(emojiSpan);
+            button.appendChild(countSpan);
+
+            return button;
+        }
+
+        /**
+         * Show emoji picker dropdown
+         */
+        function showEmojiPicker(messageId, button) {
+            // Remove existing picker if any
+            const existingPicker = document.querySelector('.emoji-picker');
+            if (existingPicker) {
+                existingPicker.remove();
+            }
+
+            const picker = document.createElement('div');
+            picker.className = 'emoji-picker show';
+
+            REACTION_EMOJIS.forEach(emoji => {
+                const option = document.createElement('button');
+                option.className = 'emoji-option';
+                option.textContent = emoji;
+                option.onclick = () => {
+                    handleReactionClick(messageId, emoji);
+                    picker.remove();
+                };
+                picker.appendChild(option);
+            });
+
+            // Position picker relative to button
+            const rect = button.getBoundingClientRect();
+            picker.style.position = 'fixed';
+            picker.style.left = `${rect.left}px`;
+            picker.style.top = `${rect.bottom + 4}px`;
+
+            document.body.appendChild(picker);
+
+            // Close picker when clicking outside
+            setTimeout(() => {
+                document.addEventListener('click', function closePicker(e) {
+                    if (!picker.contains(e.target) && e.target !== button) {
+                        picker.remove();
+                        document.removeEventListener('click', closePicker);
+                    }
+                });
+            }, 0);
+        }
+
+        /**
+         * Handle reaction button click - POST to /react endpoint
+         */
+        async function handleReactionClick(messageId, emoji) {
+            if (!messageId) {
+                console.error('Message ID not available');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/user/react', {
+                    method: 'POST',
+                    headers: {
+                        'X-User-ID': currentUserId,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        message_id: messageId,
+                        user_id: currentUserId,
+                        reaction: emoji
+                    })
+                });
+
+                if (!response.ok) {
+                    const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+                    console.error('Reaction API error:', error.detail || `HTTP ${response.status}`);
+                    return;
+                }
+
+                // Update user's reaction
+                userReactions[messageId] = emoji;
+
+                // Reload reactions to get updated counts
+                await loadReactions(messageId);
+            } catch (error) {
+                console.error('Error saving reaction:', error);
+            }
+        }
+
+        // Load reactions for existing messages when page loads
+        window.addEventListener('DOMContentLoaded', function() {
+            // Find all message elements with reactions containers
+            const reactionContainers = document.querySelectorAll('[id^="reactions-"]');
+            reactionContainers.forEach(container => {
+                const messageId = parseInt(container.getAttribute('data-message-id'));
+                if (messageId) {
+                    loadReactions(messageId);
+                }
+            });
+        });
     </script>
 </body>
 

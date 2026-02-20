@@ -146,8 +146,9 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # Add user message
     messages.append({"role": "user", "content": user_content})
     
-    # Increase max_tokens for Tamil responses to ensure complete answers
-    max_tokens = 2500 if question_lang == "tamil" else 2000
+    # Set max_tokens within available credits (user has 1976 tokens available)
+    # Reduced from 2000/2500 to 1800/1900 to stay within credit limit
+    max_tokens = 1900 if question_lang == "tamil" else 1800
     
     data = {
         "model": model,

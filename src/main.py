@@ -281,16 +281,17 @@ async def lifespan(app: FastAPI):
             for table in tables_missing:
                 logger.warning(f"⚠️  Table MISSING: {table}")
 
-            # Migration: create chat_sessions, chat_messages, subscriptions, file_uploads if missing
+            # Migration: create chat_sessions, chat_messages, message_reactions, subscriptions, file_uploads if missing
             try:
                 # Note: Migration logic might need update if we move migrations to src
                 from src.db_service.migrations.tables_migration import run_tables_migration
                 run_tables_migration(engine)
+                logger.info("✅ Tables migration completed successfully")
             except Exception as mig_e:
-                logger.warning("⚠️ Tables migration skipped or partial: %s", mig_e)
+                logger.error("❌ Tables migration failed: %s", mig_e, exc_info=True)
 
             # Check extra tables and display connected or not in terminal
-            extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]
+            extra_tables = ["chat_sessions", "chat_messages", "message_reactions", "subscriptions", "file_uploads"]
             logger.info("📋 Tables status:")
             for table in extra_tables:
                 result = conn.execute(
