@@ -149,6 +149,13 @@ def init_app_state(app: FastAPI):
                     f"This is usually temporary. The service will still work and retry on actual requests. "
                     f"Model: {settings.OPENROUTER_MODEL}"
                 )
+            elif "401" in error_msg or "User not found" in error_msg:
+                app.state.LLM_STATUS = "Invalid API Key (401)"
+                logger.warning(
+                    "⚠️ LLM startup test failed: OpenRouter returned 401 (invalid or expired API key). "
+                    "Set a valid OPENROUTER_API_KEY in .env from https://openrouter.ai/keys. "
+                    "Service will still attempt to use LLM on actual requests."
+                )
             elif "OpenRouter API error" in error_msg:
                 # Extract status code from error message
                 status_code = "Unknown"
@@ -274,13 +281,28 @@ async def lifespan(app: FastAPI):
             for table in tables_missing:
                 logger.warning(f"⚠️  Table MISSING: {table}")
 
-            # Migration: create chat_sessions, chat_messages, subscriptions, file_uploads if missing
+            # Migration: create chat_sessions, chat_messages, message_reactions, subscriptions, file_uploads if missing
             try:
                 # Note: Migration logic might need update if we move migrations to src
                 from src.db_service.migrations.tables_migration import run_tables_migration
                 run_tables_migration(engine)
+                logger.info("✅ Tables migration completed successfully")
             except Exception as mig_e:
-                logger.warning("⚠️ Tables migration skipped or partial: %s", mig_e)
+                logger.error("❌ Tables migration failed: %s", mig_e, exc_info=True)
+
+            # Migration: add chat_sessions.history JSONB for ChatGPT-style sidebar (title, first_question)
+            try:
+                from src.db_service.migrations.add_chat_sessions_history_column import run_add_history_column
+                run_add_history_column(engine)
+            except Exception as hist_e:
+                logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
+
+            # Migration: drop message_reactions, alter chat_messages.react to VARCHAR default 'no_react'
+            try:
+                from src.db_service.migrations.reaction_to_emoji_migration import run_reaction_to_emoji_migration
+                run_reaction_to_emoji_migration(engine)
+            except Exception as react_e:
+                logger.error("❌ Reaction-to-emoji migration failed: %s", react_e, exc_info=True)
 
             # Check extra tables and display connected or not in terminal
             extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]
@@ -383,13 +405,15 @@ app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_sta
 # -------------------------------------------------
 # INCLUDE ROUTERS
 # -------------------------------------------------
-# Include main/admin routes
-app.include_router(admin_routes.router, prefix="/api/user")
-app.include_router(admin_routes.router, prefix="/api")
-
-# Include chat/query routes
+# Include chat routes BEFORE admin so GET /api/user/sessions/history matches
+# the chat history endpoint, not admin's GET /sessions/{session_id} (which would
+# treat "history" as session_id and return 404).
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
+
+# Include main/admin routes
+app.include_router(admin_routes.router, prefix="/api/user")
+app.include_router(admin_routes.router)
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")

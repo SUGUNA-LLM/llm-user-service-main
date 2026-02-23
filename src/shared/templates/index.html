@@ -180,6 +180,88 @@
             gap: 6px;
         }
 
+        /* Message actions: single emoji reaction */
+        .message-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .message.assistant .message-actions {
+            justify-content: flex-start;
+        }
+
+        /* Emoji reaction (one per message) */
+        .reactions-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 8px;
+        }
+
+        .reaction-emoji {
+            font-size: 16px;
+        }
+
+        .reaction-emoji.active {
+            background: rgba(25, 195, 125, 0.2);
+            border: 1px solid #19c37d;
+            border-radius: 12px;
+            padding: 2px 8px;
+            display: inline-block;
+        }
+
+        .add-reaction-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 16px;
+            padding: 4px 10px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #8e8ea0;
+            transition: all 0.2s;
+        }
+
+        .add-reaction-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: #ececf1;
+        }
+
+        .emoji-picker {
+            display: none;
+            position: absolute;
+            background: #40414f;
+            border: 1px solid #565869;
+            border-radius: 8px;
+            padding: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            z-index: 1000;
+            margin-top: 4px;
+        }
+
+        .emoji-picker.show {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 4px;
+        }
+
+        .emoji-option {
+            background: transparent;
+            border: none;
+            font-size: 20px;
+            padding: 8px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        .emoji-option:hover {
+            background: #565869;
+        }
+
         /* Input Area */
         .input-area {
             background: #40414f;
@@ -432,6 +514,177 @@
             border-color: #19c37d;
         }
 
+        /* Sidebar - ChatGPT-style history */
+        .app-layout {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .sidebar {
+            width: 260px;
+            min-width: 260px;
+            background: #202123;
+            border-right: 1px solid #4d4d4f;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .sidebar-header {
+            padding: 12px;
+            border-bottom: 1px solid #4d4d4f;
+        }
+
+        .sidebar-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+            list-style: none;
+        }
+
+        .sidebar-item {
+            padding: 10px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            color: #ececf1;
+            margin-bottom: 4px;
+            font-size: 0.9em;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 36px;
+        }
+
+        .sidebar-item-title {
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sidebar-item-menu {
+            flex-shrink: 0;
+            position: relative;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .sidebar-item:hover .sidebar-item-menu,
+        .sidebar-item:focus-within .sidebar-item-menu,
+        .sidebar-item.sidebar-item-menu-open .sidebar-item-menu {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .sidebar-item-menu-btn {
+            background: transparent;
+            border: none;
+            color: #8e8ea0;
+            cursor: pointer;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 16px;
+            line-height: 1;
+            opacity: 0.7;
+        }
+
+        .sidebar-item-menu-btn:hover {
+            color: #ececf1;
+            background: #565869;
+            opacity: 1;
+        }
+
+        .sidebar-item-dropdown {
+            display: none;
+            position: absolute;
+            right: 0;
+            top: 100%;
+            margin-top: 2px;
+            background: #40414f;
+            border: 1px solid #565869;
+            border-radius: 6px;
+            padding: 4px 0;
+            min-width: 110px;
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        .sidebar-item-dropdown.show {
+            display: block;
+        }
+
+        .sidebar-item-dropdown-option {
+            padding: 8px 14px;
+            cursor: pointer;
+            color: #ececf1;
+            font-size: 0.9em;
+            white-space: nowrap;
+        }
+
+        .sidebar-item-dropdown-option:hover {
+            background: #565869;
+        }
+
+        .sidebar-item-rename-input {
+            flex: 1;
+            min-width: 0;
+            background: #40414f;
+            border: 1px solid #565869;
+            color: #ececf1;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+
+        .sidebar-item-rename-input:focus {
+            outline: none;
+            border-color: #19c37d;
+        }
+
+        .sidebar-item-save {
+            flex-shrink: 0;
+            background: #19c37d;
+            color: white;
+            border: none;
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8em;
+        }
+
+        .sidebar-item-save:hover {
+            background: #16a570;
+        }
+
+        .sidebar-item:hover {
+            background: #40414f;
+        }
+
+        .sidebar-item.active {
+            background: #40414f;
+        }
+
+        .sidebar-empty {
+            color: #8e8ea0;
+            font-size: 0.85em;
+            padding: 12px;
+            text-align: center;
+        }
+
+        .sidebar-toggle {
+            display: none;
+            background: transparent;
+            border: 1px solid #565869;
+            color: white;
+            padding: 6px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+
         /* Responsive */
         @media (max-width: 768px) {
             .message {
@@ -450,6 +703,24 @@
                 flex-direction: column;
                 gap: 10px;
             }
+
+            .sidebar {
+                position: fixed;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                z-index: 200;
+                transform: translateX(-100%);
+                transition: transform 0.2s;
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .sidebar-toggle {
+                display: inline-block;
+            }
         }
     </style>
 </head>
@@ -457,15 +728,28 @@
 <body>
     <!-- Header -->
     <div class="header">
+        <button class="sidebar-toggle" onclick="toggleSidebar()" title="Chat history">☰</button>
         <h1>🧾 Tax Assistant</h1>
         <div class="header-actions">
+            <button class="btn-header" onclick="newChat()">➕ New Chat</button>
             <a href="/history" class="btn-header" style="text-decoration: none;">📜 History</a>
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
         </div>
     </div>
 
-    <!-- Main Chat Container -->
-    <div class="chat-container">
+    <div class="app-layout">
+        <!-- History Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
+            </div>
+            <ul class="sidebar-list" id="sidebarSessions">
+                <li class="sidebar-empty">Loading…</li>
+            </ul>
+        </aside>
+
+        <!-- Main Chat Container -->
+        <div class="chat-container">
         <!-- Messages Area -->
         <div class="messages-area" id="messagesArea">
             <!-- Welcome screen shown when no messages -->
@@ -506,6 +790,7 @@
                 <button class="btn-send" id="sendBtn" onclick="sendMessage()">Send</button>
             </div>
         </div>
+        </div>
     </div>
 
     <!-- Status Bar -->
@@ -534,6 +819,271 @@
     <script>
         let selectedFiles = [];
         let messageHistory = [];
+        let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        let currentSessionId = localStorage.getItem('sessionId') || null;
+
+        // Session history: store session_id in frontend state only (no local DB)
+        const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
+        const SESSION_MESSAGES_URL = (sid) => `/api/user/sessions/${encodeURIComponent(sid)}/messages`;
+
+        // Save user ID to localStorage if not exists
+        if (!localStorage.getItem('userId')) {
+            localStorage.setItem('userId', currentUserId);
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            if (sidebar) sidebar.classList.toggle('open');
+        }
+
+        /**
+         * Load chat history for sidebar: GET /sessions/history.
+         * Renders session titles; click loads that session's messages.
+         */
+        async function loadSessionsHistory() {
+            const listEl = document.getElementById('sidebarSessions');
+            if (!listEl) return;
+            try {
+                const userId = currentUserId || 'anonymous';
+                const response = await fetch(SESSIONS_HISTORY_URL, {
+                    method: 'GET',
+                    headers: { 'X-User-ID': userId }
+                });
+                if (!response.ok) {
+                    listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
+                    return;
+                }
+                const sessions = await response.json();
+                if (!sessions || sessions.length === 0) {
+                    listEl.innerHTML = '<li class="sidebar-empty">No chats yet</li>';
+                    return;
+                }
+                listEl.innerHTML = sessions.map(s => {
+                    const sid = s.session_id || '';
+                    const rawTitle = (s.title || 'New chat');
+                    const safeTitle = rawTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
+                    const displayTitle = escapeHtml(rawTitle);
+                    return `<li class="sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${safeTitle}" onclick="if (!event.target.closest('.sidebar-item-menu') && !event.target.closest('.sidebar-item-rename-input') && !event.target.closest('.sidebar-item-save')) { loadSessionMessages(this.getAttribute('data-session-id')); setSidebarActive(this.getAttribute('data-session-id')); }">
+                        <span class="sidebar-item-title">${displayTitle}</span>
+                        <div class="sidebar-item-menu">
+                            <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                            <div class="sidebar-item-dropdown">
+                                <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
+                            </div>
+                        </div>
+                    </li>`;
+                }).join('');
+            } catch (e) {
+                console.error('Load sessions history error:', e);
+                listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
+            }
+        }
+
+        function setSidebarActive(sessionId) {
+            document.querySelectorAll('.sidebar-item').forEach(el => {
+                el.classList.toggle('active', el.getAttribute('data-session-id') === sessionId);
+            });
+        }
+
+        function closeSessionMenus() {
+            document.querySelectorAll('.sidebar-item-dropdown.show').forEach(function (d) {
+                d.classList.remove('show');
+                const li = d.closest('.sidebar-item');
+                if (li) li.classList.remove('sidebar-item-menu-open');
+            });
+        }
+
+        function toggleSessionMenu(menuBtn) {
+            const menu = menuBtn.closest('.sidebar-item-menu');
+            const dropdown = menu.querySelector('.sidebar-item-dropdown');
+            const li = menuBtn.closest('.sidebar-item');
+            const isOpen = dropdown.classList.contains('show');
+            closeSessionMenus();
+            if (!isOpen) {
+                dropdown.classList.add('show');
+                if (li) li.classList.add('sidebar-item-menu-open');
+            }
+            setTimeout(function () {
+                document.addEventListener('click', function closeMenuOnce(e) {
+                    if (!dropdown.contains(e.target) && e.target !== menuBtn) {
+                        dropdown.classList.remove('show');
+                        if (li) li.classList.remove('sidebar-item-menu-open');
+                        document.removeEventListener('click', closeMenuOnce);
+                    }
+                });
+            }, 0);
+        }
+
+        /** Decode HTML entities so data-title can be used as display text. */
+        function decodeHtmlEntities(str) {
+            if (!str) return '';
+            const t = document.createElement('textarea');
+            t.innerHTML = str;
+            return t.value;
+        }
+
+        /** Close rename mode on all other sidebar items so only one is editable at a time. */
+        function closeAllOtherRenameModes(exceptLi) {
+            const listEl = document.getElementById('sidebarSessions');
+            if (!listEl) return;
+            listEl.querySelectorAll('.sidebar-item').forEach(function (other) {
+                if (other !== exceptLi && other.querySelector('.sidebar-item-rename-input')) {
+                    const prev = decodeHtmlEntities(other.getAttribute('data-title')) || 'New chat';
+                    cancelRenameSession(other, prev);
+                }
+            });
+        }
+
+        /** Show inline rename input for a sidebar item; save updates DB and UI. */
+        function startRenameSession(li) {
+            if (!li || !li.dataset.sessionId) return;
+            closeAllOtherRenameModes(li);
+            const sessionId = li.getAttribute('data-session-id');
+            const currentTitle = decodeHtmlEntities(li.getAttribute('data-title')) || 'New chat';
+            li.innerHTML = `
+                <input type="text" class="sidebar-item-rename-input" value="${escapeHtml(currentTitle)}" maxlength="200" onclick="event.stopPropagation()">
+                <button type="button" class="sidebar-item-save" onclick="event.stopPropagation(); saveRenameSession(this.closest('li'))">Save</button>
+            `;
+            const input = li.querySelector('.sidebar-item-rename-input');
+            if (input) {
+                input.focus();
+                input.select();
+                input.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') { e.preventDefault(); saveRenameSession(li); }
+                    if (e.key === 'Escape') { cancelRenameSession(li, currentTitle); }
+                });
+            }
+        }
+
+        async function saveRenameSession(li) {
+            if (!li) return;
+            const sessionId = li.getAttribute('data-session-id');
+            const input = li.querySelector('.sidebar-item-rename-input');
+            const newTitle = (input && input.value.trim()) ? input.value.trim().slice(0, 200) : 'New chat';
+            try {
+                const response = await fetch(`/api/user/sessions/${encodeURIComponent(sessionId)}/history`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'X-User-ID': currentUserId || 'anonymous' },
+                    body: JSON.stringify({ title: newTitle })
+                });
+                if (!response.ok) throw new Error('Failed to save');
+                li.setAttribute('data-title', newTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;'));
+                li.innerHTML = `
+                    <span class="sidebar-item-title">${escapeHtml(newTitle)}</span>
+                    <div class="sidebar-item-menu">
+                        <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                        <div class="sidebar-item-dropdown">
+                            <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
+                        </div>
+                    </div>
+                `;
+                li.onclick = function (e) {
+                    if (!e.target.closest('.sidebar-item-menu') && !e.target.closest('.sidebar-item-rename-input') && !e.target.closest('.sidebar-item-save')) {
+                        loadSessionMessages(li.getAttribute('data-session-id'));
+                        setSidebarActive(li.getAttribute('data-session-id'));
+                    }
+                };
+            } catch (e) {
+                console.error('Rename failed:', e);
+                cancelRenameSession(li, li.getAttribute('data-title') || 'New chat');
+            }
+        }
+
+        function cancelRenameSession(li, previousTitle) {
+            if (!li || !li.dataset.sessionId) return;
+            const sessionId = li.getAttribute('data-session-id');
+            const safeTitle = (previousTitle || 'New chat').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
+            li.setAttribute('data-title', safeTitle);
+            li.innerHTML = `
+                <span class="sidebar-item-title">${escapeHtml(previousTitle || 'New chat')}</span>
+                <div class="sidebar-item-menu">
+                    <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                    <div class="sidebar-item-dropdown">
+                        <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
+                    </div>
+                </div>
+            `;
+            li.onclick = function (e) {
+                if (!e.target.closest('.sidebar-item-menu') && !e.target.closest('.sidebar-item-rename-input') && !e.target.closest('.sidebar-item-save')) {
+                    loadSessionMessages(sessionId);
+                    setSidebarActive(sessionId);
+                }
+            };
+        }
+
+        /**
+         * Add a new history item to the sidebar immediately (e.g. on first message) without waiting for GET /sessions/history.
+         * Title can be first 4 words of question; backend will replace with generated title on next refresh.
+         */
+        function prependSidebarItem(sessionId, titleText) {
+            const listEl = document.getElementById('sidebarSessions');
+            if (!listEl) return;
+            const title = (titleText || '').trim().split(/\s+/).slice(0, 4).join(' ') || 'New chat';
+            const safeTitle = title.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
+            const li = document.createElement('li');
+            li.className = 'sidebar-item';
+            li.setAttribute('data-session-id', sessionId);
+            li.setAttribute('data-title', safeTitle);
+            li.innerHTML = `<span class="sidebar-item-title">${escapeHtml(title)}</span><div class="sidebar-item-menu"><button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button><div class="sidebar-item-dropdown"><div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div></div></div>`;
+            li.onclick = function (e) {
+                if (!e.target.closest('.sidebar-item-menu') && !e.target.closest('.sidebar-item-rename-input') && !e.target.closest('.sidebar-item-save')) {
+                    loadSessionMessages(sessionId);
+                    setSidebarActive(sessionId);
+                }
+            };
+            const emptyNote = listEl.querySelector('.sidebar-empty');
+            if (emptyNote) {
+                emptyNote.replaceWith(li);
+            } else {
+                listEl.insertBefore(li, listEl.firstChild);
+            }
+        }
+
+        /**
+         * Load full conversation for a session: GET /sessions/{session_id}/messages.
+         * Clears chat area and renders query/answer pairs; sets currentSessionId.
+         */
+        async function loadSessionMessages(sessionId) {
+            if (!sessionId) return;
+            try {
+                const response = await fetch(SESSION_MESSAGES_URL(sessionId), {
+                    method: 'GET',
+                    headers: { 'X-User-ID': currentUserId }
+                });
+                if (!response.ok) {
+                    if (response.status === 403) console.warn('Cannot access session');
+                    return;
+                }
+                const messages = await response.json();
+                currentSessionId = sessionId;
+                localStorage.setItem('sessionId', sessionId);
+
+                const messagesArea = document.getElementById('messagesArea');
+                const welcomeScreen = document.getElementById('welcomeScreen');
+                if (welcomeScreen) welcomeScreen.style.display = 'none';
+                messagesArea.innerHTML = '';
+                messageHistory = [];
+
+                (messages || []).forEach(m => {
+                    addMessage('user', m.query_text || '', [], null, 'no_react');
+                    const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
+                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji);
+                });
+
+                const ws = document.getElementById('welcomeScreen');
+                if (messages.length === 0 && ws) ws.style.display = 'block';
+                if (window.innerWidth <= 768) toggleSidebar();
+            } catch (e) {
+                console.error('Load session messages error:', e);
+            }
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
 
         // Auto-resize textarea
         const chatInput = document.getElementById('chatInput');
@@ -587,7 +1137,7 @@
             sendMessage();
         }
 
-        function addMessage(role, content, files = []) {
+        function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react') {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
 
@@ -597,6 +1147,9 @@
 
             const messageDiv = document.createElement('div');
             messageDiv.className = `message ${role}`;
+            if (messageId) {
+                messageDiv.setAttribute('data-message-id', messageId);
+            }
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -605,17 +1158,32 @@
                 `).join('')}</div>`;
             }
 
+            // Emoji picker below each bot message; one active emoji per message
+            let actionsHtml = '';
+            if (role === 'assistant' && messageId) {
+                const hasReact = reactionEmoji && reactionEmoji !== 'no_react';
+                actionsHtml = `
+                    <div class="message-actions">
+                        <div class="reactions-container" id="reactions-${messageId}" data-message-id="${messageId}">
+                            ${hasReact ? `<span class="reaction-emoji active" data-emoji="${reactionEmoji}">${reactionEmoji}</span>` : ''}
+                            <button class="add-reaction-btn" onclick="showEmojiPicker(${messageId}, this)" title="Add reaction">+</button>
+                        </div>
+                    </div>
+                `;
+            }
+
             messageDiv.innerHTML = `
                 <div class="message-content">
                     ${formatMessageContent(content)}
                     ${filesHtml}
+                    ${actionsHtml}
                 </div>
             `;
 
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files });
+            messageHistory.push({ role, content, files, messageId, reactionEmoji });
         }
 
         function formatMessageContent(text) {
@@ -744,7 +1312,7 @@
                 return;
             }
 
-            // Add user message
+            // Add user message no backend implementation
             addMessage('user', question, files);
 
             // Clear input and files
@@ -769,8 +1337,13 @@
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
                     },
-                    body: JSON.stringify({ question })
+                    body: JSON.stringify({ 
+                        question,
+                        user_id: currentUserId
+                        // session_id removed - backend will use get_or_create_active_session()
+                    })
                 });
 
                 const text = await response.text();
@@ -791,7 +1364,35 @@
 
                 // Handle success response
                 const answerText = data.answer || data.reply || 'No answer provided';
-                addMessage('assistant', answerText);
+                const messageId = data.message_id || null;
+                const sessionId = data.session_id || null;
+
+                // First message: add new history item to sidebar immediately (do not wait for refresh)
+                if (sessionId && messageHistory.length === 1) {
+                    prependSidebarItem(sessionId, question);
+                    setSidebarActive(sessionId);
+                }
+                
+                // Always update and store session_id from response
+                if (sessionId) {
+                    currentSessionId = sessionId;
+                    localStorage.setItem('sessionId', sessionId);
+                    console.log('Session ID updated:', sessionId);
+                }
+                
+                // Debug: Log message_id to console
+                if (messageId) {
+                    console.log('Message ID received:', messageId);
+                } else {
+                    console.warn('Warning: No message_id in response. Like feature will not work for this message.');
+                }
+                
+                // Add message with single emoji reaction (default no_react)
+                addMessage('assistant', answerText, [], messageId, 'no_react');
+
+                // Refresh sidebar so auto-generated title appears
+                loadSessionsHistory();
+                if (sessionId) setSidebarActive(sessionId);
 
             } catch (error) {
                 removeLoading();
@@ -799,6 +1400,92 @@
             } finally {
                 sendBtn.disabled = false;
                 sendBtn.textContent = 'Send';
+            }
+        }
+
+        // New Chat functionality - Close current session and start fresh
+        async function newChat() {
+            try {
+                // Call backend to close current session and create new one
+                const response = await fetch('/chat/new', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-User-ID': currentUserId
+                    },
+                    body: JSON.stringify({
+                        user_id: currentUserId
+                    })
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({ detail: 'Failed to create new chat' }));
+                    console.error('New chat error:', errorData.detail || 'Unknown error');
+                    // Continue anyway - clear UI even if backend call fails
+                } else {
+                    const data = await response.json();
+                    if (data.session_id) {
+                        currentSessionId = data.session_id;
+                        localStorage.setItem('sessionId', data.session_id);
+                        console.log('New session created:', data.session_id);
+                    }
+                }
+
+                // Refresh sidebar so new session appears and previous is still listed
+                loadSessionsHistory();
+                setSidebarActive(currentSessionId || '');
+
+                // Clear chat UI
+                const messagesArea = document.getElementById('messagesArea');
+                const welcomeScreen = document.getElementById('welcomeScreen');
+                
+                // Remove all messages
+                messagesArea.innerHTML = '';
+                
+                // Show welcome screen
+                if (welcomeScreen) {
+                    welcomeScreen.style.display = 'block';
+                } else {
+                    // Recreate welcome screen if it was removed
+                    const welcomeDiv = document.createElement('div');
+                    welcomeDiv.className = 'welcome-screen';
+                    welcomeDiv.id = 'welcomeScreen';
+                    welcomeDiv.innerHTML = `
+                        <h2>Welcome to Tax Assistant</h2>
+                        <p>AI-powered GST and Tax Consultation</p>
+                        <div class="example-questions">
+                            <div class="example-question" onclick="askQuestion('What is GST?')">
+                                💡 What is GST?
+                            </div>
+                            <div class="example-question" onclick="askQuestion('How to file GST returns?')">
+                                📋 How to file GST returns?
+                            </div>
+                            <div class="example-question" onclick="askQuestion('Difference between Old and New Tax Regime')">
+                                💰 Difference between Old and New Tax Regime
+                            </div>
+                            <div class="example-question" onclick="askQuestion('What are the GST rates in India?')">
+                                📊 What are the GST rates in India?
+                            </div>
+                        </div>
+                    `;
+                    messagesArea.appendChild(welcomeDiv);
+                }
+                
+                // Clear message history
+                messageHistory = [];
+                
+                // Clear input
+                chatInput.value = '';
+                chatInput.style.height = 'auto';
+                selectedFiles = [];
+                updateFilePreview();
+                
+            } catch (error) {
+                console.error('Error creating new chat:', error);
+                // Still clear UI even if API call fails
+                const messagesArea = document.getElementById('messagesArea');
+                messagesArea.innerHTML = '';
+                messageHistory = [];
             }
         }
 
@@ -829,9 +1516,88 @@
             }
         }
 
-        // Initial health check
+        // Initial health check and load session history for sidebar
         checkHealth();
         setInterval(checkHealth, 30000);
+        loadSessionsHistory();
+
+        // =============================================================================
+        // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})
+        // =============================================================================
+        const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+        function setReactionDisplay(messageId, emoji) {
+            const container = document.getElementById(`reactions-${messageId}`);
+            if (!container) return;
+            const hasReact = emoji && emoji !== 'no_react';
+            container.innerHTML = (hasReact ? `<span class="reaction-emoji active" data-emoji="${emoji}">${emoji}</span>` : '') +
+                '<button class="add-reaction-btn" onclick="showEmojiPicker(' + messageId + ', this)" title="Add reaction">+</button>';
+            const idx = messageHistory.findIndex(m => m.messageId === messageId);
+            if (idx !== -1) messageHistory[idx].reactionEmoji = emoji;
+        }
+
+        function showEmojiPicker(messageId, button) {
+            const existingPicker = document.querySelector('.emoji-picker');
+            if (existingPicker) existingPicker.remove();
+
+            const picker = document.createElement('div');
+            picker.className = 'emoji-picker show';
+
+            REACTION_EMOJIS.forEach(emoji => {
+                const option = document.createElement('button');
+                option.className = 'emoji-option';
+                option.textContent = emoji;
+                option.onclick = () => {
+                    handleReactionClick(messageId, emoji);
+                    picker.remove();
+                };
+                picker.appendChild(option);
+            });
+            const clearBtn = document.createElement('button');
+            clearBtn.className = 'emoji-option';
+            clearBtn.textContent = '✕ Clear';
+            clearBtn.onclick = () => {
+                handleReactionClick(messageId, '');
+                picker.remove();
+            };
+            picker.appendChild(clearBtn);
+
+            const rect = button.getBoundingClientRect();
+            picker.style.position = 'fixed';
+            picker.style.left = (rect.left + 'px');
+            picker.style.top = (rect.bottom + 4 + 'px');
+            document.body.appendChild(picker);
+
+            setTimeout(() => {
+                document.addEventListener('click', function closePicker(e) {
+                    if (!picker.contains(e.target) && e.target !== button) {
+                        picker.remove();
+                        document.removeEventListener('click', closePicker);
+                    }
+                });
+            }, 0);
+        }
+
+        async function handleReactionClick(messageId, emoji) {
+            if (!messageId) return;
+            try {
+                const response = await fetch('/api/user/chat/react', {
+                    method: 'POST',
+                    headers: { 'X-User-ID': currentUserId, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message_id: messageId, emoji: emoji || '' })
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({ detail: 'Unknown error' }));
+                    console.error('Reaction API error:', err.detail || response.status);
+                    return;
+                }
+                const data = await response.json();
+                const stored = (data.react && data.react !== 'no_react') ? data.react : 'no_react';
+                setReactionDisplay(messageId, stored);
+            } catch (error) {
+                console.error('Error saving reaction:', error);
+            }
+        }
     </script>
 </body>
 

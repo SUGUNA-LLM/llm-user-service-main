@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, TIMESTAMP, JSON, ARRAY, Boolean, DateTime, Enum, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, TIMESTAMP, JSON, ARRAY, Boolean, DateTime, Enum, ForeignKey, UniqueConstraint
 from sqlalchemy.sql import func
 from pgvector.sqlalchemy import Vector
 from .database import Base
@@ -53,7 +53,9 @@ class SoftDeleteMixin:
 # ============================================================================
 
 class ChatSession(Base, SoftDeleteMixin):
-    
+    """
+    Chat session. history JSON stores: {"title": "Short generated title", "first_question": "User first message"}.
+    """
     __tablename__ = "chat_sessions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -62,6 +64,8 @@ class ChatSession(Base, SoftDeleteMixin):
     is_temporary = Column(Boolean, default=False, nullable=False)  # Flag for temporary sessions
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
+    # ChatGPT-style sidebar: title and first question stored here (no new tables)
+    history = Column(JSON, nullable=True)  # PostgreSQL: JSONB via migration. Structure: {"title": "...", "first_question": "..."}. Default '{}' in DB.
 
 
 class ChatMessage(Base):
@@ -72,10 +76,13 @@ class ChatMessage(Base):
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=False, index=True)  # Foreign key to ChatSession
     query_id = Column(Integer, ForeignKey("user_queries.id"), nullable=False, index=True)  # Foreign key to UserQuery
     response_id = Column(Integer, ForeignKey("query_responses.id"), nullable=False, index=True)  # Foreign key to QueryResponse
-    is_favourite = Column(Boolean, default=False, nullable=False, index=True)  # User favorite flag
+    react = Column(String(20), default="no_react", nullable=False, index=True)  # Single emoji reaction; "no_react" = none
     tags = Column(JSON, nullable=True, index=True)  # JSON array of tags (e.g., ["important", "tax"])
     feedback = Column(String(10), nullable=True)  # 'up', 'down', or null for user feedback
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
+
+
+# MessageReaction table removed: single emoji stored in chat_messages.react (VARCHAR), default "no_react"
 
 
 class Subscription(Base):

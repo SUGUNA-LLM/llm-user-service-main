@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -112,6 +112,11 @@ class ChatSessionUpdateWithId(BaseModel):
     is_temporary: Optional[bool] = None
 
 
+class SessionHistoryTitleUpdate(BaseModel):
+    """Body for PATCH /sessions/{session_id}/history - rename chat title in sidebar."""
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 # =============================================================================
 # PHASE 2: ChatMessage
 # =============================================================================
@@ -120,7 +125,7 @@ class ChatMessageCreate(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    is_favourite: bool = False
+    react: str = "no_react"  # Single emoji; "no_react" = none
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 
@@ -130,17 +135,27 @@ class ChatMessageOut(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    is_favourite: bool
+    react: str  # Stored emoji or "no_react"
     tags: Optional[List[str]] = None
     feedback: Optional[str] = None
     created_at: datetime
+
+    @field_validator("react", mode="before")
+    @classmethod
+    def normalize_react(cls, v: Any) -> str:
+        """Never expose legacy 'true'/'false'; use 'no_react'."""
+        if v is None or (isinstance(v, str) and v.strip().lower() in ("true", "false")):
+            return "no_react"
+        if isinstance(v, bool):
+            return "no_react"
+        return (v if isinstance(v, str) else str(v)).strip() or "no_react"
 
     class Config:
         from_attributes = True
 
 
 class ChatMessageUpdate(BaseModel):
-    is_favourite: Optional[bool] = None
+    react: Optional[str] = None  # Emoji string or empty → "no_react"
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 
@@ -207,3 +222,18 @@ class FileUploadOut(BaseModel):
 class FileUploadUpdate(BaseModel):
     folder_assignment: Optional[str] = None
     tags: Optional[List[str]] = None
+
+
+# =============================================================================
+# Single emoji reaction (chat_messages.react)
+# =============================================================================
+
+class ReactSetBody(BaseModel):
+    """Body for POST /chat/react."""
+    message_id: int
+    emoji: str = ""  # Empty → store "no_react"
+
+
+class ReactGetResponse(BaseModel):
+    """Response for GET /chat/react/{message_id}."""
+    emoji: str  # Stored emoji or "no_react"

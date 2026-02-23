@@ -31,6 +31,7 @@ def get_or_create_session(
     """
     Get existing ChatSession by session_id, or create new one. Returns (session, created).
     If session_id is None, generates a new one. Commits when creating.
+    Updates user_id if session exists with "anonymous" and new user_id is provided.
     """
     if session_id:
         existing = db.query(ChatSession).filter(
@@ -38,6 +39,11 @@ def get_or_create_session(
             ChatSession.is_deleted == False,
         ).first()
         if existing:
+            # Update user_id if it was "anonymous" and we have a real user_id
+            if existing.user_id == "anonymous" and user_id != "anonymous":
+                existing.user_id = user_id
+                db.commit()
+                db.refresh(existing)
             return existing, False
     sid = session_id or f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
     chat_session = ChatSession(
@@ -49,6 +55,119 @@ def get_or_create_session(
     db.commit()
     db.refresh(chat_session)
     return chat_session, True
+
+
+def ensure_session_exists(db: Session, user_id: str) -> ChatSession:
+    """
+    If no active session for user → create one. Otherwise return existing.
+    Used by chat flow so first message creates a history entry.
+    """
+    return get_or_create_active_session(db, user_id)
+
+
+def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
+    """
+    Get the most recent active session for a user, or create a new one if none exists.
+    Returns the active session (never creates a duplicate).
+    
+    Args:
+        db: Database session
+        user_id: User identifier
+        
+    Returns:
+        ChatSession: Active session for the user
+    """
+    # Find the most recent active (non-deleted) session for this user
+    active_session = (
+        db.query(ChatSession)
+        .filter(
+            ChatSession.user_id == user_id,
+            ChatSession.is_deleted == False
+        )
+        .order_by(ChatSession.updated_at.desc())
+        .first()
+    )
+    
+    if active_session:
+        return active_session
+    
+    # No active session exists, create a new one
+    session_id = f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+    chat_session = ChatSession(
+        user_id=user_id,
+        session_id=session_id,
+        is_temporary=False,
+    )
+    db.add(chat_session)
+    db.commit()
+    db.refresh(chat_session)
+    return chat_session
+
+
+def close_session(db: Session, session_id: str) -> bool:
+    """
+    Close (soft delete) a session by marking it as deleted.
+    
+    Args:
+        db: Database session
+        session_id: Session identifier to close
+        
+    Returns:
+        bool: True if session was found and closed, False otherwise
+    """
+    session = (
+        db.query(ChatSession)
+        .filter(
+            ChatSession.session_id == session_id,
+            ChatSession.is_deleted == False
+        )
+        .first()
+    )
+    
+    if not session:
+        logger.warning(f"Session {session_id} not found or already closed")
+        return False
+    
+    # Soft delete by setting is_deleted flag
+    session.is_deleted = True
+    db.commit()
+    logger.info(f"Session {session_id} closed successfully")
+    return True
+
+
+def close_current_and_create_new_session(db: Session, user_id: str) -> ChatSession:
+    """
+    Close the current active session for the user (if any), then create and return a new one.
+    """
+    active = (
+        db.query(ChatSession)
+        .filter(
+            ChatSession.user_id == user_id,
+            ChatSession.is_deleted == False
+        )
+        .order_by(ChatSession.updated_at.desc())
+        .first()
+    )
+    if active:
+        close_session(db, active.session_id)
+    return get_or_create_active_session(db, user_id)
+
+
+def create_new_session(db: Session, user_id: str) -> ChatSession:
+    """
+    Create a new chat session without closing any previous one.
+    Previous chats stay in history (sidebar). Used by "New Chat" when history must not be removed.
+    """
+    session_id = f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+    chat_session = ChatSession(
+        user_id=user_id,
+        session_id=session_id,
+        is_temporary=False,
+    )
+    db.add(chat_session)
+    db.commit()
+    db.refresh(chat_session)
+    return chat_session
 
 
 def track_session(db: Session, session_id: str) -> SessionModel:

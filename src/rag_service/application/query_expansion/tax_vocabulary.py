@@ -245,7 +245,7 @@ TAX_SYNONYMS = {
     "section 35": ["debit note", "debit note provisions"],
 
     "section 37": ["filing of returns", "return provisions"],
-
+    
     "section 38": ["furnishing details of outward supplies", "gstr-1 provisions"],
 
     "section 39": ["furnishing of return", "return filing provisions"],
