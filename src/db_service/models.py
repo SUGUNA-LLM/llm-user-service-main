@@ -76,30 +76,13 @@ class ChatMessage(Base):
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=False, index=True)  # Foreign key to ChatSession
     query_id = Column(Integer, ForeignKey("user_queries.id"), nullable=False, index=True)  # Foreign key to UserQuery
     response_id = Column(Integer, ForeignKey("query_responses.id"), nullable=False, index=True)  # Foreign key to QueryResponse
-    react = Column(Boolean, default=False, nullable=False, index=True)  # User favorite flag
+    react = Column(String(20), default="no_react", nullable=False, index=True)  # Single emoji reaction; "no_react" = none
     tags = Column(JSON, nullable=True, index=True)  # JSON array of tags (e.g., ["important", "tax"])
     feedback = Column(String(10), nullable=True)  # 'up', 'down', or null for user feedback
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
 
 
-class MessageReaction(Base):
-    """
-    Facebook-style emoji reactions for chat messages.
-    Allows users to react to messages with emojis (👍, ❤️, 😂, etc.).
-    One reaction per user per message (enforced by unique constraint).
-    """
-    __tablename__ = "message_reactions"
-
-    id = Column(Integer, primary_key=True, index=True)
-    message_id = Column(Integer, ForeignKey("chat_messages.id"), nullable=False, index=True)  # Foreign key to ChatMessage
-    user_id = Column(String(100), nullable=False, index=True)  # User who reacted
-    reaction = Column(String(10), nullable=False)  # Emoji string (e.g., "👍", "❤️", "😂")
-    created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
-
-    # Unique constraint: one reaction per user per message
-    __table_args__ = (
-        UniqueConstraint('user_id', 'message_id', name='uq_user_message_reaction'),
-    )
+# MessageReaction table removed: single emoji stored in chat_messages.react (VARCHAR), default "no_react"
 
 
 class Subscription(Base):

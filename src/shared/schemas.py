@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -125,7 +125,7 @@ class ChatMessageCreate(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    react: bool = False
+    react: str = "no_react"  # Single emoji; "no_react" = none
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 
@@ -135,17 +135,27 @@ class ChatMessageOut(BaseModel):
     session_id: str
     query_id: int
     response_id: int
-    react: bool
+    react: str  # Stored emoji or "no_react"
     tags: Optional[List[str]] = None
     feedback: Optional[str] = None
     created_at: datetime
+
+    @field_validator("react", mode="before")
+    @classmethod
+    def normalize_react(cls, v: Any) -> str:
+        """Never expose legacy 'true'/'false'; use 'no_react'."""
+        if v is None or (isinstance(v, str) and v.strip().lower() in ("true", "false")):
+            return "no_react"
+        if isinstance(v, bool):
+            return "no_react"
+        return (v if isinstance(v, str) else str(v)).strip() or "no_react"
 
     class Config:
         from_attributes = True
 
 
 class ChatMessageUpdate(BaseModel):
-    react: Optional[bool] = None
+    react: Optional[str] = None  # Emoji string or empty → "no_react"
     tags: Optional[List[str]] = None
     feedback: Optional[str] = Field(None, pattern="^(up|down)$")
 
@@ -215,36 +225,15 @@ class FileUploadUpdate(BaseModel):
 
 
 # =============================================================================
-# PHASE 2: MessageReaction (Emoji Reactions)
+# Single emoji reaction (chat_messages.react)
 # =============================================================================
 
-class ReactionCreate(BaseModel):
-    """Schema for creating or updating a reaction."""
+class ReactSetBody(BaseModel):
+    """Body for POST /chat/react."""
     message_id: int
-    user_id: str
-    reaction: str = Field(..., description="Emoji string (e.g., '👍', '❤️', '😂')")
+    emoji: str = ""  # Empty → store "no_react"
 
 
-class ReactionOut(BaseModel):
-    """Schema for reaction output."""
-    id: int
-    message_id: int
-    user_id: str
-    reaction: str
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
-class ReactionSummary(BaseModel):
-    """Schema for reaction summary grouped by emoji."""
-    reaction: str  # Emoji string
-    count: int  # Number of users who reacted with this emoji
-
-
-class MessageReactionsResponse(BaseModel):
-    """Schema for GET /react/{message_id} response."""
-    message_id: int
-    reactions: List[ReactionSummary]  # List of reactions with counts
-    total_reactions: int  # Total number of reactions
+class ReactGetResponse(BaseModel):
+    """Response for GET /chat/react/{message_id}."""
+    emoji: str  # Stored emoji or "no_react"

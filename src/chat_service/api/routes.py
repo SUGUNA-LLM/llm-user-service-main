@@ -196,101 +196,8 @@ async def query_rag(
 
 
 # =============================================================================
-# Favourite (Like/Unlike) Endpoints
+# Favourites (messages with react != "no_react")
 # =============================================================================
-
-@router.post("/messages/{message_id}/like", response_model=schemas.ChatMessageOut)
-def like_message(
-    message_id: int,
-    db: Session = Depends(get_db),
-    current_user_id: Optional[str] = Depends(get_current_user_id)
-):
-    """
-    Like a message (set react=True).
-    Requires user_id in X-User-ID header or authorization token.
-    """
-    if not current_user_id:
-        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
-    
-    # Verify message ownership - with better error logging
-    if not crud.verify_message_ownership(db, message_id, current_user_id):
-        # Get message and session for debugging
-        msg = crud.get_chat_message_by_id(db, message_id)
-        if msg:
-            session = crud.get_chat_session_by_session_id(db, msg.session_id)
-            if session:
-                logger.warning(f"Ownership check failed: message {message_id} belongs to user {session.user_id}, but request from {current_user_id}")
-            else:
-                logger.warning(f"Session not found for message {message_id}")
-        else:
-            logger.warning(f"Message {message_id} not found")
-        raise HTTPException(status_code=403, detail="You can only like your own messages.")
-    
-    # Update message to favourite
-    update_data = schemas.ChatMessageUpdate(react=True)
-    msg = crud.update_chat_message(db, message_id, update_data)
-    if not msg:
-        raise HTTPException(status_code=404, detail="Message not found")
-    
-    return msg
-
-
-@router.post("/messages/{message_id}/unlike", response_model=schemas.ChatMessageOut)
-def unlike_message(
-    message_id: int,
-    db: Session = Depends(get_db),
-    current_user_id: Optional[str] = Depends(get_current_user_id)
-):
-    """
-    Unlike a message (set react=False).
-    Requires user_id in X-User-ID header or authorization token.
-    """
-    if not current_user_id:
-        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
-    
-    # Verify message ownership
-    if not crud.verify_message_ownership(db, message_id, current_user_id):
-        raise HTTPException(status_code=403, detail="You can only unlike your own messages.")
-    
-    # Update message to unfavourite
-    update_data = schemas.ChatMessageUpdate(react=False)
-    msg = crud.update_chat_message(db, message_id, update_data)
-    if not msg:
-        raise HTTPException(status_code=404, detail="Message not found")
-    
-    return msg
-
-
-@router.patch("/messages/{message_id}/favourite", response_model=schemas.ChatMessageOut)
-def toggle_favourite(
-    message_id: int,
-    data: schemas.ChatMessageUpdate,
-    db: Session = Depends(get_db),
-    current_user_id: Optional[str] = Depends(get_current_user_id)
-):
-    """
-    Update message favourite status (like/unlike).
-    Requires user_id in X-User-ID header or authorization token.
-    Only react field is updated.
-    """
-    if not current_user_id:
-        raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
-    
-    # Verify message ownership
-    if not crud.verify_message_ownership(db, message_id, current_user_id):
-        raise HTTPException(status_code=403, detail="You can only update your own messages.")
-    
-    # Only allow react update
-    if data.react is None:
-        raise HTTPException(status_code=400, detail="react field is required.")
-    
-    update_data = schemas.ChatMessageUpdate(react=data.react)
-    msg = crud.update_chat_message(db, message_id, update_data)
-    if not msg:
-        raise HTTPException(status_code=404, detail="Message not found")
-    
-    return msg
-
 
 @router.get("/favourites", response_model=list[schemas.ChatMessageOut])
 def get_user_favourites(
@@ -398,62 +305,41 @@ def get_session_favourites(
 
 
 # =============================================================================
-# Emoji Reaction Endpoints
+# Single emoji reaction (POST /chat/react, GET /chat/react/{message_id})
 # =============================================================================
 
-@router.post("/react", response_model=schemas.ReactionOut)
-def save_reaction(
-    data: schemas.ReactionCreate,
+@router.post("/chat/react", response_model=schemas.ChatMessageOut)
+def set_reaction(
+    data: schemas.ReactSetBody,
     db: Session = Depends(get_db),
     current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
-    Save or update a reaction for a message.
-    If user already reacted → update reaction
-    Else → insert new row
-    
-    Requires user_id in X-User-ID header or authorization token.
-    Router delegates to service layer (no DB logic here).
+    Set the single emoji reaction for a message. Only for messages in the user's session.
+    Empty emoji → store "no_react". Router delegates to service (no DB logic here).
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
-    
-    # Use user_id from header (override payload user_id for security)
-    user_id = current_user_id
-    
-    # Verify message ownership (user can only react to their own messages)
-    if not crud.verify_message_ownership(db, data.message_id, user_id):
+    if not crud.verify_message_ownership(db, data.message_id, current_user_id):
         raise HTTPException(status_code=403, detail="You can only react to your own messages.")
-    
-    # Delegate to service layer
     service = ChatService(db, embedding_model)
-    reaction = service.save_reaction(user_id, data.message_id, data.reaction)
-    
-    return reaction
+    return service.set_message_reaction(data.message_id, current_user_id, data.emoji)
 
 
-@router.get("/react/{message_id}", response_model=schemas.MessageReactionsResponse)
-def get_reactions(
+@router.get("/chat/react/{message_id}", response_model=schemas.ReactGetResponse)
+def get_reaction(
     message_id: int,
     db: Session = Depends(get_db),
     current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
-    Get reaction summary for a message.
-    Returns reaction counts grouped by emoji.
-    
-    Requires user_id in X-User-ID header or authorization token.
-    Router delegates to service layer (no DB logic here).
+    Return the stored emoji for the message (or "no_react").
+    Router delegates to service (no DB logic here).
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
-    
-    # Verify message ownership
     if not crud.verify_message_ownership(db, message_id, current_user_id):
         raise HTTPException(status_code=403, detail="You can only view reactions for your own messages.")
-    
-    # Delegate to service layer
     service = ChatService(db, embedding_model)
-    result = service.get_reactions_for_message(message_id)
-    
-    return result
+    emoji = service.get_message_reaction(message_id)
+    return schemas.ReactGetResponse(emoji=emoji)

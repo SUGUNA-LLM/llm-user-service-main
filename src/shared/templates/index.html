@@ -180,7 +180,7 @@
             gap: 6px;
         }
 
-        /* Message Actions (Like/Unlike) */
+        /* Message actions: single emoji reaction */
         .message-actions {
             display: flex;
             gap: 8px;
@@ -193,52 +193,7 @@
             justify-content: flex-start;
         }
 
-        .btn-like, .btn-unlike {
-            background: transparent;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            color: #ececf1;
-            padding: 6px 12px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 0.85em;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            transition: all 0.2s;
-            margin-right: 8px;
-        }
-
-        .btn-like:hover:not(:disabled) {
-            background: rgba(25, 195, 125, 0.1);
-            border-color: #19c37d;
-            color: #19c37d;
-        }
-
-        .btn-unlike:hover:not(:disabled) {
-            background: rgba(255, 100, 100, 0.1);
-            border-color: #ff6464;
-            color: #ff6464;
-        }
-
-        .btn-like.active {
-            background: rgba(25, 195, 125, 0.2);
-            border-color: #19c37d;
-            color: #19c37d;
-        }
-
-        .btn-unlike.active {
-            background: rgba(255, 100, 100, 0.2);
-            border-color: #ff6464;
-            color: #ff6464;
-        }
-
-        .btn-like:disabled, .btn-unlike:disabled {
-            opacity: 0.4;
-            cursor: not-allowed;
-            pointer-events: none;
-        }
-
-        /* Emoji Reactions */
+        /* Emoji reaction (one per message) */
         .reactions-container {
             display: flex;
             align-items: center;
@@ -247,41 +202,16 @@
             margin-top: 8px;
         }
 
-        .reaction-button {
-            background: rgba(255, 255, 255, 0.1);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            border-radius: 16px;
-            padding: 4px 10px;
-            cursor: pointer;
-            font-size: 14px;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            transition: all 0.2s;
-        }
-
-        .reaction-button:hover {
-            background: rgba(255, 255, 255, 0.15);
-            border-color: rgba(255, 255, 255, 0.3);
-        }
-
-        .reaction-button.active {
-            background: rgba(25, 195, 125, 0.2);
-            border-color: #19c37d;
-        }
-
         .reaction-emoji {
             font-size: 16px;
         }
 
-        .reaction-count {
-            font-size: 12px;
-            color: #ececf1;
-            font-weight: 500;
-        }
-
-        .reaction-button.active .reaction-count {
-            color: #19c37d;
+        .reaction-emoji.active {
+            background: rgba(25, 195, 125, 0.2);
+            border: 1px solid #19c37d;
+            border-radius: 12px;
+            padding: 2px 8px;
+            display: inline-block;
         }
 
         .add-reaction-btn {
@@ -1135,8 +1065,9 @@
                 messageHistory = [];
 
                 (messages || []).forEach(m => {
-                    addMessage('user', m.query_text || '', [], null, false);
-                    addMessage('assistant', m.response_text || '', [], m.message_id || null, m.react === true);
+                    addMessage('user', m.query_text || '', [], null, 'no_react');
+                    const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
+                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji);
                 });
 
                 const ws = document.getElementById('welcomeScreen');
@@ -1206,7 +1137,7 @@
             sendMessage();
         }
 
-        function addMessage(role, content, files = [], messageId = null, isFavourite = false) {
+        function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react') {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
 
@@ -1227,24 +1158,15 @@
                 `).join('')}</div>`;
             }
 
-            // Add both Like and Unlike buttons for assistant messages (both always clickable, both inactive by default)
+            // Emoji picker below each bot message; one active emoji per message
             let actionsHtml = '';
             if (role === 'assistant' && messageId) {
-                // Both buttons inactive by default (isFavourite=null)
-                // Like active when isFavourite=true, Unlike active when isFavourite=false
-                const likeButtonClass = (isFavourite === true) ? 'btn-like active' : 'btn-like';
-                const unlikeButtonClass = (isFavourite === false) ? 'btn-unlike active' : 'btn-unlike';
-                
+                const hasReact = reactionEmoji && reactionEmoji !== 'no_react';
                 actionsHtml = `
                     <div class="message-actions">
-                        <button class="${likeButtonClass}" onclick="likeMessage(${messageId}, this)" data-message-id="${messageId}">
-                            🤍 Like
-                        </button>
-                        <button class="${unlikeButtonClass}" onclick="unlikeMessage(${messageId}, this)" data-message-id="${messageId}">
-                            ❤️ Unlike
-                        </button>
                         <div class="reactions-container" id="reactions-${messageId}" data-message-id="${messageId}">
-                            <!-- Reactions will be loaded here -->
+                            ${hasReact ? `<span class="reaction-emoji active" data-emoji="${reactionEmoji}">${reactionEmoji}</span>` : ''}
+                            <button class="add-reaction-btn" onclick="showEmojiPicker(${messageId}, this)" title="Add reaction">+</button>
                         </div>
                     </div>
                 `;
@@ -1261,7 +1183,7 @@
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files, messageId, isFavourite });
+            messageHistory.push({ role, content, files, messageId, reactionEmoji });
         }
 
         function formatMessageContent(text) {
@@ -1465,15 +1387,8 @@
                     console.warn('Warning: No message_id in response. Like feature will not work for this message.');
                 }
                 
-                // Add message with like/unlike functionality (react=null by default)
-                addMessage('assistant', answerText, [], messageId, null);
-                
-                // Load reactions for the new message (with small delay to ensure DOM is ready)
-                if (messageId) {
-                    setTimeout(() => {
-                        loadReactions(messageId);
-                    }, 100);
-                }
+                // Add message with single emoji reaction (default no_react)
+                addMessage('assistant', answerText, [], messageId, 'no_react');
 
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();
@@ -1574,164 +1489,6 @@
             }
         }
 
-        // Like functionality - Separate button (no alerts, both buttons always clickable)
-        async function likeMessage(messageId, buttonElement) {
-            if (!messageId) {
-                console.error('Message ID not available');
-                return;
-            }
-
-            const messageDiv = buttonElement.closest('.message');
-            const likeButton = messageDiv.querySelector('.btn-like');
-            const unlikeButton = messageDiv.querySelector('.btn-unlike');
-
-            // Show loading state on clicked button only
-            const originalText = likeButton.textContent;
-            likeButton.textContent = 'Adding...';
-            likeButton.disabled = true;
-
-            try {
-                // Ensure user_id is set
-                if (!currentUserId) {
-                    throw new Error('User ID not found. Please refresh the page.');
-                }
-
-                console.log('Like request:', { messageId, currentUserId });
-
-                const response = await fetch(`/api/user/messages/${messageId}/like`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-User-ID': currentUserId
-                    }
-                });
-
-                if (!response.ok) {
-                    const errorData = await response.json().catch(() => ({ detail: 'Unknown error' }));
-                    const errorMsg = errorData.detail || `HTTP ${response.status}`;
-                    console.error('Like API error:', errorMsg, { messageId, currentUserId });
-                    throw new Error(errorMsg);
-                }
-
-                const updatedMessage = await response.json();
-                console.log('Like success:', updatedMessage);
-
-                // Update UI automatically - Like becomes active, Unlike becomes inactive
-                // react will be true from backend response
-                updateLikeUnlikeButtons(messageDiv, updatedMessage.react);
-
-                // Update messageHistory
-                const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
-                if (messageIndex !== -1) {
-                    messageHistory[messageIndex].isFavourite = updatedMessage.react;
-                }
-
-            } catch (error) {
-                console.error('Error liking message:', error);
-                // Revert button state on error
-                likeButton.disabled = false;
-                likeButton.textContent = originalText;
-            }
-        }
-
-        // Unlike functionality - Separate button (no alerts, both buttons always clickable)
-        async function unlikeMessage(messageId, buttonElement) {
-            if (!messageId) {
-                console.error('Message ID not available');
-                return;
-            }
-
-            const messageDiv = buttonElement.closest('.message');
-            const likeButton = messageDiv.querySelector('.btn-like');
-            const unlikeButton = messageDiv.querySelector('.btn-unlike');
-
-            // Show loading state on clicked button only
-            const originalText = unlikeButton.textContent;
-            unlikeButton.textContent = 'Removing...';
-            unlikeButton.disabled = true;
-
-            try {
-                // Ensure user_id is set
-                if (!currentUserId) {
-                    throw new Error('User ID not found. Please refresh the page.');
-                }
-
-                console.log('Unlike request:', { messageId, currentUserId });
-
-                const response = await fetch(`/api/user/messages/${messageId}/unlike`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-User-ID': currentUserId
-                    }
-                });
-
-                if (!response.ok) {
-                    const errorData = await response.json().catch(() => ({ detail: 'Unknown error' }));
-                    const errorMsg = errorData.detail || `HTTP ${response.status}`;
-                    console.error('Unlike API error:', errorMsg, { messageId, currentUserId });
-                    throw new Error(errorMsg);
-                }
-
-                const updatedMessage = await response.json();
-                console.log('Unlike success:', updatedMessage);
-
-                // Update UI automatically - Unlike becomes active, Like becomes inactive
-                // react will be false from backend response
-                updateLikeUnlikeButtons(messageDiv, updatedMessage.react);
-
-                // Update messageHistory
-                const messageIndex = messageHistory.findIndex(m => m.messageId === messageId);
-                if (messageIndex !== -1) {
-                    messageHistory[messageIndex].isFavourite = updatedMessage.react;
-                }
-
-            } catch (error) {
-                console.error('Error unliking message:', error);
-                // Revert button state on error
-                unlikeButton.disabled = false;
-                unlikeButton.textContent = originalText;
-            }
-        }
-
-        function updateLikeUnlikeButtons(messageDiv, isFavourite) {
-            const actionsDiv = messageDiv.querySelector('.message-actions');
-            if (!actionsDiv) return;
-
-            const likeButton = actionsDiv.querySelector('.btn-like');
-            const unlikeButton = actionsDiv.querySelector('.btn-unlike');
-            
-            if (!likeButton || !unlikeButton) return;
-
-            // Both buttons always remain clickable, only one active at a time
-            // isFavourite: null = no feedback, true = liked, false = disliked
-            if (isFavourite === true) {
-                // Message is liked - Like button active (green), Unlike button inactive (default)
-                likeButton.disabled = false;
-                likeButton.className = 'btn-like active';
-                likeButton.textContent = '🤍 Like';
-                unlikeButton.disabled = false;
-                unlikeButton.className = 'btn-unlike';
-                unlikeButton.textContent = '❤️ Unlike';
-            } else if (isFavourite === false) {
-                // Message is disliked - Unlike button active (red), Like button inactive (default)
-                likeButton.disabled = false;
-                likeButton.className = 'btn-like';
-                likeButton.textContent = '🤍 Like';
-                unlikeButton.disabled = false;
-                unlikeButton.className = 'btn-unlike active';
-                unlikeButton.textContent = '❤️ Unlike';
-            } else {
-                // Default state (isFavourite === null) - Both buttons inactive (default state)
-                likeButton.disabled = false;
-                likeButton.className = 'btn-like';
-                likeButton.textContent = '🤍 Like';
-                unlikeButton.disabled = false;
-                unlikeButton.className = 'btn-unlike';
-                unlikeButton.textContent = '❤️ Unlike';
-            }
-        }
-
         // Health check
         async function checkHealth() {
             try {
@@ -1765,114 +1522,23 @@
         loadSessionsHistory();
 
         // =============================================================================
-        // Emoji Reactions Functionality
+        // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})
         // =============================================================================
         const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-        let userReactions = {}; // Store user's reaction for each message
 
-        /**
-         * Load reactions for a message
-         */
-        async function loadReactions(messageId) {
-            if (!messageId) return;
-
+        function setReactionDisplay(messageId, emoji) {
             const container = document.getElementById(`reactions-${messageId}`);
             if (!container) return;
-
-            try {
-                const response = await fetch(`/api/user/react/${messageId}`, {
-                    method: 'GET',
-                    headers: {
-                        'X-User-ID': currentUserId,
-                        'Content-Type': 'application/json'
-                    }
-                });
-
-                if (!response.ok) {
-                    console.error('Failed to load reactions:', response.status);
-                    return;
-                }
-
-                const data = await response.json();
-                
-                // Store reactions
-                const reactions = {};
-                if (data.reactions && Array.isArray(data.reactions)) {
-                    data.reactions.forEach(r => {
-                        reactions[r.reaction] = r.count;
-                    });
-                }
-
-                // Get user's reaction (we'll track this locally)
-                const userReaction = userReactions[messageId] || null;
-
-                // Render reactions
-                renderReactions(messageId, reactions, userReaction);
-            } catch (error) {
-                console.error('Error loading reactions:', error);
-                // Still render empty state so user can add reactions
-                renderReactions(messageId, {}, null);
-            }
+            const hasReact = emoji && emoji !== 'no_react';
+            container.innerHTML = (hasReact ? `<span class="reaction-emoji active" data-emoji="${emoji}">${emoji}</span>` : '') +
+                '<button class="add-reaction-btn" onclick="showEmojiPicker(' + messageId + ', this)" title="Add reaction">+</button>';
+            const idx = messageHistory.findIndex(m => m.messageId === messageId);
+            if (idx !== -1) messageHistory[idx].reactionEmoji = emoji;
         }
 
-        /**
-         * Render reaction buttons for a message
-         */
-        function renderReactions(messageId, reactions, userReaction) {
-            const container = document.getElementById(`reactions-${messageId}`);
-            if (!container) return;
-
-            container.innerHTML = '';
-
-            // Render reactions that have a count > 0 or are the user's current reaction
-            REACTION_EMOJIS.forEach(emoji => {
-                const count = reactions[emoji] || 0;
-                if (count > 0 || userReaction === emoji) {
-                    const button = createReactionButton(messageId, emoji, count, userReaction === emoji);
-                    container.appendChild(button);
-                }
-            });
-
-            // Always show "Add Reaction" button
-            const addBtn = document.createElement('button');
-            addBtn.className = 'add-reaction-btn';
-            addBtn.textContent = '+';
-            addBtn.title = 'Add reaction';
-            addBtn.onclick = () => showEmojiPicker(messageId, addBtn);
-            container.appendChild(addBtn);
-        }
-
-        /**
-         * Create a reaction button element
-         */
-        function createReactionButton(messageId, emoji, count, isActive) {
-            const button = document.createElement('button');
-            button.className = `reaction-button ${isActive ? 'active' : ''}`;
-            button.onclick = () => handleReactionClick(messageId, emoji);
-
-            const emojiSpan = document.createElement('span');
-            emojiSpan.className = 'reaction-emoji';
-            emojiSpan.textContent = emoji;
-
-            const countSpan = document.createElement('span');
-            countSpan.className = 'reaction-count';
-            countSpan.textContent = count;
-
-            button.appendChild(emojiSpan);
-            button.appendChild(countSpan);
-
-            return button;
-        }
-
-        /**
-         * Show emoji picker dropdown
-         */
         function showEmojiPicker(messageId, button) {
-            // Remove existing picker if any
             const existingPicker = document.querySelector('.emoji-picker');
-            if (existingPicker) {
-                existingPicker.remove();
-            }
+            if (existingPicker) existingPicker.remove();
 
             const picker = document.createElement('div');
             picker.className = 'emoji-picker show';
@@ -1887,16 +1553,21 @@
                 };
                 picker.appendChild(option);
             });
+            const clearBtn = document.createElement('button');
+            clearBtn.className = 'emoji-option';
+            clearBtn.textContent = '✕ Clear';
+            clearBtn.onclick = () => {
+                handleReactionClick(messageId, '');
+                picker.remove();
+            };
+            picker.appendChild(clearBtn);
 
-            // Position picker relative to button
             const rect = button.getBoundingClientRect();
             picker.style.position = 'fixed';
-            picker.style.left = `${rect.left}px`;
-            picker.style.top = `${rect.bottom + 4}px`;
-
+            picker.style.left = (rect.left + 'px');
+            picker.style.top = (rect.bottom + 4 + 'px');
             document.body.appendChild(picker);
 
-            // Close picker when clicking outside
             setTimeout(() => {
                 document.addEventListener('click', function closePicker(e) {
                     if (!picker.contains(e.target) && e.target !== button) {
@@ -1907,56 +1578,26 @@
             }, 0);
         }
 
-        /**
-         * Handle reaction button click - POST to /react endpoint
-         */
         async function handleReactionClick(messageId, emoji) {
-            if (!messageId) {
-                console.error('Message ID not available');
-                return;
-            }
-
+            if (!messageId) return;
             try {
-                const response = await fetch('/api/user/react', {
+                const response = await fetch('/api/user/chat/react', {
                     method: 'POST',
-                    headers: {
-                        'X-User-ID': currentUserId,
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        message_id: messageId,
-                        user_id: currentUserId,
-                        reaction: emoji
-                    })
+                    headers: { 'X-User-ID': currentUserId, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message_id: messageId, emoji: emoji || '' })
                 });
-
                 if (!response.ok) {
-                    const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
-                    console.error('Reaction API error:', error.detail || `HTTP ${response.status}`);
+                    const err = await response.json().catch(() => ({ detail: 'Unknown error' }));
+                    console.error('Reaction API error:', err.detail || response.status);
                     return;
                 }
-
-                // Update user's reaction
-                userReactions[messageId] = emoji;
-
-                // Reload reactions to get updated counts
-                await loadReactions(messageId);
+                const data = await response.json();
+                const stored = (data.react && data.react !== 'no_react') ? data.react : 'no_react';
+                setReactionDisplay(messageId, stored);
             } catch (error) {
                 console.error('Error saving reaction:', error);
             }
         }
-
-        // Load reactions for existing messages when page loads
-        window.addEventListener('DOMContentLoaded', function() {
-            // Find all message elements with reactions containers
-            const reactionContainers = document.querySelectorAll('[id^="reactions-"]');
-            reactionContainers.forEach(container => {
-                const messageId = parseInt(container.getAttribute('data-message-id'));
-                if (messageId) {
-                    loadReactions(messageId);
-                }
-            });
-        });
     </script>
 </body>
 

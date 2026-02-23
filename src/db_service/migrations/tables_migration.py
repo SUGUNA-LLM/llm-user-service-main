@@ -14,11 +14,10 @@ def run_tables_migration(engine):
     from .. import models
 
     # Table models (dependencies: user_queries, query_responses must exist first)
-    # IMPORTANT: Create tables in order - message_reactions depends on chat_messages
+    # message_reactions table removed; single emoji stored in chat_messages.react
     table_models = [
-        models.ChatSession,      # Must be created first
-        models.ChatMessage,       # Must be created before MessageReaction (foreign key dependency)
-        models.MessageReaction,   # Depends on ChatMessage - must be created after
+        models.ChatSession,
+        models.ChatMessage,
         models.Subscription,
         models.FileUpload,
     ]

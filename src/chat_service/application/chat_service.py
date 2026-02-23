@@ -400,7 +400,7 @@ class ChatService:
                 query_id=query_id,
                 response_id=response_id,
                 tags=tags,
-                react=False
+                react="no_react"
             )
             chat_message = crud.create_chat_message(self.db, msg)
             return chat_message
@@ -523,59 +523,19 @@ class ChatService:
             return " ".join(words) if words else None
 
     # =============================================================================
-    # Reaction Service Methods
+    # Reaction Service Methods (single emoji per message in chat_messages.react)
     # =============================================================================
 
-    def save_reaction(self, user_id: str, message_id: int, reaction: str):
+    def set_message_reaction(self, message_id: int, user_id: str, emoji: str):
         """
-        Save or update a reaction for a user and message.
-        If user already reacted → update reaction
-        Else → insert new row
-        
-        Args:
-            user_id: User identifier
-            message_id: Message ID to react to
-            reaction: Emoji string (e.g., "👍", "❤️", "😂")
-        
-        Returns:
-            MessageReaction model instance
+        Update chat_messages.react for the message. Only if message belongs to user's session.
+        Empty emoji → set to "no_react". Returns updated ChatMessage.
         """
-        # Verify message exists and belongs to user (optional check)
-        msg = crud.get_chat_message_by_id(self.db, message_id)
+        msg = crud.set_message_reaction(self.db, message_id, user_id, emoji)
         if not msg:
-            raise HTTPException(status_code=404, detail="Message not found")
-        
-        # Save or update reaction
-        return crud.save_or_update_reaction(self.db, user_id, message_id, reaction)
+            raise HTTPException(status_code=404, detail="Message not found or not yours")
+        return msg
 
-    def get_reactions_for_message(self, message_id: int) -> Dict[str, Any]:
-        """
-        Get reaction counts grouped by emoji for a specific message.
-        
-        Args:
-            message_id: Message ID to get reactions for
-        
-        Returns:
-            Dictionary with reaction summary:
-            {
-                "message_id": int,
-                "reactions": [{"reaction": "👍", "count": 5}, ...],
-                "total_reactions": int
-            }
-        """
-        # Verify message exists
-        msg = crud.get_chat_message_by_id(self.db, message_id)
-        if not msg:
-            raise HTTPException(status_code=404, detail="Message not found")
-        
-        # Get reaction counts grouped by emoji
-        reaction_counts = crud.get_reactions_for_message(self.db, message_id)
-        
-        # Calculate total reactions
-        total = sum(r["count"] for r in reaction_counts)
-        
-        return {
-            "message_id": message_id,
-            "reactions": reaction_counts,
-            "total_reactions": total
-        }
+    def get_message_reaction(self, message_id: int) -> str:
+        """Return the stored emoji for the message (or "no_react")."""
+        return crud.get_message_reaction(self.db, message_id)

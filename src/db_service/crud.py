@@ -183,12 +183,24 @@ def delete_chat_session(db: Session, session_id: str) -> bool:
 # ChatMessage (Phase 2)
 # =============================================================================
 
+def _normalize_react(value) -> str:
+    """Ensure react is emoji string or 'no_react'; never store boolean 'true'/'false'."""
+    if value is None:
+        return "no_react"
+    if isinstance(value, bool):
+        return "no_react"
+    s = (value if isinstance(value, str) else str(value)).strip()
+    if not s or s.lower() in ("true", "false"):
+        return "no_react"
+    return s
+
+
 def create_chat_message(db: Session, data: schemas.ChatMessageCreate) -> models.ChatMessage:
     msg = models.ChatMessage(
         session_id=data.session_id,
         query_id=data.query_id,
         response_id=data.response_id,
-        react=data.react,
+        react=_normalize_react(getattr(data, "react", "no_react")),
         tags=data.tags,
         feedback=data.feedback,
     )
@@ -205,7 +217,7 @@ def get_chat_message_by_id(db: Session, message_id: int) -> Optional[models.Chat
 def get_chat_messages_by_session(db: Session, session_id: str, favourites_only: bool = False, limit: int = 100) -> List[models.ChatMessage]:
     q = db.query(models.ChatMessage).filter(models.ChatMessage.session_id == session_id)
     if favourites_only:
-        q = q.filter(models.ChatMessage.react == True)
+        q = q.filter(models.ChatMessage.react != "no_react").filter(~models.ChatMessage.react.in_(["true", "false"]))
     return q.order_by(desc(models.ChatMessage.created_at)).limit(limit).all()
 
 
@@ -242,7 +254,7 @@ def get_session_messages_joined(
         {
             "message_id": r.message_id,
             "created_at": r.created_at.isoformat() if r.created_at else None,
-            "react": r.react,
+            "react": _normalize_react(r.react),
             "feedback": r.feedback,
             "query_id": r.query_id,
             "query_text": r.query_text,
@@ -256,12 +268,13 @@ def get_session_messages_joined(
 
 
 def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[models.ChatMessage]:
-    """Get all favourite messages for a user (across sessions)."""
+    """Get all favourite messages for a user (react is emoji, not 'no_react' or legacy 'true'/'false')."""
     return (
         db.query(models.ChatMessage)
         .join(models.ChatSession, models.ChatMessage.session_id == models.ChatSession.session_id)
         .filter(models.ChatSession.user_id == user_id, models.ChatSession.is_deleted == False)
-        .filter(models.ChatMessage.react == True)
+        .filter(models.ChatMessage.react != "no_react")
+        .filter(~models.ChatMessage.react.in_(["true", "false"]))
         .order_by(desc(models.ChatMessage.created_at))
         .limit(limit)
         .all()
@@ -297,7 +310,7 @@ def update_chat_message(db: Session, message_id: int, data: schemas.ChatMessageU
     if not msg:
         return None
     if data.react is not None:
-        msg.react = data.react
+        msg.react = _normalize_react(data.react)
     if data.tags is not None:
         msg.tags = data.tags
     if data.feedback is not None:
@@ -419,99 +432,29 @@ def delete_file_upload(db: Session, file_id: int) -> bool:
 
 
 # =============================================================================
-# MessageReaction (Emoji Reactions)
+# Message reaction (single emoji in chat_messages.react)
 # =============================================================================
 
-def save_or_update_reaction(db: Session, user_id: str, message_id: int, reaction: str) -> models.MessageReaction:
+def set_message_reaction(db: Session, message_id: int, user_id: str, emoji: str) -> Optional[models.ChatMessage]:
     """
-    Save or update a reaction for a user and message.
-    If user already reacted to this message, update the reaction.
-    Otherwise, insert a new reaction.
+    Set the single emoji reaction for a message. Only updates if message belongs to user's session.
+    Empty emoji → store 'no_react'. Returns updated ChatMessage or None.
     """
-    try:
-        # Check if reaction already exists
-        existing_reaction = (
-            db.query(models.MessageReaction)
-            .filter(
-                models.MessageReaction.user_id == user_id,
-                models.MessageReaction.message_id == message_id
-            )
-            .first()
-        )
-        
-        if existing_reaction:
-            # Update existing reaction
-            existing_reaction.reaction = reaction
-            db.commit()
-            db.refresh(existing_reaction)
-            return existing_reaction
-        else:
-            # Create new reaction
-            new_reaction = models.MessageReaction(
-                user_id=user_id,
-                message_id=message_id,
-                reaction=reaction
-            )
-            db.add(new_reaction)
-            db.commit()
-            db.refresh(new_reaction)
-            return new_reaction
-    except Exception as e:
-        db.rollback()
-        import logging
-        logger = logging.getLogger("fintax")
-        logger.error(f"❌ Failed to save/update reaction: {e}", exc_info=True)
-        raise
+    if not verify_message_ownership(db, message_id, user_id):
+        return None
+    msg = get_chat_message_by_id(db, message_id)
+    if not msg:
+        return None
+    msg.react = _normalize_react(emoji)
+    db.commit()
+    db.refresh(msg)
+    return msg
 
 
-def get_reactions_for_message(db: Session, message_id: int) -> List[dict]:
-    """
-    Get reaction counts grouped by emoji for a specific message.
-    Returns a list of dictionaries with 'reaction' (emoji) and 'count' (number of users).
-    """
-    from sqlalchemy import func
-    
-    results = (
-        db.query(
-            models.MessageReaction.reaction,
-            func.count(models.MessageReaction.id).label('count')
-        )
-        .filter(models.MessageReaction.message_id == message_id)
-        .group_by(models.MessageReaction.reaction)
-        .all()
-    )
-    
-    return [
-        {"reaction": reaction, "count": count}
-        for reaction, count in results
-    ]
-
-
-def get_user_reaction_for_message(db: Session, user_id: str, message_id: int) -> Optional[models.MessageReaction]:
-    """Get a specific user's reaction for a message (if exists)."""
-    return (
-        db.query(models.MessageReaction)
-        .filter(
-            models.MessageReaction.user_id == user_id,
-            models.MessageReaction.message_id == message_id
-        )
-        .first()
-    )
-
-
-def delete_reaction(db: Session, user_id: str, message_id: int) -> bool:
-    """Delete a user's reaction from a message."""
-    try:
-        reaction = get_user_reaction_for_message(db, user_id, message_id)
-        if not reaction:
-            return False
-        db.delete(reaction)
-        db.commit()
-        return True
-    except Exception as e:
-        db.rollback()
-        import logging
-        logger = logging.getLogger("fintax")
-        logger.error(f"❌ Failed to delete reaction: {e}", exc_info=True)
-        raise
+def get_message_reaction(db: Session, message_id: int) -> str:
+    """Return the stored reaction emoji for a message (or 'no_react')."""
+    msg = get_chat_message_by_id(db, message_id)
+    if not msg:
+        return "no_react"
+    return _normalize_react(getattr(msg, "react", None))
 

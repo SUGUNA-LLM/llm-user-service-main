@@ -297,8 +297,15 @@ async def lifespan(app: FastAPI):
             except Exception as hist_e:
                 logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
 
+            # Migration: drop message_reactions, alter chat_messages.react to VARCHAR default 'no_react'
+            try:
+                from src.db_service.migrations.reaction_to_emoji_migration import run_reaction_to_emoji_migration
+                run_reaction_to_emoji_migration(engine)
+            except Exception as react_e:
+                logger.error("❌ Reaction-to-emoji migration failed: %s", react_e, exc_info=True)
+
             # Check extra tables and display connected or not in terminal
-            extra_tables = ["chat_sessions", "chat_messages", "message_reactions", "subscriptions", "file_uploads"]
+            extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]
             logger.info("📋 Tables status:")
             for table in extra_tables:
                 result = conn.execute(
