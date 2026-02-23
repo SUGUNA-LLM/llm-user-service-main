@@ -290,6 +290,13 @@ async def lifespan(app: FastAPI):
             except Exception as mig_e:
                 logger.error("❌ Tables migration failed: %s", mig_e, exc_info=True)
 
+            # Migration: add chat_sessions.history JSONB for ChatGPT-style sidebar (title, first_question)
+            try:
+                from src.db_service.migrations.add_chat_sessions_history_column import run_add_history_column
+                run_add_history_column(engine)
+            except Exception as hist_e:
+                logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
+
             # Check extra tables and display connected or not in terminal
             extra_tables = ["chat_sessions", "chat_messages", "message_reactions", "subscriptions", "file_uploads"]
             logger.info("📋 Tables status:")
@@ -386,13 +393,15 @@ app.mount(
 # -------------------------------------------------
 # INCLUDE ROUTERS
 # -------------------------------------------------
-# Include main/admin routes
-app.include_router(admin_routes.router, prefix="/api/user")
-app.include_router(admin_routes.router, prefix="/api")
-
-# Include chat/query routes
+# Include chat routes BEFORE admin so GET /api/user/sessions/history matches
+# the chat history endpoint, not admin's GET /sessions/{session_id} (which would
+# treat "history" as session_id and return 404).
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(chat_routes.router)
+
+# Include main/admin routes
+app.include_router(admin_routes.router, prefix="/api/user")
+app.include_router(admin_routes.router)
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")

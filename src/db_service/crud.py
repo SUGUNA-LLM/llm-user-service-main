@@ -38,6 +38,31 @@ def get_recent_queries(db: Session, hours: int = 24, limit: int = 100):
     )
 
 
+def get_first_query_in_session(db: Session, session_id: str) -> Optional[models.UserQuery]:
+    """Return the earliest user query in a session (by created_at ASC). Used for title derivation."""
+    return (
+        db.query(models.UserQuery)
+        .filter(models.UserQuery.session_id == session_id)
+        .order_by(models.UserQuery.created_at.asc())
+        .first()
+    )
+
+
+def update_query_metadata(db: Session, query_id: int, metadata_update: dict) -> Optional[models.UserQuery]:
+    """Merge metadata_update into the query's query_metadata (e.g. store session_title). No schema change."""
+    q = db.query(models.UserQuery).filter(models.UserQuery.id == query_id).first()
+    if not q:
+        return None
+    current = q.query_metadata or {}
+    if not isinstance(current, dict):
+        current = {}
+    current.update(metadata_update)
+    q.query_metadata = current
+    db.commit()
+    db.refresh(q)
+    return q
+
+
 def search_queries(db: Session, search_term: str, limit: int = 50):
     return (
         db.query(models.UserQuery)
@@ -131,6 +156,20 @@ def update_chat_session(db: Session, session_id: str, data: schemas.ChatSessionU
     return chat
 
 
+def update_chat_session_history(db: Session, session_id: str, history: dict) -> Optional[models.ChatSession]:
+    """
+    Set chat_sessions.history JSON to the given dict (e.g. {"title": "...", "first_question": "..."}).
+    Used by ChatGPT-style sidebar; no new tables.
+    """
+    chat = get_chat_session_by_session_id(db, session_id)
+    if not chat:
+        return None
+    chat.history = history if history is not None else {}
+    db.commit()
+    db.refresh(chat)
+    return chat
+
+
 def delete_chat_session(db: Session, session_id: str) -> bool:
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
@@ -168,6 +207,52 @@ def get_chat_messages_by_session(db: Session, session_id: str, favourites_only: 
     if favourites_only:
         q = q.filter(models.ChatMessage.react == True)
     return q.order_by(desc(models.ChatMessage.created_at)).limit(limit).all()
+
+
+def get_session_messages_joined(
+    db: Session, session_id: str, limit: int = 500
+) -> List[dict]:
+    """
+    Return full conversation for a session: join chat_messages, user_queries, query_responses.
+    Order by message created_at ASC. Each item: query_text, response_text, created_at, message_id, query_id, response_id, etc.
+    """
+    from sqlalchemy import asc
+
+    rows = (
+        db.query(
+            models.ChatMessage.id.label("message_id"),
+            models.ChatMessage.created_at,
+            models.ChatMessage.react,
+            models.ChatMessage.feedback,
+            models.UserQuery.id.label("query_id"),
+            models.UserQuery.query_text,
+            models.UserQuery.created_at.label("query_created_at"),
+            models.QueryResponse.id.label("response_id"),
+            models.QueryResponse.response_text,
+            models.QueryResponse.created_at.label("response_created_at"),
+        )
+        .join(models.UserQuery, models.ChatMessage.query_id == models.UserQuery.id)
+        .join(models.QueryResponse, models.ChatMessage.response_id == models.QueryResponse.id)
+        .filter(models.ChatMessage.session_id == session_id)
+        .order_by(asc(models.ChatMessage.created_at))
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "message_id": r.message_id,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "react": r.react,
+            "feedback": r.feedback,
+            "query_id": r.query_id,
+            "query_text": r.query_text,
+            "query_created_at": r.query_created_at.isoformat() if r.query_created_at else None,
+            "response_id": r.response_id,
+            "response_text": r.response_text,
+            "response_created_at": r.response_created_at.isoformat() if r.response_created_at else None,
+        }
+        for r in rows
+    ]
 
 
 def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[models.ChatMessage]:

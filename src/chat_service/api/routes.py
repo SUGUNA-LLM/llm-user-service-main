@@ -111,6 +111,31 @@ async def chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/chat/query")
+async def chat_query(
+    payload: dict,
+    db: Session = Depends(get_db),
+    reranking_enabled: bool = Query(True),
+    reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
+    limit: int = Query(5),
+    hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Chat query endpoint - same as POST /chat (RAG pipeline).
+    Uses get_or_create_active_session; first message creates session, all further reuse it.
+    """
+    return await chat(
+        payload=payload,
+        db=db,
+        reranking_enabled=reranking_enabled,
+        reranker_type=reranker_type,
+        limit=limit,
+        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+        current_user_id=current_user_id,
+    )
+
+
 @router.post("/chat/new")
 async def new_chat(
     payload: dict = {},
@@ -118,34 +143,15 @@ async def new_chat(
     current_user_id: Optional[str] = Depends(get_current_user_id)
 ):
     """
-    Create a new chat session by closing the current active session.
-    Returns the new session_id for the frontend to use.
+    Create a new session and return new session_id. Previous history is not removed (no soft delete).
+    Router delegates to session_service; no DB logic here.
     """
     try:
-        from src.auth_service.application.session_service import get_or_create_active_session, close_session
-        
-        # Use user_id from header first, then from payload, then fallback
+        from src.auth_service.application.session_service import create_new_session
+
         user_id = current_user_id or payload.get("user_id") or "anonymous"
-        
-        # Get current active session (if exists)
-        current_session = (
-            db.query(models.ChatSession)
-            .filter(
-                models.ChatSession.user_id == user_id,
-                models.ChatSession.is_deleted == False
-            )
-            .order_by(models.ChatSession.updated_at.desc())
-            .first()
-        )
-        
-        # Close current active session if it exists
-        if current_session:
-            close_session(db, current_session.session_id)
-            logger.info(f"Closed session {current_session.session_id} for user {user_id}")
-        
-        # Create new active session
-        new_session = get_or_create_active_session(db, user_id)
-        
+        new_session = create_new_session(db, user_id)
+
         return {
             "status": "success",
             "session_id": new_session.session_id,
@@ -300,6 +306,70 @@ def get_user_favourites(
         raise HTTPException(status_code=401, detail="User ID required. Provide X-User-ID header or authorization token.")
     
     return crud.get_favourites_by_user(db, current_user_id, limit=limit)
+
+
+# =============================================================================
+# Session history (ChatGPT-style sidebar)
+# =============================================================================
+
+@router.get("/sessions/history")
+def get_sessions_history(
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Return sessions for the current user (exclude deleted), sorted latest first.
+    Each session includes session_id, title, updated_at, created_at for sidebar display.
+    Uses "anonymous" when X-User-ID is missing so sidebar works for unauthenticated users.
+    """
+    user_id = current_user_id or "anonymous"
+    service = ChatService(db, embedding_model)
+    return service.get_user_history(user_id, limit=limit)
+
+
+@router.patch("/sessions/{session_id}/history")
+def update_session_history_title(
+    session_id: str,
+    data: schemas.SessionHistoryTitleUpdate,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Rename chat title for sidebar. Saves to chat_sessions.history.title in database.
+    Verifies session belongs to current user.
+    """
+    user_id = current_user_id or "anonymous"
+    session = crud.get_chat_session_by_session_id(db, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.user_id != user_id:
+        raise HTTPException(status_code=403, detail="You can only rename your own sessions.")
+    service = ChatService(db, embedding_model)
+    if not service.update_session_title(session_id, data.title, user_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"status": "success", "session_id": session_id, "title": data.title.strip()[:200]}
+
+
+@router.get("/sessions/{session_id}/messages")
+def get_session_messages(
+    session_id: str,
+    limit: int = Query(500, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_id)
+):
+    """
+    Return full conversation for a session: join user_queries + query_responses, order by time ASC.
+    Verifies session belongs to current user. Uses "anonymous" when X-User-ID is missing.
+    """
+    user_id = current_user_id or "anonymous"
+    session = crud.get_chat_session_by_session_id(db, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.user_id != user_id:
+        raise HTTPException(status_code=403, detail="You can only access your own sessions.")
+    service = ChatService(db, embedding_model)
+    return service.get_session_messages(session_id, limit=limit)
 
 
 @router.get("/sessions/{session_id}/favourites", response_model=list[schemas.ChatMessageOut])

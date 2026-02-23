@@ -53,7 +53,9 @@ class SoftDeleteMixin:
 # ============================================================================
 
 class ChatSession(Base, SoftDeleteMixin):
-    
+    """
+    Chat session. history JSON stores: {"title": "Short generated title", "first_question": "User first message"}.
+    """
     __tablename__ = "chat_sessions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -62,6 +64,8 @@ class ChatSession(Base, SoftDeleteMixin):
     is_temporary = Column(Boolean, default=False, nullable=False)  # Flag for temporary sessions
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
+    # ChatGPT-style sidebar: title and first question stored here (no new tables)
+    history = Column(JSON, nullable=True)  # PostgreSQL: JSONB via migration. Structure: {"title": "...", "first_question": "..."}. Default '{}' in DB.
 
 
 class ChatMessage(Base):

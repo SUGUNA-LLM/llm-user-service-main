@@ -9,18 +9,17 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from src.shared import schemas
-from src.db_service import crud
+from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.openrouter import call_openrouter_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
+from src.shared.config import settings
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
     build_prompt_from_template,
     get_rag_template_ids_note
 )
-from src.vector_service.infrastructure.vector_search import semantic_search
-
 logger = logging.getLogger("fintax")
 
 class ChatService:
@@ -55,8 +54,11 @@ class ChatService:
 
         # 1. Session Setup - Ensure session exists with correct user_id
         self._ensure_session(payload)
+
+        # 2. First message: create history entry (title + first_question in chat_sessions.history)
+        self.store_first_message(payload.session_id, question)
         
-        # 2. Save Initial Query
+        # 3. Save Initial Query
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
@@ -199,37 +201,47 @@ class ChatService:
             raise RuntimeError(f"Embedding failed: {e}")
 
         search_limit = limit * 2 if reranking_enabled else limit
-        
+
+        def _run_vector_search_sync():
+            """Run sync vector search in thread so event loop is not blocked (Option B)."""
+            from src.db_service.database import SessionLocal
+            from src.vector_service.infrastructure.vector_search import semantic_search as sync_semantic_search
+            db = SessionLocal()
+            try:
+                if hybrid_enabled:
+                    from src.vector_service.infrastructure.hybrid_retrieval import hybrid_retrieve
+                    from src.vector_service.infrastructure.search_service import get_search_service
+                    sparse = get_search_service().get_retriever()
+                    results = hybrid_retrieve(
+                        db, search_query, query_embedding, sparse, k=search_limit
+                    )
+                    return [
+                        {
+                            "id": r.get("doc", {}).get("id"),
+                            "text": r.get("doc", {}).get("content", ""),
+                            "metadata": r.get("doc", {}).get("metadata", {}),
+                            "score": r.get("score", 0.0),
+                        }
+                        for r in results
+                    ]
+                return sync_semantic_search(db, query_embedding, top_k=search_limit)
+            finally:
+                db.close()
+
         try:
-            if hybrid_enabled:
-                from src.vector_service.infrastructure.hybrid_retrieval import hybrid_retrieve
-                from src.vector_service.infrastructure.search_service import get_search_service
-                
-                sparse = get_search_service().get_retriever()
-                results = hybrid_retrieve(
-                    self.db, 
-                    search_query, 
-                    query_embedding, 
-                    sparse, 
-                    k=search_limit
-                )
-                # Normalize results
-                return [
-                    {
-                        "id": r.get("doc", {}).get("id"),
-                        "text": r.get("doc", {}).get("content", ""),
-                        "metadata": r.get("doc", {}).get("metadata", {}),
-                        "score": r.get("score", 0.0)
-                    } 
-                    for r in results
-                ]
-            else:
-                return semantic_search(self.db, query_embedding, top_k=search_limit)
+            return await asyncio.to_thread(_run_vector_search_sync)
         except Exception as e:
             logger.error(f"Retrieval failed: {e}")
-            # Fallback to dense if hybrid failed
             if hybrid_enabled:
-                 return semantic_search(self.db, query_embedding, top_k=search_limit)
+                def _fallback_dense_sync():
+                    from src.db_service.database import SessionLocal
+                    from src.vector_service.infrastructure.vector_search import semantic_search as sync_semantic_search
+                    db = SessionLocal()
+                    try:
+                        return sync_semantic_search(db, query_embedding, top_k=search_limit)
+                    finally:
+                        db.close()
+                return await asyncio.to_thread(_fallback_dense_sync)
             raise e
 
     def _prepare_content(
@@ -405,6 +417,110 @@ class ChatService:
             error=str(error),
             session_id=session_id
         )
+
+    # =============================================================================
+    # Session & History Service Methods (ChatGPT-style lifecycle)
+    # =============================================================================
+
+    def ensure_session_exists(self, user_id: str):
+        """If no active session for user → create one. Delegates to session_service."""
+        from src.auth_service.application.session_service import ensure_session_exists as _ensure
+        return _ensure(self.db, user_id)
+
+    def store_first_message(self, session_id: str, question: str) -> None:
+        """
+        If session has no history yet: generate title via LLM and store in chat_sessions.history.
+        Structure: {"title": "Short generated title", "first_question": "User first message"}
+        """
+        if not session_id or not (question or "").strip():
+            return
+        session = crud.get_chat_session_by_session_id(self.db, session_id)
+        if not session:
+            return
+        existing = (session.history or {}) if isinstance(session.history, dict) else {}
+        if existing.get("title"):
+            return
+        title = self.generate_chat_title(question)
+        first_question = (question or "").strip()[:1000]
+        crud.update_chat_session_history(
+            self.db,
+            session_id,
+            {"title": title or "New chat", "first_question": first_question},
+        )
+        logger.info(f"History entry set for session {session_id}: {title}")
+
+    def get_user_history(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        """
+        Return sessions for user (exclude deleted), sorted latest first.
+        Each item: session_id, title, updated_at, created_at. Title from chat_sessions.history.title.
+        """
+        sessions = crud.get_chat_sessions_by_user(self.db, user_id, limit=limit)
+        out = []
+        for s in sessions:
+            hist = (s.history or {}) if isinstance(s.history, dict) else {}
+            title = hist.get("title") or "New chat"
+            out.append({
+                "session_id": s.session_id,
+                "title": title,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            })
+        return out
+
+    def get_session_messages(self, session_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+        """Return full conversation for session: join user_queries + query_responses, order by time ASC."""
+        return crud.get_session_messages_joined(self.db, session_id, limit=limit)
+
+    def update_session_title(self, session_id: str, title: str, user_id: str) -> bool:
+        """
+        Rename chat title: update chat_sessions.history.title. Verifies session belongs to user.
+        Returns True if updated, False if session not found or not owned by user.
+        """
+        session = crud.get_chat_session_by_session_id(self.db, session_id)
+        if not session or session.user_id != user_id:
+            return False
+        existing = (session.history or {}) if isinstance(session.history, dict) else {}
+        updated = {**existing, "title": (title or "").strip()[:200] or "New chat"}
+        if "first_question" not in updated and existing.get("first_question"):
+            updated["first_question"] = existing["first_question"]
+        crud.update_chat_session_history(self.db, session_id, updated)
+        return True
+
+    def generate_chat_title(self, first_question: str) -> Optional[str]:
+        """
+        Generate a short 4-word title for the chat using LLM.
+        Prompt: "Generate a short 4-word title for this chat"
+        Returns stripped title or None on failure.
+        """
+        if not first_question or not first_question.strip():
+            return None
+        prompt = (
+            "Generate a short 4-word title for this chat. "
+            "Reply with only the title, no quotes or explanation. "
+            f"First question: {first_question.strip()[:500]}"
+        )
+        try:
+            if not settings.MISTRAL_ENABLED or not settings.OPENROUTER_API_KEY:
+                words = first_question.strip().split()[:4]
+                return " ".join(words) or "New chat"
+            response = call_openrouter_chat(
+                prompt,
+                settings.OPENROUTER_API_KEY,
+                settings.OPENROUTER_MODEL,
+                timeout=15,
+            )
+            raw = (response.get("content") or "").strip()
+            if not raw:
+                words = first_question.strip().split()[:4]
+                return " ".join(words) or "New chat"
+            # Take first line and first 4 words
+            first_line = raw.split("\n")[0].strip()
+            words = first_line.split()[:4]
+            return " ".join(words) if words else "New chat"
+        except Exception as e:
+            logger.warning(f"Title generation failed: {e}")
+            words = first_question.strip().split()[:4]
+            return " ".join(words) if words else None
 
     # =============================================================================
     # Reaction Service Methods

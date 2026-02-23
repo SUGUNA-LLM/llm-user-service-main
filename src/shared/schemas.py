@@ -112,6 +112,11 @@ class ChatSessionUpdateWithId(BaseModel):
     is_temporary: Optional[bool] = None
 
 
+class SessionHistoryTitleUpdate(BaseModel):
+    """Body for PATCH /sessions/{session_id}/history - rename chat title in sidebar."""
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 # =============================================================================
 # PHASE 2: ChatMessage
 # =============================================================================
