@@ -297,6 +297,13 @@ async def lifespan(app: FastAPI):
             except Exception as hist_e:
                 logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
 
+            # Migration: drop chat_sessions.is_temporary and is_deleted (no longer used)
+            try:
+                from src.db_service.migrations.drop_chat_sessions_is_temporary_is_deleted import run_drop_chat_session_columns
+                run_drop_chat_session_columns(engine)
+            except Exception as drop_e:
+                logger.error("❌ Drop chat_sessions columns migration failed: %s", drop_e, exc_info=True)
+
             # Migration: drop message_reactions, alter chat_messages.react to VARCHAR default 'no_react'
             try:
                 from src.db_service.migrations.reaction_to_emoji_migration import run_reaction_to_emoji_migration

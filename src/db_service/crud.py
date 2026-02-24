@@ -119,7 +119,6 @@ def create_chat_session(db: Session, data: schemas.ChatSessionCreate, session_id
     chat_session = models.ChatSession(
         user_id=data.user_id,
         session_id=session_id,
-        is_temporary=data.is_temporary,
     )
     db.add(chat_session)
     db.commit()
@@ -130,7 +129,7 @@ def create_chat_session(db: Session, data: schemas.ChatSessionCreate, session_id
 def get_chat_session_by_session_id(db: Session, session_id: str) -> Optional[models.ChatSession]:
     return (
         db.query(models.ChatSession)
-        .filter(models.ChatSession.session_id == session_id, models.ChatSession.is_deleted == False)
+        .filter(models.ChatSession.session_id == session_id)
         .first()
     )
 
@@ -138,7 +137,7 @@ def get_chat_session_by_session_id(db: Session, session_id: str) -> Optional[mod
 def get_chat_sessions_by_user(db: Session, user_id: str, limit: int = 100) -> List[models.ChatSession]:
     return (
         db.query(models.ChatSession)
-        .filter(models.ChatSession.user_id == user_id, models.ChatSession.is_deleted == False)
+        .filter(models.ChatSession.user_id == user_id)
         .order_by(desc(models.ChatSession.updated_at))
         .limit(limit)
         .all()
@@ -149,8 +148,6 @@ def update_chat_session(db: Session, session_id: str, data: schemas.ChatSessionU
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
         return None
-    if data.is_temporary is not None:
-        chat.is_temporary = data.is_temporary
     db.commit()
     db.refresh(chat)
     return chat
@@ -272,7 +269,7 @@ def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[
     return (
         db.query(models.ChatMessage)
         .join(models.ChatSession, models.ChatMessage.session_id == models.ChatSession.session_id)
-        .filter(models.ChatSession.user_id == user_id, models.ChatSession.is_deleted == False)
+        .filter(models.ChatSession.user_id == user_id)
         .filter(models.ChatMessage.react != "no_react")
         .filter(~models.ChatMessage.react.in_(["true", "false"]))
         .order_by(desc(models.ChatMessage.created_at))

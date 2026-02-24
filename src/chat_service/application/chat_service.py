@@ -97,7 +97,7 @@ class ChatService:
                 important_words
             )
             
-            # 8. Save Response
+            # 8. Save QueryResponse (commit in crud, service layer)
             response_row = self._save_response(
                 query_row, 
                 answer_data, 
@@ -105,7 +105,7 @@ class ChatService:
                 start_time
             )
 
-            # 9. Create ChatMessage (for feedback linkage)
+            # 9. Create ChatMessage linking query_id and response_id (commit in crud, service layer)
             chat_message = self._create_chat_message(
                 payload.session_id, 
                 query_row.id, 
@@ -390,11 +390,8 @@ class ChatService:
     def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
         try:
             from src.auth_service.application.session_service import get_or_create_session
-            # Use actual user_id or fallback to "anonymous"
             actual_user_id = user_id or "anonymous"
-            # Ensure session exists first with correct user_id
-            get_or_create_session(self.db, session_id=session_id, user_id=actual_user_id)
-            
+            get_or_create_session(self.db, actual_user_id, session_id=session_id)
             msg = schemas.ChatMessageCreate(
                 session_id=session_id,
                 query_id=query_id,

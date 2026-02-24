@@ -617,7 +617,7 @@ def list_sessions_by_user(
 
 @router.patch("/sessions/{session_id}", response_model=schemas.ChatSessionOut)
 def update_session(session_id: str, data: schemas.ChatSessionUpdate, db: Session = Depends(get_db)):
-    """Update a chat session (e.g. is_temporary)."""
+    """Update a chat session."""
     chat = crud.update_chat_session(db, session_id, data)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat session not found")
@@ -626,8 +626,8 @@ def update_session(session_id: str, data: schemas.ChatSessionUpdate, db: Session
 
 @router.patch("/sessions", response_model=schemas.ChatSessionOut)
 def update_session_by_body(data: schemas.ChatSessionUpdateWithId, db: Session = Depends(get_db)):
-    """Update a chat session by session_id in body (e.g. PATCH /api/sessions with body session_id + is_temporary)."""
-    chat = crud.update_chat_session(db, data.session_id, schemas.ChatSessionUpdate(is_temporary=data.is_temporary))
+    """Update a chat session by session_id in body."""
+    chat = crud.update_chat_session(db, data.session_id, schemas.ChatSessionUpdate())
     if not chat:
         raise HTTPException(status_code=404, detail="Chat session not found")
     return chat

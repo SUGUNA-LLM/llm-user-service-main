@@ -87,14 +87,12 @@ class SessionOut(BaseModel):
 class ChatSessionCreate(BaseModel):
     user_id: str
     session_id: Optional[str] = None  # If not provided, API can generate UUID
-    is_temporary: bool = False
 
 
 class ChatSessionOut(BaseModel):
     id: int
     user_id: str
     session_id: str
-    is_temporary: bool
     created_at: datetime
     updated_at: datetime
 
@@ -103,13 +101,12 @@ class ChatSessionOut(BaseModel):
 
 
 class ChatSessionUpdate(BaseModel):
-    is_temporary: Optional[bool] = None
+    """Reserved for future session updates."""
 
 
 class ChatSessionUpdateWithId(BaseModel):
     """For PATCH /api/sessions (session_id in body)."""
     session_id: str
-    is_temporary: Optional[bool] = None
 
 
 class SessionHistoryTitleUpdate(BaseModel):

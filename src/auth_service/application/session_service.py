@@ -14,7 +14,6 @@ def create_temporary_session(db: Session, user_id: str) -> ChatSession:
     chat_session = ChatSession(
         user_id=user_id,
         session_id=session_id,
-        is_temporary=True,
     )
     db.add(chat_session)
     db.commit()
@@ -26,7 +25,6 @@ def get_or_create_session(
     db: Session,
     user_id: str,
     session_id: str | None = None,
-    is_temporary: bool = False,
 ) -> Tuple[ChatSession, bool]:
     """
     Get existing ChatSession by session_id, or create new one. Returns (session, created).
@@ -36,7 +34,6 @@ def get_or_create_session(
     if session_id:
         existing = db.query(ChatSession).filter(
             ChatSession.session_id == session_id,
-            ChatSession.is_deleted == False,
         ).first()
         if existing:
             # Update user_id if it was "anonymous" and we have a real user_id
@@ -49,7 +46,6 @@ def get_or_create_session(
     chat_session = ChatSession(
         user_id=user_id,
         session_id=sid,
-        is_temporary=is_temporary,
     )
     db.add(chat_session)
     db.commit()
@@ -77,13 +73,10 @@ def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
     Returns:
         ChatSession: Active session for the user
     """
-    # Find the most recent active (non-deleted) session for this user
+    # Find the most recent session for this user
     active_session = (
         db.query(ChatSession)
-        .filter(
-            ChatSession.user_id == user_id,
-            ChatSession.is_deleted == False
-        )
+        .filter(ChatSession.user_id == user_id)
         .order_by(ChatSession.updated_at.desc())
         .first()
     )
@@ -91,12 +84,11 @@ def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
     if active_session:
         return active_session
     
-    # No active session exists, create a new one
+    # No session exists, create a new one
     session_id = f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
     chat_session = ChatSession(
         user_id=user_id,
         session_id=session_id,
-        is_temporary=False,
     )
     db.add(chat_session)
     db.commit()
@@ -106,30 +98,26 @@ def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
 
 def close_session(db: Session, session_id: str) -> bool:
     """
-    Close (soft delete) a session by marking it as deleted.
+    Close (hard delete) a session.
     
     Args:
         db: Database session
         session_id: Session identifier to close
         
     Returns:
-        bool: True if session was found and closed, False otherwise
+        bool: True if session was found and deleted, False otherwise
     """
     session = (
         db.query(ChatSession)
-        .filter(
-            ChatSession.session_id == session_id,
-            ChatSession.is_deleted == False
-        )
+        .filter(ChatSession.session_id == session_id)
         .first()
     )
     
     if not session:
-        logger.warning(f"Session {session_id} not found or already closed")
+        logger.warning(f"Session {session_id} not found")
         return False
     
-    # Soft delete by setting is_deleted flag
-    session.is_deleted = True
+    db.delete(session)
     db.commit()
     logger.info(f"Session {session_id} closed successfully")
     return True
@@ -141,10 +129,7 @@ def close_current_and_create_new_session(db: Session, user_id: str) -> ChatSessi
     """
     active = (
         db.query(ChatSession)
-        .filter(
-            ChatSession.user_id == user_id,
-            ChatSession.is_deleted == False
-        )
+        .filter(ChatSession.user_id == user_id)
         .order_by(ChatSession.updated_at.desc())
         .first()
     )
@@ -162,7 +147,6 @@ def create_new_session(db: Session, user_id: str) -> ChatSession:
     chat_session = ChatSession(
         user_id=user_id,
         session_id=session_id,
-        is_temporary=False,
     )
     db.add(chat_session)
     db.commit()

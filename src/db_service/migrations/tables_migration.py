@@ -9,17 +9,19 @@ logger = logging.getLogger("fintax")
 
 
 def run_tables_migration(engine):
-    """Create chat_sessions, chat_messages, subscriptions, file_uploads, message_reactions if missing."""
+    """Create chat_sessions, user_queries, query_responses, chat_messages, subscriptions, file_uploads if missing.
+    Order matters: ChatSession first (UserQuery FK), then UserQuery, then QueryResponse (ChatMessage FKs)."""
     from src.db_service.database import Base
     from .. import models
 
-    # Table models (dependencies: user_queries, query_responses must exist first)
-    # message_reactions table removed; single emoji stored in chat_messages.react
+    # Dependency order: chat_sessions -> user_queries -> query_responses -> chat_messages
     table_models = [
         models.ChatSession,
-        models.ChatMessage,
         models.Subscription,
         models.FileUpload,
+        models.UserQuery,
+        models.QueryResponse,
+        models.ChatMessage,
     ]
     
     created_count = 0

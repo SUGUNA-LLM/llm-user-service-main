@@ -40,19 +40,10 @@ class FolderAssignmentEnum(str, enum.Enum):
 
 
 # ============================================================================
-# SOFT DELETE MIXIN
-# ============================================================================
-
-class SoftDeleteMixin:
-    """Mixin adding soft-delete flag; filter with is_deleted==False to exclude deleted rows."""
-    is_deleted = Column(Boolean, default=False, index=True)
-
-
-# ============================================================================
 # PHASE 1: NEW MODELS - Foundation & Database Schema Updates
 # ============================================================================
 
-class ChatSession(Base, SoftDeleteMixin):
+class ChatSession(Base):
     """
     Chat session. history JSON stores: {"title": "Short generated title", "first_question": "User first message"}.
     """
@@ -61,7 +52,6 @@ class ChatSession(Base, SoftDeleteMixin):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(String(100), nullable=False, index=True)  # Foreign key to user
     session_id = Column(String(100), unique=True, nullable=False, index=True)  # Unique session identifier
-    is_temporary = Column(Boolean, default=False, nullable=False)  # Flag for temporary sessions
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
     # ChatGPT-style sidebar: title and first question stored here (no new tables)
