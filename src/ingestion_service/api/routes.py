@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from src.db_service.database import get_db
 from src.db_service import crud, models
 from src.shared import schemas, settings
+from src.shared.security import get_current_user_email
 from src.ingestion_service.application.folder_service import assign_folder, extract_tags_from_content
 
 logger = logging.getLogger("fintax")
@@ -29,23 +30,32 @@ def _ensure_upload_dir():
 
 @router.post("/upload", response_model=schemas.FileUploadOut)
 def upload_file_with_folder(
-    user_id: str = Form(...),
     file: UploadFile = File(...),
     session_id: Optional[str] = Form(None),
     folder_assignment: Optional[str] = Form(None, description="GST, IT, or ETC"),
     tags: Optional[str] = Form(None, description="Comma-separated tags"),
     db: Session = Depends(get_db),
+    current_user_email: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Upload a file with optional folder assignment and tags.
     Folder can be auto-assigned from content if not provided.
     Tags are extracted from content and merged with provided tags.
+    user_id in DB is set from authenticated email (JWT); no client-supplied user_id.
     """
+    user_id = current_user_email or "anonymous"
     _ensure_upload_dir()
+    # Create per-user folder under UPLOAD_DIR so files are organized by user_id (email-based).
+    # This keeps all uploads grouped per user while still using the same root uploads/ directory.
+    safe_user_dir = "".join(ch if ch.isalnum() else "_" for ch in user_id)
+    user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir or "anonymous")
+    Path(user_upload_dir).mkdir(parents=True, exist_ok=True)
+
     safe_name = file.filename or "unnamed"
     ext = Path(safe_name).suffix
     unique_name = f"{uuid.uuid4().hex[:12]}{ext}"
-    file_path = os.path.join(UPLOAD_DIR, unique_name)
+    # File is stored under uploads/<safe_user_dir>/<unique_name>
+    file_path = os.path.join(user_upload_dir, unique_name)
     try:
         content = file.file.read()
         with open(file_path, "wb") as f:
@@ -83,15 +93,17 @@ def upload_file_with_folder(
 def record_upload_metadata(
     payload: dict,
     db: Session = Depends(get_db),
+    current_user_email: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Record upload metadata (e.g. when file is stored by another service).
-    Body: user_id, file_path, session_id (optional), folder_assignment (optional), file_type (optional), tags (optional), content_preview (optional for tag extraction).
+    user_id is taken from authenticated email (JWT); if not authenticated, from payload for server-to-server.
+    Body: file_path (required), session_id (optional), folder_assignment, file_type, tags, content_preview.
     """
-    user_id = payload.get("user_id")
+    user_id = current_user_email or payload.get("user_id")
     file_path = payload.get("file_path")
     if not user_id or not file_path:
-        raise HTTPException(status_code=400, detail="user_id and file_path are required")
+        raise HTTPException(status_code=400, detail="Authentication or payload user_id, and file_path are required")
     folder_assignment = payload.get("folder_assignment")
     tags = payload.get("tags") or []
     content_preview = payload.get("content_preview")

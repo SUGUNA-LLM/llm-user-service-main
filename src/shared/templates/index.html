@@ -825,6 +825,7 @@
         // Session history: store session_id in frontend state only (no local DB)
         const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
         const SESSION_MESSAGES_URL = (sid) => `/api/user/sessions/${encodeURIComponent(sid)}/messages`;
+        const UPLOAD_URL = '/api/user/upload';
 
         // Save user ID to localStorage if not exists
         if (!localStorage.getItem('userId')) {
@@ -847,7 +848,8 @@
                 const userId = currentUserId || 'anonymous';
                 const response = await fetch(SESSIONS_HISTORY_URL, {
                     method: 'GET',
-                    headers: { 'X-User-ID': userId }
+                    headers: { 'X-User-ID': userId },
+                    credentials: 'include'
                 });
                 if (!response.ok) {
                     listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
@@ -964,7 +966,8 @@
                 const response = await fetch(`/api/user/sessions/${encodeURIComponent(sessionId)}/history`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json', 'X-User-ID': currentUserId || 'anonymous' },
-                    body: JSON.stringify({ title: newTitle })
+                    body: JSON.stringify({ title: newTitle }),
+                    credentials: 'include'
                 });
                 if (!response.ok) throw new Error('Failed to save');
                 li.setAttribute('data-title', newTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;'));
@@ -1048,7 +1051,8 @@
             try {
                 const response = await fetch(SESSION_MESSAGES_URL(sessionId), {
                     method: 'GET',
-                    headers: { 'X-User-ID': currentUserId }
+                    headers: { 'X-User-ID': currentUserId },
+                    credentials: 'include'
                 });
                 if (!response.ok) {
                     if (response.status === 403) console.warn('Cannot access session');
@@ -1100,7 +1104,7 @@
             }
         });
 
-        // File input handler testing no backend
+        // File input: selected files are uploaded to backend on Send (POST /api/user/upload); user_id from JWT email.
         document.getElementById('fileInput').addEventListener('change', function (e) {
             const files = Array.from(e.target.files);
             files.forEach(file => {
@@ -1130,6 +1134,41 @@
         function removeFile(index) {
             selectedFiles.splice(index, 1);
             updateFilePreview();
+        }
+
+        /**
+         * Upload selected files to backend. Files are saved to disk (uploads/) and DB (file_uploads).
+         * user_id is set from authenticated email (JWT cookie) on the server; no client-supplied user_id.
+         * @param {File[]} files - Array of File objects
+         * @param {string|null} sessionId - Current chat session_id (optional)
+         * @returns {Object} - { uploaded: number, failed: number, errors: string[] }
+         */
+        async function uploadFiles(files, sessionId) {
+            const result = { uploaded: 0, failed: 0, errors: [] };
+            if (!files || files.length === 0) return result;
+            for (const file of files) {
+                try {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    if (sessionId) formData.append('session_id', sessionId);
+                    const res = await fetch(UPLOAD_URL, {
+                        method: 'POST',
+                        body: formData,
+                        credentials: 'include'
+                    });
+                    if (res.ok) {
+                        result.uploaded++;
+                    } else {
+                        result.failed++;
+                        const err = await res.json().catch(() => ({}));
+                        result.errors.push(`${file.name}: ${err.detail || res.statusText}`);
+                    }
+                } catch (e) {
+                    result.failed++;
+                    result.errors.push(`${file.name}: ${e.message || 'Network error'}`);
+                }
+            }
+            return result;
         }
 
         function askQuestion(question) {
@@ -1329,21 +1368,44 @@
             // Show loading
             showLoading();
 
+            let uploadResult = { uploaded: 0, failed: 0, errors: [] };
             try {
-                // For now, backend only supports text questions
-                // Files are shown in UI but not sent to backend yet
-                // TODO: Add backend support for file attachments in chat
-                const response = await fetch('/chat', {
+                // Upload files first: saved to disk (uploads/) and DB (file_uploads). user_id = authenticated email from JWT cookie.
+                if (files.length > 0) {
+                    uploadResult = await uploadFiles(files, currentSessionId);
+                    if (uploadResult.uploaded > 0) {
+                        console.log(`Uploaded ${uploadResult.uploaded} file(s) to backend.`);
+                    }
+                    if (uploadResult.failed > 0) {
+                        console.warn('Some file uploads failed:', uploadResult.errors);
+                    }
+                }
+
+                // When user sent only files (no question), show upload result and skip chat API.
+                if (!question && files.length > 0) {
+                    removeLoading();
+                    let uploadMsg;
+                    if (uploadResult.uploaded > 0 && uploadResult.failed === 0) {
+                        uploadMsg = 'File successfully uploaded.';
+                    } else if (uploadResult.uploaded === 0) {
+                        uploadMsg = 'File not saved.';
+                    } else {
+                        uploadMsg = `${uploadResult.uploaded} file(s) uploaded. ${uploadResult.failed} not saved.`;
+                    }
+                    addMessage('assistant', uploadMsg, [], null, 'no_react');
+                    loadSessionsHistory();
+                    return;
+                }
+
+                const response = await fetch('/api/user/chat', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'X-User-ID': currentUserId
+                        'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ 
-                        question,
-                        user_id: currentUserId
-                        // session_id removed - backend will use get_or_create_active_session()
-                    })
+                    body: JSON.stringify({
+                        question
+                    }),
+                    credentials: 'include'
                 });
 
                 const text = await response.text();
@@ -1363,9 +1425,20 @@
                 }
 
                 // Handle success response
-                const answerText = data.answer || data.reply || 'No answer provided';
+                let answerText = data.answer || data.reply || 'No answer provided';
                 const messageId = data.message_id || null;
                 const sessionId = data.session_id || null;
+
+                // When user uploaded files: replace "No answer provided" with upload status message.
+                if (files.length > 0 && answerText === 'No answer provided') {
+                    if (uploadResult.uploaded > 0 && uploadResult.failed === 0) {
+                        answerText = 'File successfully uploaded.';
+                    } else if (uploadResult.uploaded === 0) {
+                        answerText = 'File not saved.';
+                    } else {
+                        answerText = `${uploadResult.uploaded} file(s) uploaded. ${uploadResult.failed} not saved.`;
+                    }
+                }
 
                 // First message: add new history item to sidebar immediately (do not wait for refresh)
                 if (sessionId && messageHistory.length === 1) {
@@ -1407,15 +1480,11 @@
         async function newChat() {
             try {
                 // Call backend to close current session and create new one
-                const response = await fetch('/chat/new', {
+                const response = await fetch('/api/user/chat/new', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-User-ID': currentUserId
-                    },
-                    body: JSON.stringify({
-                        user_id: currentUserId
-                    })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({}),
+                    credentials: 'include'
                 });
 
                 if (!response.ok) {
@@ -1583,8 +1652,9 @@
             try {
                 const response = await fetch('/api/user/chat/react', {
                     method: 'POST',
-                    headers: { 'X-User-ID': currentUserId, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message_id: messageId, emoji: emoji || '' })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message_id: messageId, emoji: emoji || '' }),
+                    credentials: 'include'
                 });
                 if (!response.ok) {
                     const err = await response.json().catch(() => ({ detail: 'Unknown error' }));

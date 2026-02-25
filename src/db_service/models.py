@@ -50,7 +50,8 @@ class ChatSession(Base):
     __tablename__ = "chat_sessions"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String(100), nullable=False, index=True)  # Foreign key to user
+    # user_id stores authenticated user's email (unique identifier from JWT). String type; no schema change.
+    user_id = Column(String(100), nullable=False, index=True)
     session_id = Column(String(100), unique=True, nullable=False, index=True)  # Unique session identifier
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
@@ -80,7 +81,8 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String(100), nullable=False, index=True)  # Foreign key to user
+    # user_id = authenticated email (unique identifier). String(100) for consistency with JWT subject.
+    user_id = Column(String(100), nullable=False, index=True)
     plan_type = Column(String(20), nullable=False, default="Free")  # Plan type: Free, Pro, Enterprise
     features = Column(JSON, nullable=True)  # JSON object for plan features
     usage_limits = Column(JSON, nullable=True)  # JSON object for usage limits
@@ -93,7 +95,8 @@ class FileUpload(Base):
     __tablename__ = "file_uploads"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String(100), nullable=False, index=True)  # Foreign key to user
+    # user_id = authenticated email (unique identifier). String type unchanged.
+    user_id = Column(String(100), nullable=False, index=True)
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=True, index=True)  # Foreign key to ChatSession (optional)
     file_path = Column(String(1000), nullable=False)  # Path to uploaded file
     file_type = Column(String(50), nullable=True)  # File type (PDF, CSV, TXT, etc.)
@@ -111,6 +114,7 @@ class UserQuery(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     query_text = Column(Text, nullable=False)
+    # user_id = authenticated email when present; nullable for legacy/anonymous. String(100).
     user_id = Column(String(100), nullable=True)
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=True, index=True)  # Foreign key to ChatSession
     is_temporary = Column(Boolean, default=False, nullable=False)  # NEW: Flag for temporary queries
