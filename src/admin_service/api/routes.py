@@ -763,17 +763,17 @@ def get_file_upload(file_id: int, db: Session = Depends(get_db)):
 def list_file_uploads(
     user_id: str = Query(..., description="User ID"),
     session_id: Optional[str] = Query(None),
-    folder: Optional[str] = Query(None, description="Folder assignment: GST, IT, ETC"),
+    folder: Optional[str] = Query(None, description="Filter by tags: GST, IT, ETC"),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    """List file uploads for a user, optionally filtered by session or folder."""
+    """List file uploads for a user, optionally filtered by session or tags."""
     return crud.get_file_uploads_by_user(db, user_id, session_id=session_id, folder=folder, limit=limit)
 
 
 @router.patch("/files/{file_id}", response_model=schemas.FileUploadOut)
 def update_file_upload(file_id: int, data: schemas.FileUploadUpdate, db: Session = Depends(get_db)):
-    """Update file upload (folder_assignment, tags)."""
+    """Update file upload (tags)."""
     fu = crud.update_file_upload(db, file_id, data)
     if not fu:
         raise HTTPException(status_code=404, detail="File upload not found")

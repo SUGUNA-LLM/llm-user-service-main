@@ -97,8 +97,7 @@ class FileUpload(Base):
     session_id = Column(String(100), ForeignKey("chat_sessions.session_id"), nullable=True, index=True)  # Foreign key to ChatSession (optional)
     file_path = Column(String(1000), nullable=False)  # Path to uploaded file
     file_type = Column(String(50), nullable=True)  # File type (PDF, CSV, TXT, etc.)
-    folder_assignment = Column(String(50), nullable=True)  # Folder organization: GST, IT, ETC
-    tags = Column(JSON, nullable=True)  # JSON array of tags
+    tags = Column(String(50), nullable=True, index=True)  # Category: GST, IT, ETC (DB column name: tags)
     uploaded_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
 
 

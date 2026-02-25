@@ -73,8 +73,7 @@ def upload_file_with_folder(
         session_id=session_id,
         file_path=file_path,
         file_type=ext.lstrip(".") or None,
-        folder_assignment=folder_assignment,
-        tags=tag_list if tag_list else None,
+        tags=folder_assignment,
     )
     record = crud.create_file_upload(db, data)
     return record
@@ -105,8 +104,7 @@ def record_upload_metadata(
         session_id=payload.get("session_id"),
         file_path=file_path,
         file_type=payload.get("file_type"),
-        folder_assignment=folder_assignment,
-        tags=tags if tags else None,
+        tags=folder_assignment,
     )
     return crud.create_file_upload(db, data)
 

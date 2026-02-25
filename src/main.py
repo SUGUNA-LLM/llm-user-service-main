@@ -281,35 +281,12 @@ async def lifespan(app: FastAPI):
             for table in tables_missing:
                 logger.warning(f"⚠️  Table MISSING: {table}")
 
-            # Migration: create chat_sessions, chat_messages, message_reactions, subscriptions, file_uploads if missing
-            try:
-                # Note: Migration logic might need update if we move migrations to src
-                from src.db_service.migrations.tables_migration import run_tables_migration
-                run_tables_migration(engine)
-                logger.info("✅ Tables migration completed successfully")
-            except Exception as mig_e:
-                logger.error("❌ Tables migration failed: %s", mig_e, exc_info=True)
-
-            # Migration: add chat_sessions.history JSONB for ChatGPT-style sidebar (title, first_question)
+            # Migration: add chat_sessions.history sidebar (title, first_question)
             try:
                 from src.db_service.migrations.add_chat_sessions_history_column import run_add_history_column
                 run_add_history_column(engine)
             except Exception as hist_e:
                 logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
-
-            # Migration: drop chat_sessions.is_temporary and is_deleted (no longer used)
-            try:
-                from src.db_service.migrations.drop_chat_sessions_is_temporary_is_deleted import run_drop_chat_session_columns
-                run_drop_chat_session_columns(engine)
-            except Exception as drop_e:
-                logger.error("❌ Drop chat_sessions columns migration failed: %s", drop_e, exc_info=True)
-
-            # Migration: drop message_reactions, alter chat_messages.react to VARCHAR default 'no_react'
-            try:
-                from src.db_service.migrations.reaction_to_emoji_migration import run_reaction_to_emoji_migration
-                run_reaction_to_emoji_migration(engine)
-            except Exception as react_e:
-                logger.error("❌ Reaction-to-emoji migration failed: %s", react_e, exc_info=True)
 
             # Check extra tables and display connected or not in terminal
             extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]

@@ -198,8 +198,7 @@ class FileUploadCreate(BaseModel):
     session_id: Optional[str] = None
     file_path: str
     file_type: Optional[str] = None
-    folder_assignment: Optional[str] = None  # GST, IT, ETC
-    tags: Optional[List[str]] = None
+    tags: Optional[str] = None  # Category/tags: GST, IT, ETC
 
 
 class FileUploadOut(BaseModel):
@@ -208,8 +207,7 @@ class FileUploadOut(BaseModel):
     session_id: Optional[str] = None
     file_path: str
     file_type: Optional[str] = None
-    folder_assignment: Optional[str] = None
-    tags: Optional[List[str]] = None
+    tags: Optional[str] = None
     uploaded_at: datetime
 
     class Config:
@@ -217,8 +215,7 @@ class FileUploadOut(BaseModel):
 
 
 class FileUploadUpdate(BaseModel):
-    folder_assignment: Optional[str] = None
-    tags: Optional[List[str]] = None
+    tags: Optional[str] = None
 
 
 # =============================================================================

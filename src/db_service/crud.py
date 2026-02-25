@@ -384,7 +384,6 @@ def create_file_upload(db: Session, data: schemas.FileUploadCreate) -> models.Fi
         session_id=data.session_id,
         file_path=data.file_path,
         file_type=data.file_type,
-        folder_assignment=data.folder_assignment,
         tags=data.tags,
     )
     db.add(fu)
@@ -402,7 +401,7 @@ def get_file_uploads_by_user(db: Session, user_id: str, session_id: Optional[str
     if session_id is not None:
         q = q.filter(models.FileUpload.session_id == session_id)
     if folder is not None:
-        q = q.filter(models.FileUpload.folder_assignment == folder)
+        q = q.filter(models.FileUpload.tags == folder)
     return q.order_by(desc(models.FileUpload.uploaded_at)).limit(limit).all()
 
 
@@ -410,8 +409,6 @@ def update_file_upload(db: Session, file_id: int, data: schemas.FileUploadUpdate
     fu = get_file_upload_by_id(db, file_id)
     if not fu:
         return None
-    if data.folder_assignment is not None:
-        fu.folder_assignment = data.folder_assignment
     if data.tags is not None:
         fu.tags = data.tags
     db.commit()
