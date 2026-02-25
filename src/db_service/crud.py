@@ -76,6 +76,28 @@ def get_query_by_id(db: Session, query_id: int) -> Optional[models.UserQuery]:
     return db.query(models.UserQuery).filter(models.UserQuery.id == query_id).first()
 
 
+def update_query_text_and_metadata(
+    db: Session, query_id: int, new_text: str, metadata_merge: Optional[dict] = None
+) -> Optional[models.UserQuery]:
+    """
+    Update query_text and merge into query_metadata (e.g. {"edited": True}).
+    Used for edit-question flow; does not create new rows.
+    """
+    q = db.query(models.UserQuery).filter(models.UserQuery.id == query_id).first()
+    if not q:
+        return None
+    q.query_text = new_text
+    current = q.query_metadata or {}
+    if not isinstance(current, dict):
+        current = {}
+    if metadata_merge:
+        current.update(metadata_merge)
+    q.query_metadata = current
+    db.commit()
+    db.refresh(q)
+    return q
+
+
 # =============================================================================
 # QueryResponse
 # =============================================================================
@@ -105,6 +127,49 @@ def create_response(db: Session, response: schemas.ResponseCreate):
 
 def get_response_by_id(db: Session, response_id: int) -> Optional[models.QueryResponse]:
     return db.query(models.QueryResponse).filter(models.QueryResponse.id == response_id).first()
+
+
+def get_response_by_query_id(db: Session, query_id: int) -> Optional[models.QueryResponse]:
+    """Return the response row linked to this query_id (for edit/regenerate flow)."""
+    return (
+        db.query(models.QueryResponse)
+        .filter(models.QueryResponse.query_id == query_id)
+        .order_by(desc(models.QueryResponse.id))
+        .first()
+    )
+
+
+def update_response_content(
+    db: Session,
+    response_id: int,
+    response_text: str,
+    retrieved_context_ids: Optional[List[int]] = None,
+    llm_model: Optional[str] = None,
+    latency_ms: Optional[int] = None,
+    tags: Optional[list] = None,
+    language_response: Optional[dict] = None,
+) -> Optional[models.QueryResponse]:
+    """
+    Update existing response row with new answer and optional metadata.
+    Used when regenerating answer for same query_id; chat_messages links unchanged.
+    """
+    r = db.query(models.QueryResponse).filter(models.QueryResponse.id == response_id).first()
+    if not r:
+        return None
+    r.response_text = response_text
+    if retrieved_context_ids is not None:
+        r.retrieved_context_ids = retrieved_context_ids
+    if llm_model is not None:
+        r.llm_model = llm_model
+    if latency_ms is not None:
+        r.latency_ms = latency_ms
+    if tags is not None:
+        r.tags = tags
+    if language_response is not None:
+        r.language_response = language_response
+    db.commit()
+    db.refresh(r)
+    return r
 
 
 # =============================================================================
@@ -235,6 +300,7 @@ def get_session_messages_joined(
             models.ChatMessage.feedback,
             models.UserQuery.id.label("query_id"),
             models.UserQuery.query_text,
+            models.UserQuery.query_metadata,
             models.UserQuery.created_at.label("query_created_at"),
             models.QueryResponse.id.label("response_id"),
             models.QueryResponse.response_text,
@@ -255,6 +321,7 @@ def get_session_messages_joined(
             "feedback": r.feedback,
             "query_id": r.query_id,
             "query_text": r.query_text,
+            "query_metadata": r.query_metadata if isinstance(r.query_metadata, dict) else {},
             "query_created_at": r.query_created_at.isoformat() if r.query_created_at else None,
             "response_id": r.response_id,
             "response_text": r.response_text,

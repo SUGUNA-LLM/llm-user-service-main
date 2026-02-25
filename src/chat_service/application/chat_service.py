@@ -416,6 +416,92 @@ class ChatService:
         )
 
     # =============================================================================
+    # Edit question & Regenerate answer (ChatGPT-style; no new tables, update same rows)
+    # =============================================================================
+
+    def edit_query(self, query_id: int, new_text: str, user_id: str) -> Optional[models.UserQuery]:
+        """
+        Update the same user_queries row: set query_text and metadata {"edited": True}.
+        Verifies the query's session belongs to user_id. Commits in crud.
+        """
+        query_row = crud.get_query_by_id(self.db, query_id)
+        if not query_row:
+            raise HTTPException(status_code=404, detail="Query not found")
+        session = crud.get_chat_session_by_session_id(self.db, query_row.session_id or "")
+        if not session or session.user_id != user_id:
+            raise HTTPException(status_code=403, detail="You can only edit your own messages")
+        new_text = (new_text or "").strip()
+        if not new_text:
+            raise HTTPException(status_code=400, detail="Question text cannot be empty")
+        return crud.update_query_text_and_metadata(
+            self.db, query_id, new_text, metadata_merge={"edited": True}
+        )
+
+    async def regenerate_response(
+        self,
+        query_id: int,
+        reranking_enabled: bool = True,
+        reranker_type: Optional[str] = None,
+        limit: int = 5,
+        hybrid_retrieval_enabled: bool = False,
+        query_expansion_enabled: bool = True,
+        expansion_strategy: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Fetch updated query, run retrieval pipeline, generate new answer, update existing
+        query_responses row. chat_messages links unchanged. Returns updated answer and metadata.
+        """
+        query_row = crud.get_query_by_id(self.db, query_id)
+        if not query_row:
+            raise HTTPException(status_code=404, detail="Query not found")
+        response_row = crud.get_response_by_query_id(self.db, query_id)
+        if not response_row:
+            raise HTTPException(status_code=404, detail="Response not found for this query")
+        question = query_row.query_text or ""
+        if not question:
+            raise HTTPException(status_code=400, detail="Query has no text")
+        start_time = time.time()
+        try:
+            expanded_query, important_words = self._expand_query(
+                question, query_expansion_enabled, expansion_strategy
+            )
+            chunks = await self._retrieve_documents(
+                question, expanded_query, limit, reranking_enabled, hybrid_retrieval_enabled
+            )
+            chunks = self._prepare_content(
+                chunks, question, limit, reranking_enabled, reranker_type
+            )
+            context = self._build_context(chunks)
+            answer_data = await self._generate_answer(
+                question, context, chunks, important_words
+            )
+            latency_ms = int((time.time() - start_time) * 1000)
+            crud.update_response_content(
+                self.db,
+                response_id=response_row.id,
+                response_text=answer_data["answer"],
+                retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")],
+                llm_model=answer_data.get("model"),
+                latency_ms=latency_ms,
+                tags=answer_data.get("tags"),
+                language_response=answer_data.get("language_response"),
+            )
+            return {
+                "answer": answer_data["answer"],
+                "important_words": important_words,
+                "language_response": answer_data.get("language_response"),
+                "tags": answer_data.get("tags", []),
+                "query_id": query_id,
+                "response_id": response_row.id,
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Regenerate failed: {e}", exc_info=True)
+            self._record_failure(question, start_time, e, query_row.session_id or "")
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # =============================================================================
     # Session & History Service Methods (ChatGPT-style lifecycle)
     # =============================================================================
 

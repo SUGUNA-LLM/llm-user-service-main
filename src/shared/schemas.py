@@ -222,6 +222,17 @@ class FileUploadUpdate(BaseModel):
 # Single emoji reaction (chat_messages.react)
 # =============================================================================
 
+class ChatEditBody(BaseModel):
+    """Body for POST /chat/edit - edit question and regenerate answer."""
+    query_id: int
+    new_text: str = Field(..., min_length=1)
+
+
+class ChatRegenerateBody(BaseModel):
+    """Body for POST /chat/regenerate - regenerate answer for same question (no edit)."""
+    query_id: int
+
+
 class ReactSetBody(BaseModel):
     """Body for POST /chat/react."""
     message_id: int

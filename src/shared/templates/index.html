@@ -180,6 +180,112 @@
             gap: 6px;
         }
 
+        /* ChatGPT-style message controls: edit, copy, regenerate (small icons on hover) */
+        .message-controls {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-left: 8px;
+            opacity: 0;
+            transition: opacity 0.2s;
+            vertical-align: middle;
+        }
+
+        .message:hover .message-controls,
+        .message:focus-within .message-controls {
+            opacity: 1;
+        }
+
+        .message-controls .btn-msg {
+            background: transparent;
+            border: none;
+            color: #8e8ea0;
+            cursor: pointer;
+            padding: 4px 6px;
+            border-radius: 4px;
+            font-size: 14px;
+            line-height: 1;
+            transition: background 0.2s, color 0.2s;
+        }
+
+        .message-controls .btn-msg:hover {
+            background: #565869;
+            color: #ececf1;
+        }
+
+        .message-edited-label {
+            font-size: 0.75em;
+            color: #8e8ea0;
+            margin-left: 6px;
+            font-style: italic;
+        }
+
+        .message-content-wrap {
+            display: flex;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+
+        .message-content-wrap .message-body {
+            flex: 1;
+            min-width: 0;
+        }
+
+        /* Inline edit: textarea + Save/Cancel */
+        .inline-edit-wrap {
+            width: 100%;
+        }
+
+        .inline-edit-wrap textarea {
+            width: 100%;
+            min-height: 80px;
+            padding: 10px 12px;
+            background: #40414f;
+            border: 1px solid #565869;
+            border-radius: 8px;
+            color: #ececf1;
+            font-size: 15px;
+            font-family: inherit;
+            resize: vertical;
+            margin-bottom: 8px;
+        }
+
+        .inline-edit-wrap textarea:focus {
+            outline: none;
+            border-color: #19c37d;
+        }
+
+        .inline-edit-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .inline-edit-actions button {
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 0.9em;
+            cursor: pointer;
+            border: none;
+        }
+
+        .inline-edit-actions .btn-save-edit {
+            background: #19c37d;
+            color: white;
+        }
+
+        .inline-edit-actions .btn-save-edit:hover {
+            background: #16a570;
+        }
+
+        .inline-edit-actions .btn-cancel-edit {
+            background: #565869;
+            color: #ececf1;
+        }
+
+        .inline-edit-actions .btn-cancel-edit:hover {
+            background: #40414f;
+        }
+
         /* Message actions: single emoji reaction */
         .message-actions {
             display: flex;
@@ -1069,9 +1175,11 @@
                 messageHistory = [];
 
                 (messages || []).forEach(m => {
-                    addMessage('user', m.query_text || '', [], null, 'no_react');
+                    const isEdited = !!(m.query_metadata && m.query_metadata.edited);
+                    const opts = { queryId: m.query_id, responseId: m.response_id, isEdited };
+                    addMessage('user', m.query_text || '', [], null, 'no_react', opts);
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
-                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji);
+                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
                 });
 
                 const ws = document.getElementById('welcomeScreen');
@@ -1087,6 +1195,185 @@
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
+        }
+
+        /**
+         * Patch the last user message in the thread with query_id/response_id and edit+copy controls.
+         * Used after sendMessage() when we get query_id/response_id from the backend (no full reload).
+         */
+        function patchLastUserMessageWithIds(queryId, responseId, content) {
+            const messagesArea = document.getElementById('messagesArea');
+            if (!messagesArea) return;
+            const userMessages = messagesArea.querySelectorAll('.message.user');
+            const lastUser = userMessages[userMessages.length - 1];
+            if (!lastUser) return;
+            lastUser.setAttribute('data-query-id', queryId);
+            lastUser.setAttribute('data-response-id', responseId);
+            const contentEl = lastUser.querySelector('.message-content');
+            if (!contentEl) return;
+            if (contentEl.querySelector('.message-content-wrap')) return;
+            const bodyContent = formatMessageContent(content);
+            const controlsHtml = `<div class="message-controls">
+                <button type="button" class="btn-msg" title="Edit" onclick="startEditMessage(${queryId}, this)">✏️</button>
+                <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
+            </div>`;
+            const wrap = `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}</div>`;
+            const filesBlock = contentEl.querySelector('.message-files');
+            contentEl.innerHTML = wrap + (filesBlock ? filesBlock.outerHTML : '');
+            const idx = messageHistory.length - 2;
+            if (idx >= 0 && messageHistory[idx].role === 'user') {
+                messageHistory[idx].queryId = queryId;
+                messageHistory[idx].responseId = responseId;
+            }
+        }
+
+        /** Get plain text from a message bubble (strip HTML). For copy. */
+        function getMessagePlainText(messageEl) {
+            if (!messageEl) return '';
+            const body = messageEl.querySelector('.message-body');
+            const content = messageEl.querySelector('.message-content');
+            const el = body || content;
+            if (!el) return '';
+            const div = document.createElement('div');
+            div.innerHTML = el.innerHTML;
+            return (div.textContent || div.innerText || '').trim();
+        }
+
+        /**
+         * Copy message text to clipboard (works for both user and assistant bubbles).
+         * Uses navigator.clipboard API.
+         */
+        async function copyMessage(btn) {
+            const messageEl = (btn && btn.closest) ? btn.closest('.message') : null;
+            if (!messageEl) return;
+            const text = getMessagePlainText(messageEl);
+            if (!text) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                const t = btn.textContent;
+                btn.textContent = '✓';
+                setTimeout(() => { btn.textContent = t || '📋'; }, 1200);
+            } catch (e) {
+                console.warn('Clipboard copy failed:', e);
+            }
+        }
+
+        /**
+         * Start inline edit for a user question: replace content with textarea + Save/Cancel.
+         * On Save: POST /chat/edit, then update only this user bubble and the next assistant bubble.
+         */
+        function startEditMessage(queryId, btn) {
+            const messageEl = btn && btn.closest ? btn.closest('.message') : null;
+            if (!messageEl || !messageEl.classList.contains('user')) return;
+            const currentText = getMessagePlainText(messageEl);
+            const wrap = messageEl.querySelector('.message-content-wrap');
+            if (!wrap) return;
+            const body = wrap.querySelector('.message-body');
+            if (!body) return;
+            const textarea = document.createElement('textarea');
+            textarea.value = currentText;
+            textarea.className = 'inline-edit-textarea';
+            const actions = document.createElement('div');
+            actions.className = 'inline-edit-actions';
+            const saveBtn = document.createElement('button');
+            saveBtn.className = 'btn-save-edit';
+            saveBtn.textContent = 'Save';
+            const cancelBtn = document.createElement('button');
+            cancelBtn.className = 'btn-cancel-edit';
+            cancelBtn.textContent = 'Cancel';
+            const editWrap = document.createElement('div');
+            editWrap.className = 'inline-edit-wrap';
+            editWrap.appendChild(textarea);
+            actions.appendChild(saveBtn);
+            actions.appendChild(cancelBtn);
+            editWrap.appendChild(actions);
+            body.innerHTML = '';
+            body.appendChild(editWrap);
+            textarea.focus();
+
+            cancelBtn.onclick = function () {
+                body.innerHTML = formatMessageContent(currentText);
+            };
+
+            saveBtn.onclick = async function () {
+                const newText = (textarea.value || '').trim();
+                if (!newText) return;
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Saving...';
+                try {
+                    const res = await fetch('/api/user/chat/edit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query_id: queryId, new_text: newText }),
+                        credentials: 'include'
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        alert(data.detail || 'Edit failed');
+                        return;
+                    }
+                    body.innerHTML = formatMessageContent(newText);
+                    let editedSpan = wrap.querySelector('.message-edited-label');
+                    if (!editedSpan) {
+                        editedSpan = document.createElement('span');
+                        editedSpan.className = 'message-edited-label';
+                        editedSpan.textContent = '(edited)';
+                        wrap.appendChild(editedSpan);
+                    }
+                    const assistantMsg = messageEl.nextElementSibling;
+                    if (assistantMsg && assistantMsg.classList.contains('assistant') && data.answer != null) {
+                        const asstBody = assistantMsg.querySelector('.message-body');
+                        if (asstBody) asstBody.innerHTML = formatMessageContent(data.answer);
+                        const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && assistantMsg.getAttribute('data-query-id') == queryId);
+                        if (asstIdx !== -1) messageHistory[asstIdx].content = data.answer;
+                    }
+                    const userIdx = messageHistory.findIndex(m => m.role === 'user' && messageEl.getAttribute('data-query-id') == queryId);
+                    if (userIdx !== -1) {
+                        messageHistory[userIdx].content = newText;
+                        messageHistory[userIdx].isEdited = true;
+                    }
+                } catch (e) {
+                    alert('Edit request failed: ' + (e.message || 'Network error'));
+                } finally {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = 'Save';
+                }
+            };
+        }
+
+        /**
+         * Regenerate answer for the same question. Calls POST /chat/regenerate, updates only the assistant bubble.
+         */
+        async function regenerateMessage(queryId, btn) {
+            const messageEl = btn && btn.closest ? btn.closest('.message') : null;
+            if (!messageEl) return;
+            const originalText = btn.textContent;
+            btn.textContent = '...';
+            btn.disabled = true;
+            try {
+                const res = await fetch('/api/user/chat/regenerate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query_id: queryId }),
+                    credentials: 'include'
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    alert(data.detail || 'Regenerate failed');
+                    return;
+                }
+                const body = messageEl.querySelector('.message-body');
+                if (body && data.answer != null) {
+                    body.innerHTML = formatMessageContent(data.answer);
+                    const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && (m.queryId == queryId || messageEl.getAttribute('data-query-id') == queryId));
+                    if (asstIdx !== -1) messageHistory[asstIdx].content = data.answer;
+                }
+            } catch (e) {
+                alert('Regenerate failed: ' + (e.message || 'Network error'));
+            } finally {
+                btn.disabled = false;
+                btn.textContent = originalText || '🔄';
+            }
         }
 
         // Auto-resize textarea
@@ -1176,9 +1463,12 @@
             sendMessage();
         }
 
-        function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react') {
+        function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react', options = {}) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
+            const queryId = options.queryId != null ? options.queryId : null;
+            const responseId = options.responseId != null ? options.responseId : null;
+            const isEdited = !!options.isEdited;
 
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
@@ -1186,9 +1476,9 @@
 
             const messageDiv = document.createElement('div');
             messageDiv.className = `message ${role}`;
-            if (messageId) {
-                messageDiv.setAttribute('data-message-id', messageId);
-            }
+            if (messageId) messageDiv.setAttribute('data-message-id', messageId);
+            if (queryId != null) messageDiv.setAttribute('data-query-id', queryId);
+            if (responseId != null) messageDiv.setAttribute('data-response-id', responseId);
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -1196,6 +1486,28 @@
                     <div class="file-tag">📎 ${f.name}</div>
                 `).join('')}</div>`;
             }
+
+            // ChatGPT-style controls: edit + copy for user; regenerate + copy for assistant (shown on hover)
+            let controlsHtml = '';
+            if (queryId != null) {
+                if (role === 'user') {
+                    controlsHtml = `<div class="message-controls">
+                        <button type="button" class="btn-msg" title="Edit" onclick="startEditMessage(${queryId}, this)">✏️</button>
+                        <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
+                    </div>`;
+                } else {
+                    controlsHtml = `<div class="message-controls">
+                        <button type="button" class="btn-msg" title="Regenerate" onclick="regenerateMessage(${queryId}, this)">🔄</button>
+                        <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
+                    </div>`;
+                }
+            }
+
+            const editedLabel = (role === 'user' && isEdited) ? '<span class="message-edited-label">(edited)</span>' : '';
+            const bodyContent = formatMessageContent(content);
+            const wrapContent = (queryId != null)
+                ? `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}${editedLabel}</div>`
+                : bodyContent;
 
             // Emoji picker below each bot message; one active emoji per message
             let actionsHtml = '';
@@ -1213,7 +1525,7 @@
 
             messageDiv.innerHTML = `
                 <div class="message-content">
-                    ${formatMessageContent(content)}
+                    ${wrapContent}
                     ${filesHtml}
                     ${actionsHtml}
                 </div>
@@ -1222,7 +1534,7 @@
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files, messageId, reactionEmoji });
+            messageHistory.push({ role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited });
         }
 
         function formatMessageContent(text) {
@@ -1460,8 +1772,10 @@
                     console.warn('Warning: No message_id in response. Like feature will not work for this message.');
                 }
                 
-                // Add message with single emoji reaction (default no_react)
-                addMessage('assistant', answerText, [], messageId, 'no_react');
+                // Add assistant message with query_id/response_id for regenerate + copy controls
+                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
+                // Patch the user message we added earlier (no query_id yet) with ids and controls
+                patchLastUserMessageWithIds(data.query_id, data.response_id, question);
 
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();

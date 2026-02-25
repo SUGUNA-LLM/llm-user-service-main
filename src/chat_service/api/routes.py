@@ -298,6 +298,86 @@ def get_session_favourites(
 # Single emoji reaction (POST /chat/react, GET /chat/react/{message_id})
 # =============================================================================
 
+# =============================================================================
+# Edit question & regenerate answer (ChatGPT-style; same rows, no new tables)
+# =============================================================================
+
+@router.post("/chat/edit")
+async def chat_edit(
+    data: schemas.ChatEditBody,
+    db: Session = Depends(get_db),
+    reranking_enabled: bool = Query(True),
+    reranker_type: str = Query(None),
+    limit: int = Query(5),
+    hybrid_retrieval_enabled: bool = Query(False),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
+):
+    """
+    Edit user question and regenerate answer. Updates same user_queries and query_responses rows;
+    chat_messages links unchanged. Router delegates to service (no DB logic here).
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    service = ChatService(db, embedding_model)
+    service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
+    result = await service.regenerate_response(
+        data.query_id,
+        reranking_enabled=reranking_enabled,
+        reranker_type=reranker_type,
+        limit=limit,
+        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+        query_expansion_enabled=True,
+    )
+    return {
+        "status": "success",
+        "answer": result["answer"],
+        "query_text": data.new_text.strip(),
+        "query_id": result["query_id"],
+        "response_id": result["response_id"],
+        "edited": True,
+    }
+
+
+@router.post("/chat/regenerate")
+async def chat_regenerate(
+    data: schemas.ChatRegenerateBody,
+    db: Session = Depends(get_db),
+    reranking_enabled: bool = Query(True),
+    reranker_type: str = Query(None),
+    limit: int = Query(5),
+    hybrid_retrieval_enabled: bool = Query(False),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
+):
+    """
+    Regenerate answer for the same question (no edit). Updates existing query_responses row;
+    chat_messages and user_queries unchanged. Router delegates to service (no DB logic here).
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    # Verify query belongs to user's session
+    query_row = crud.get_query_by_id(db, data.query_id)
+    if not query_row:
+        raise HTTPException(status_code=404, detail="Query not found")
+    session = crud.get_chat_session_by_session_id(db, query_row.session_id or "")
+    if not session or session.user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="You can only regenerate your own messages")
+    service = ChatService(db, embedding_model)
+    result = await service.regenerate_response(
+        data.query_id,
+        reranking_enabled=reranking_enabled,
+        reranker_type=reranker_type,
+        limit=limit,
+        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+        query_expansion_enabled=True,
+    )
+    return {
+        "status": "success",
+        "answer": result["answer"],
+        "query_id": result["query_id"],
+        "response_id": result["response_id"],
+    }
+
+
 @router.post("/chat/react", response_model=schemas.ChatMessageOut)
 def set_reaction(
     data: schemas.ReactSetBody,
