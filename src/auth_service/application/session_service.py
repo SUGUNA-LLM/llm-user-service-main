@@ -4,6 +4,7 @@ from typing import Tuple
 from sqlalchemy.orm import Session
 from datetime import datetime
 from src.db_service.models import Session as SessionModel, ChatSession
+from src.shared.security import get_user_id_for_db, is_anonymous_user_id
 
 logger = logging.getLogger("fintax")
 
@@ -29,15 +30,15 @@ def get_or_create_session(
     """
     Get existing ChatSession by session_id, or create new one. Returns (session, created).
     If session_id is None, generates a new one. Commits when creating.
-    Updates user_id if session exists with "anonymous" and new user_id is provided.
+    Updates user_id if session exists with anonymous sentinel and new user_id (email) is provided.
     """
     if session_id:
         existing = db.query(ChatSession).filter(
             ChatSession.session_id == session_id,
         ).first()
         if existing:
-            # Update user_id if it was "anonymous" and we have a real user_id
-            if existing.user_id == "anonymous" and user_id != "anonymous":
+            # Update user_id if it was anonymous and we have a real user (email)
+            if is_anonymous_user_id(existing.user_id) and not is_anonymous_user_id(user_id):
                 existing.user_id = user_id
                 db.commit()
                 db.refresh(existing)

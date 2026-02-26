@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from src.shared import schemas
+from src.shared.security import get_user_id_for_db
 from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
@@ -138,7 +139,7 @@ class ChatService:
         """
         try:
             from src.auth_service.application.session_service import get_or_create_active_session
-            user_id = payload.user_id or "anonymous"
+            user_id = payload.user_id or get_user_id_for_db(None)
             
             # Get or create active session for this user
             active_session = get_or_create_active_session(self.db, user_id)
@@ -390,7 +391,7 @@ class ChatService:
     def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
         try:
             from src.auth_service.application.session_service import get_or_create_session
-            actual_user_id = user_id or "anonymous"
+            actual_user_id = user_id or get_user_id_for_db(None)
             get_or_create_session(self.db, actual_user_id, session_id=session_id)
             msg = schemas.ChatMessageCreate(
                 session_id=session_id,

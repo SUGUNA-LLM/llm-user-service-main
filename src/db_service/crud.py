@@ -354,9 +354,9 @@ def verify_message_ownership(db: Session, message_id: int, user_id: str) -> bool
     session = get_chat_session_by_session_id(db, msg.session_id)
     if not session:
         return False
-    # Compare user_ids (handle case where session might have "anonymous" but user_id matches)
-    # If session user_id is "anonymous", allow if user_id also matches or if it's a new user
-    if session.user_id == "anonymous" and user_id != "anonymous":
+    from src.shared.security import is_anonymous_user_id
+    # If session user_id is anonymous, allow if user_id is authenticated (email) and upgrade session
+    if is_anonymous_user_id(session.user_id) and not is_anonymous_user_id(user_id):
         # Update session with actual user_id for future requests
         try:
             session.user_id = user_id
