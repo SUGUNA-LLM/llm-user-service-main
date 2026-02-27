@@ -561,8 +561,19 @@
             background: #565869;
         }
 
+        @keyframes greenPulse {
+            0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(25, 195, 125, 0.5); }
+            50% { opacity: 0.85; box-shadow: 0 0 0 6px rgba(25, 195, 125, 0); }
+        }
+
+        @keyframes redBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
         .status-indicator.healthy {
             background: #19c37d;
+            animation: greenPulse 2s ease-in-out infinite;
         }
 
         .status-indicator.degraded {
@@ -571,6 +582,7 @@
 
         .status-indicator.unavailable {
             background: #ff6b6b;
+            animation: redBlink 1.5s ease-in-out infinite;
         }
 
         /* Welcome Screen */
