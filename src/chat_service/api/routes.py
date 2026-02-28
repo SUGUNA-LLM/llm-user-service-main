@@ -64,8 +64,13 @@ async def chat(
         # Session will be handled by ChatService._ensure_session() using get_or_create_active_session()
         # Frontend can optionally send session_id, but backend will use active session for user
         is_temporary = payload.get("is_temporary", False)
+<<<<<<< HEAD
         # user_id = authenticated email (from JWT); payload user_id ignored for auth
         user_id = current_user_id
+=======
+        # user_id = authenticated email (from JWT) or anonymous; payload user_id ignored for auth
+        user_id = current_user_id or "anonymous"
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
         
         # session_id will be set by ChatService._ensure_session() based on active session
         query_create = schemas.QueryCreate(
@@ -145,6 +150,7 @@ async def new_chat(
     try:
         from src.auth_service.application.session_service import create_new_session
 
+<<<<<<< HEAD
         if not current_user_id:
             raise HTTPException(
                 status_code=401,
@@ -152,6 +158,10 @@ async def new_chat(
             )
 
         new_session = create_new_session(db, current_user_id)
+=======
+        user_id = current_user_id or "anonymous"
+        new_session = create_new_session(db, user_id)
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
 
         return {
             "status": "success",
@@ -229,6 +239,7 @@ def get_sessions_history(
     """
     Return sessions for the current user (exclude deleted), sorted latest first.
     Each session includes session_id, title, updated_at, created_at for sidebar display.
+<<<<<<< HEAD
     Requires authenticated user (JWT email as user_id).
     """
     if not current_user_id:
@@ -237,6 +248,11 @@ def get_sessions_history(
             detail="Authentication required. Use cookie or Authorization: Bearer token.",
         )
     user_id = current_user_id
+=======
+    Uses "anonymous" when X-User-ID is missing so sidebar works for unauthenticated users.
+    """
+    user_id = current_user_id or "anonymous"
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
     service = ChatService(db, embedding_model)
     return service.get_user_history(user_id, limit=limit)
 
@@ -252,12 +268,16 @@ def update_session_history_title(
     Rename chat title for sidebar. Saves to chat_sessions.history.title in database.
     Verifies session belongs to current user.
     """
+<<<<<<< HEAD
     if not current_user_id:
         raise HTTPException(
             status_code=401,
             detail="Authentication required. Use cookie or Authorization: Bearer token.",
         )
     user_id = current_user_id
+=======
+    user_id = current_user_id or "anonymous"
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -278,6 +298,7 @@ def get_session_messages(
 ):
     """
     Return full conversation for a session: join user_queries + query_responses, order by time ASC.
+<<<<<<< HEAD
     Verifies session belongs to current user.
     """
     if not current_user_id:
@@ -286,6 +307,11 @@ def get_session_messages(
             detail="Authentication required. Use cookie or Authorization: Bearer token.",
         )
     user_id = current_user_id
+=======
+    Verifies session belongs to current user. Uses "anonymous" when X-User-ID is missing.
+    """
+    user_id = current_user_id or "anonymous"
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")

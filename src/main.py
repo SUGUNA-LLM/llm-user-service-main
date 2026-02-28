@@ -29,7 +29,6 @@ from src.user_service.api import routes as user_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 
 from src.shared.logging import setup_logging, logger
-from src.shared import model_monitor
 from src.shared.exceptions import (
     BaseAppException, 
     app_exception_handler, 
@@ -277,12 +276,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"❌ Search Service initialization failed: {e}")
 
-    # Start background model monitor (daily OpenRouter health check)
-    try:
-        model_monitor.start_scheduler(app)
-    except Exception as e:
-        logger.warning("Model monitor scheduler failed to start: %s", e)
-
     # Mark startup as complete
     app.state._startup_complete = True
     
@@ -291,10 +284,6 @@ async def lifespan(app: FastAPI):
     
     # Shutdown
     logger.info("🛑 LLM User Service shutting down")
-    try:
-        model_monitor.shutdown_scheduler()
-    except Exception as e:
-        logger.warning("Model monitor shutdown: %s", e)
 
 
 # -------------------------------------------------
@@ -394,15 +383,6 @@ def home(request: Request, user: Optional[str] = Depends(get_current_user_from_c
         "index.html",
         {"request": request}
     )
-
-# -------------------------------------------------
-# MODEL STATUS (Background scheduler daily check)
-# -------------------------------------------------
-@app.get("/model-status")
-def model_status_endpoint():
-    """Return OpenRouter model status from the daily background health check (ACTIVE/INACTIVE/UNKNOWN)."""
-    return model_monitor.get_model_status()
-
 
 # -------------------------------------------------
 # HEALTH (Detailed Status for UI - at root level)

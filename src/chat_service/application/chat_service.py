@@ -167,6 +167,7 @@ class ChatService:
         """
         try:
             from src.auth_service.application.session_service import get_or_create_active_session
+<<<<<<< HEAD
 
             user_id = payload.user_id
             if not user_id:
@@ -175,6 +176,10 @@ class ChatService:
                     detail="Authentication required. Missing user_id (email).",
                 )
 
+=======
+            user_id = payload.user_id or "anonymous"
+            
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
             # Get or create active session for this user
             active_session = get_or_create_active_session(self.db, user_id)
             payload.session_id = active_session.session_id
@@ -425,12 +430,17 @@ class ChatService:
     def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
         try:
             from src.auth_service.application.session_service import get_or_create_session
+<<<<<<< HEAD
 
             if not user_id:
                 logger.warning("Skipping chat message creation: missing user_id")
                 return None
 
             get_or_create_session(self.db, user_id, session_id=session_id)
+=======
+            actual_user_id = user_id or "anonymous"
+            get_or_create_session(self.db, actual_user_id, session_id=session_id)
+>>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
             msg = schemas.ChatMessageCreate(
                 session_id=session_id,
                 query_id=query_id,
