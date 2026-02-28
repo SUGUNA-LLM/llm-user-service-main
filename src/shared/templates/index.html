@@ -926,7 +926,9 @@
         let selectedFiles = [];
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-        let currentSessionId = localStorage.getItem('sessionId') || null;
+        // sessionStorage: survives page refresh, clears on tab close (ChatGPT-style)
+        // active_session for sidebar highlight: currentSessionId; compare with each item's data-session-id
+        let currentSessionId = sessionStorage.getItem('sessionId') || null;
 
         // Session history: store session_id in frontend state only (no local DB)
         const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
@@ -969,6 +971,7 @@
                     const rawTitle = (s.title || 'New chat');
                     const safeTitle = rawTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
                     const displayTitle = escapeHtml(rawTitle);
+                    /* if session_id === active_session (currentSessionId), item gets active-chat class after setSidebarActive() below */
                     return `<li class="sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${safeTitle}" onclick="if (!event.target.closest('.sidebar-item-menu') && !event.target.closest('.sidebar-item-rename-input') && !event.target.closest('.sidebar-item-save')) { loadSessionMessages(this.getAttribute('data-session-id')); setSidebarActive(this.getAttribute('data-session-id')); }">
                         <span class="sidebar-item-title">${displayTitle}</span>
                         <div class="sidebar-item-menu">
@@ -979,15 +982,22 @@
                         </div>
                     </li>`;
                 }).join('');
+                setSidebarActive(currentSessionId);
             } catch (e) {
                 console.error('Load sessions history error:', e);
                 listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
             }
         }
 
+        /**
+         * Set active chat highlight in sidebar (ChatGPT-style).
+         * active_session is currentSessionId (from sessionStorage); compare each item's data-session-id.
+         */
         function setSidebarActive(sessionId) {
             document.querySelectorAll('.sidebar-item').forEach(el => {
-                el.classList.toggle('active', el.getAttribute('data-session-id') === sessionId);
+                const isActive = el.getAttribute('data-session-id') === sessionId;
+                el.classList.toggle('active', isActive);
+                el.classList.toggle('active-chat', isActive);
             });
         }
 
@@ -1164,7 +1174,7 @@
                 }
                 const messages = await response.json();
                 currentSessionId = sessionId;
-                localStorage.setItem('sessionId', sessionId);
+                sessionStorage.setItem('sessionId', sessionId);
 
                 const messagesArea = document.getElementById('messagesArea');
                 const welcomeScreen = document.getElementById('welcomeScreen');
@@ -1707,14 +1717,16 @@
                     return;
                 }
 
+                // Send session_id when available (ChatGPT-style: continue session on refresh)
+                const chatPayload = { question };
+                if (currentSessionId) chatPayload.session_id = currentSessionId;
+
                 const response = await fetch('/api/user/chat', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({
-                        question
-                    }),
+                    body: JSON.stringify(chatPayload),
                     credentials: 'include'
                 });
 
@@ -1756,10 +1768,10 @@
                     setSidebarActive(sessionId);
                 }
                 
-                // Always update and store session_id from response
+                // Always update and store session_id from response (sessionStorage survives refresh, clears on tab close)
                 if (sessionId) {
                     currentSessionId = sessionId;
-                    localStorage.setItem('sessionId', sessionId);
+                    sessionStorage.setItem('sessionId', sessionId);
                     console.log('Session ID updated:', sessionId);
                 }
                 
@@ -1807,7 +1819,7 @@
                     const data = await response.json();
                     if (data.session_id) {
                         currentSessionId = data.session_id;
-                        localStorage.setItem('sessionId', data.session_id);
+                        sessionStorage.setItem('sessionId', data.session_id);
                         console.log('New session created:', data.session_id);
                     }
                 }
@@ -1918,7 +1930,15 @@
         // Initial health check and load session history for sidebar
         checkHealth();
         setInterval(checkHealth, 30000);
-        loadSessionsHistory();
+
+        // Page load: load sidebar, then restore current session if present (ChatGPT-style)
+        (async function initSession() {
+            await loadSessionsHistory();
+            if (currentSessionId) {
+                loadSessionMessages(currentSessionId);
+                setSidebarActive(currentSessionId);
+            }
+        })();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

@@ -61,6 +61,18 @@ def ensure_session_exists(db: Session, user_id: str) -> ChatSession:
     return get_or_create_active_session(db, user_id)
 
 
+def get_session_for_user(db: Session, session_id: str, user_id: str) -> ChatSession | None:
+    """
+    Return ChatSession if it exists and belongs to the user. Otherwise None.
+    Used for ChatGPT-style continuation: frontend sends session_id; backend validates ownership.
+    """
+    session = db.query(ChatSession).filter(
+        ChatSession.session_id == session_id,
+        ChatSession.user_id == user_id,
+    ).first()
+    return session
+
+
 def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
     """
     Get the most recent active session for a user, or create a new one if none exists.

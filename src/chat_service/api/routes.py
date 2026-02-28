@@ -44,8 +44,8 @@ async def chat(
 ):
     """
     Chat endpoint - KB + LLM = Answer (RAG Pipeline)
-    Uses get_or_create_active_session() to reuse existing active session or create new one.
-    Delegates to ChatService.
+    ChatGPT-style session: if payload.session_id sent and valid → continue that session;
+    else create new. Delegates to ChatService.
     """
     start_time = time.time()
     try:
@@ -61,17 +61,16 @@ async def chat(
                 detail="Authentication required. Use cookie or Authorization: Bearer token.",
             )
 
-        # Session will be handled by ChatService._ensure_session() using get_or_create_active_session()
-        # Frontend can optionally send session_id, but backend will use active session for user
+        # ChatGPT-style: frontend sends session_id (from sessionStorage) to continue session.
+        # If provided and valid → continue; else create new session.
         is_temporary = payload.get("is_temporary", False)
-        # user_id = authenticated email (from JWT); payload user_id ignored for auth
         user_id = current_user_id
-        
-        # session_id will be set by ChatService._ensure_session() based on active session
+        session_id_from_frontend = payload.get("session_id") or None
+
         query_create = schemas.QueryCreate(
             query_text=question,
             language=payload.get("language"),
-            session_id=None,  # Will be set by ChatService._ensure_session()
+            session_id=session_id_from_frontend,
             is_temporary=is_temporary,
             user_id=user_id,
         )
@@ -119,7 +118,7 @@ async def chat_query(
 ):
     """
     Chat query endpoint - same as POST /chat (RAG pipeline).
-    Uses get_or_create_active_session; first message creates session, all further reuse it.
+    Session: frontend sends session_id to continue; else backend creates new.
     """
     return await chat(
         payload=payload,

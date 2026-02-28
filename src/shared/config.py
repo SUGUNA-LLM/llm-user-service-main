@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     # Paths
     UPLOAD_DIR: str = "uploads"
     STATIC_DIR: str = "static"
+    # Upload limits (configurable via env MAX_UPLOAD_SIZE_MB)
+    MAX_UPLOAD_SIZE_MB: int = Field(10, ge=1, le=500, description="Max allowed file size in MB")
     
     # Cors
     CORS_ORIGINS: List[str] = ["*"]

@@ -163,10 +163,14 @@ class ChatService:
     def _ensure_session(self, payload: schemas.QueryCreate):
         """
         Ensure an active session exists for the user.
-        Reuses existing active session or creates a new one if none exists.
+        ChatGPT-style: if frontend sends session_id → continue that session (validate ownership).
+        If no session_id or invalid → create new session.
         """
         try:
-            from src.auth_service.application.session_service import get_or_create_active_session
+            from src.auth_service.application.session_service import (
+                get_session_for_user,
+                create_new_session,
+            )
 
             user_id = payload.user_id
             if not user_id:
@@ -175,11 +179,21 @@ class ChatService:
                     detail="Authentication required. Missing user_id (email).",
                 )
 
-            # Get or create active session for this user
-            active_session = get_or_create_active_session(self.db, user_id)
-            payload.session_id = active_session.session_id
+            # Frontend sends session_id to continue a session (survives refresh via sessionStorage)
+            candidate_id = (payload.session_id or "").strip()
+            if candidate_id:
+                existing = get_session_for_user(self.db, candidate_id, user_id)
+                if existing:
+                    payload.session_id = existing.session_id
+                    logger.info(f"Continuing session {payload.session_id} for user {user_id}")
+                    return
 
-            logger.info(f"Using session {payload.session_id} for user {user_id}")
+            # No session_id sent, or invalid/unauthorized → create new session
+            new_session = create_new_session(self.db, user_id)
+            payload.session_id = new_session.session_id
+            logger.info(f"Created new session {payload.session_id} for user {user_id}")
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Failed to ensure session: {e}", exc_info=True)
             # Fallback: generate a new session_id if service fails

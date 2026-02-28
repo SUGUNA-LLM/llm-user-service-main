@@ -28,6 +28,38 @@ def _ensure_upload_dir():
     Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
 
+def validate_file_size(file: UploadFile, max_mb: Optional[float] = None) -> None:
+    """
+    Validate uploaded file size before saving. Rejects files larger than max_mb.
+    Uses seek/tell on the underlying file when possible to avoid reading content.
+    Raises HTTPException 413 (Payload Too Large) when file exceeds limit.
+    """
+    limit_mb = max_mb if max_mb is not None else getattr(settings, "MAX_UPLOAD_SIZE_MB", 10)
+    try:
+        if file.file.seekable():
+            file.file.seek(0, 2)
+            size_bytes = file.file.tell()
+            file.file.seek(0)
+        else:
+            # Fallback: no size check if stream not seekable (e.g. chunked upload)
+            logger.warning("Upload file not seekable; skipping size validation")
+            return
+    except Exception as e:
+        logger.warning("Could not get file size for validation: %s", e)
+        return
+
+    size_mb = size_bytes / (1024 * 1024)
+    if size_mb > limit_mb:
+        logger.warning(
+            "Upload rejected: file too large (%.2f MB > %s MB limit), filename=%s",
+            size_mb, limit_mb, file.filename or "unnamed",
+        )
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size is {limit_mb} MB.",
+        )
+
+
 @router.post("/upload", response_model=schemas.FileUploadOut)
 def upload_file_with_folder(
     file: UploadFile = File(...),
@@ -48,7 +80,8 @@ def upload_file_with_folder(
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
     user_id = current_user_email
 
-    user_id = current_user_email or "anonymous"
+    # Validate file size before saving (rejects with 413 if over MAX_UPLOAD_SIZE_MB, default 10 MB)
+    validate_file_size(file)
 
     _ensure_upload_dir()
     # Create per-user folder under UPLOAD_DIR so files are organized by user_id (email-based).
@@ -56,9 +89,6 @@ def upload_file_with_folder(
     safe_user_dir = "".join(ch if ch.isalnum() else "_" for ch in user_id)
 
     user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir)
-
-    user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir or "anonymous")
-
     Path(user_upload_dir).mkdir(parents=True, exist_ok=True)
 
     safe_name = file.filename or "unnamed"
@@ -107,13 +137,15 @@ def record_upload_metadata(
 ):
     """
     Record upload metadata (e.g. when file is stored by another service).
-    user_id is taken from authenticated email (JWT); if not authenticated, from payload for server-to-server.
+    user_id is taken from authenticated email (JWT) only; authentication required.
     Body: file_path (required), session_id (optional), folder_assignment, file_type, tags, content_preview.
     """
-    user_id = current_user_email or payload.get("user_id")
+    if not current_user_email:
+        raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
+    user_id = current_user_email
     file_path = payload.get("file_path")
-    if not user_id or not file_path:
-        raise HTTPException(status_code=400, detail="Authentication or payload user_id, and file_path are required")
+    if not file_path:
+        raise HTTPException(status_code=400, detail="file_path is required")
     folder_assignment = payload.get("folder_assignment")
     tags = payload.get("tags") or []
     content_preview = payload.get("content_preview")
