@@ -43,22 +43,22 @@ def upload_file_with_folder(
     Tags are extracted from content and merged with provided tags.
     user_id in DB is set from authenticated email (JWT); no client-supplied user_id.
     """
-<<<<<<< HEAD
+
     if not current_user_email:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
     user_id = current_user_email
-=======
+
     user_id = current_user_email or "anonymous"
->>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
+
     _ensure_upload_dir()
     # Create per-user folder under UPLOAD_DIR so files are organized by user_id (email-based).
     # This keeps all uploads grouped per user while still using the same root uploads/ directory.
     safe_user_dir = "".join(ch if ch.isalnum() else "_" for ch in user_id)
-<<<<<<< HEAD
+
     user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir)
-=======
+
     user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir or "anonymous")
->>>>>>> e8b3a0c404b177984ca3356582fc23332a05a052
+
     Path(user_upload_dir).mkdir(parents=True, exist_ok=True)
 
     safe_name = file.filename or "unnamed"
