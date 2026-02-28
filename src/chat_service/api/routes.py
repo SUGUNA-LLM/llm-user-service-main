@@ -338,13 +338,20 @@ async def chat_edit(
     current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Edit user question and regenerate answer. Updates same user_queries and query_responses rows;
-    chat_messages links unchanged. Router delegates to service (no DB logic here).
+    Edit user question and regenerate answer. Flow: edit_query (commit) -> hide_future_messages (commit)
+    -> regenerate_response (update same query_responses row). No new tables; chat_messages links unchanged.
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
     service = ChatService(db, embedding_model)
-    service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
+    # 1. Update user_queries row: query_text + metadata.edited = true; commit in crud
+    query_row = service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
+    session_id = (query_row and query_row.session_id) or ""
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Query has no session")
+    # 2. Mark all messages after this query in session as hidden (no physical delete)
+    service.hide_future_messages(session_id, data.query_id, current_user_id)
+    # 3. Regenerate answer for edited query; update existing query_responses row
     result = await service.regenerate_response(
         data.query_id,
         reranking_enabled=reranking_enabled,

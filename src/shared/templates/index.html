@@ -463,40 +463,34 @@
             cursor: not-allowed;
         }
 
-        /* Loading Indicator */
-        .loading-dots {
-            display: inline-flex;
-            gap: 4px;
-            padding: 10px 0;
+        /* Thinking indicator (ChatGPT-style): text-based, no dots. Fade-in + pulse + border glow + text fade wave. */
+        .message.thinking-indicator {
+            animation: thinking-fade-in 0.35s ease-out forwards;
         }
-
-        .loading-dots span {
-            width: 8px;
-            height: 8px;
-            background: #8e8ea0;
-            border-radius: 50%;
-            animation: bounce 1.4s infinite ease-in-out both;
+        .message.thinking-indicator .message-content {
+            border-left: 3px solid rgba(25, 195, 125, 0.35);
+            animation: thinking-pulse-glow 2s ease-in-out 0.4s infinite, thinking-border-glow 2.5s ease-in-out 0.4s infinite;
         }
-
-        .loading-dots span:nth-child(1) {
-            animation-delay: -0.32s;
+        .thinking-text {
+            color: #9ca3af;
+            font-size: 0.95em;
+            animation: thinking-fade-wave 2.2s ease-in-out 0.4s infinite;
         }
-
-        .loading-dots span:nth-child(2) {
-            animation-delay: -0.16s;
+        @keyframes thinking-fade-in {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
         }
-
-        @keyframes bounce {
-
-            0%,
-            80%,
-            100% {
-                transform: scale(0);
-            }
-
-            40% {
-                transform: scale(1);
-            }
+        @keyframes thinking-pulse-glow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.88; }
+        }
+        @keyframes thinking-fade-wave {
+            0%, 100% { opacity: 0.9; }
+            50% { opacity: 1; }
+        }
+        @keyframes thinking-border-glow {
+            0%, 100% { border-left-color: rgba(25, 195, 125, 0.35); }
+            50% { border-left-color: rgba(25, 195, 125, 0.65); }
         }
 
         /* File Upload */
@@ -636,6 +630,28 @@
             display: flex;
             flex-direction: column;
             overflow: hidden;
+            transition: width 0.25s ease, min-width 0.25s ease, transform 0.25s ease;
+        }
+        /* Desktop: when closed, collapse sidebar smoothly */
+        .sidebar.closed {
+            width: 0;
+            min-width: 0;
+            border-right-width: 0;
+            overflow: hidden;
+        }
+        /* Overlay for mobile: click outside sidebar to close (ChatGPT-style) */
+        .sidebar-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.4);
+            z-index: 199;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        .sidebar-overlay.visible {
+            display: block;
+            opacity: 1;
         }
 
         .sidebar-header {
@@ -701,6 +717,12 @@
             color: #ececf1;
             background: #565869;
             opacity: 1;
+        }
+        .sidebar-item-menu-btn svg {
+            display: block;
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
         }
 
         .sidebar-item-dropdown {
@@ -781,17 +803,30 @@
         }
 
         .sidebar-toggle {
-            display: none;
-            background: transparent;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #34373c;
             border: 1px solid #565869;
-            color: white;
-            padding: 6px 10px;
-            border-radius: 6px;
+            color: #ececf1;
+            padding: 8px 10px;
+            border-radius: 8px;
             cursor: pointer;
             margin-left: 8px;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+        .sidebar-toggle:hover {
+            background: #40414f;
+            border-color: #6e6e80;
+        }
+        .sidebar-toggle svg {
+            display: block;
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
         }
 
-        /* Responsive */
+        /* Responsive: mobile sidebar slides in from left, overlay for click-outside */
         @media (max-width: 768px) {
             .message {
                 max-width: 100%;
@@ -816,16 +851,18 @@
                 top: 0;
                 bottom: 0;
                 z-index: 200;
+                width: 260px !important;
+                min-width: 260px !important;
                 transform: translateX(-100%);
-                transition: transform 0.2s;
+                transition: transform 0.25s ease;
             }
 
             .sidebar.open {
                 transform: translateX(0);
             }
 
-            .sidebar-toggle {
-                display: inline-block;
+            .sidebar.closed {
+                transform: translateX(-100%);
             }
         }
     </style>
@@ -834,7 +871,9 @@
 <body>
     <!-- Header -->
     <div class="header">
-        <button class="sidebar-toggle" onclick="toggleSidebar()" title="Chat history">☰</button>
+        <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" title="Chat history" aria-label="Toggle chat history sidebar">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z" fill="currentColor"/></svg>
+        </button>
         <h1>🧾 Tax Assistant</h1>
         <div class="header-actions">
             <button class="btn-header" onclick="newChat()">➕ New Chat</button>
@@ -844,7 +883,7 @@
     </div>
 
     <div class="app-layout">
-        <!-- History Sidebar -->
+        <!-- History Sidebar: open/closed state via .open / .closed; toggle with hamburger -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
@@ -853,6 +892,8 @@
                 <li class="sidebar-empty">Loading…</li>
             </ul>
         </aside>
+        <!-- Overlay (mobile): visible when sidebar open; click to close -->
+        <div class="sidebar-overlay" id="sidebarOverlay" onclick="setSidebarOpen(false)" aria-hidden="true"></div>
 
         <!-- Main Chat Container -->
         <div class="chat-container">
@@ -930,6 +971,16 @@
         // active_session for sidebar highlight: currentSessionId; compare with each item's data-session-id
         let currentSessionId = sessionStorage.getItem('sessionId') || null;
 
+        // Sidebar open/close state (ChatGPT-style). Persisted in sessionStorage; desktop default open, mobile default closed.
+        let sidebarOpen = (function () {
+            const stored = sessionStorage.getItem('sidebarOpen');
+            if (stored !== null) return stored !== 'false';
+            return window.innerWidth > 768;
+        })();
+
+        // Thinking state: true while waiting for chat API response; used to show thinking bubble
+        let isGenerating = false;
+
         // Session history: store session_id in frontend state only (no local DB)
         const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
         const SESSION_MESSAGES_URL = (sid) => `/api/user/sessions/${encodeURIComponent(sid)}/messages`;
@@ -940,10 +991,33 @@
             localStorage.setItem('userId', currentUserId);
         }
 
-        function toggleSidebar() {
+        /**
+         * Set sidebar open/closed. If sidebarOpen → add "open", else add "closed".
+         * Persists to sessionStorage; updates overlay on mobile (click outside to close).
+         */
+        function setSidebarOpen(open) {
+            sidebarOpen = !!open;
+            sessionStorage.setItem('sidebarOpen', String(sidebarOpen));
             const sidebar = document.getElementById('sidebar');
-            if (sidebar) sidebar.classList.toggle('open');
+            const overlay = document.getElementById('sidebarOverlay');
+            if (sidebar) {
+                sidebar.classList.toggle('open', sidebarOpen);
+                sidebar.classList.toggle('closed', !sidebarOpen);
+            }
+            if (overlay) overlay.classList.toggle('visible', sidebarOpen && window.innerWidth <= 768);
         }
+
+        /** Toggle sidebar visibility (hamburger click). */
+        function toggleSidebar() {
+            setSidebarOpen(!sidebarOpen);
+        }
+
+        // Apply initial sidebar state on load (restore from sessionStorage or desktop/mobile default)
+        setSidebarOpen(sidebarOpen);
+
+        window.addEventListener('resize', function () {
+            setSidebarOpen(sidebarOpen);
+        });
 
         /**
          * Load chat history for sidebar: GET /sessions/history.
@@ -975,7 +1049,7 @@
                     return `<li class="sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${safeTitle}" onclick="if (!event.target.closest('.sidebar-item-menu') && !event.target.closest('.sidebar-item-rename-input') && !event.target.closest('.sidebar-item-save')) { loadSessionMessages(this.getAttribute('data-session-id')); setSidebarActive(this.getAttribute('data-session-id')); }">
                         <span class="sidebar-item-title">${displayTitle}</span>
                         <div class="sidebar-item-menu">
-                            <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                            <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button>
                             <div class="sidebar-item-dropdown">
                                 <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
                             </div>
@@ -1088,7 +1162,7 @@
                 li.innerHTML = `
                     <span class="sidebar-item-title">${escapeHtml(newTitle)}</span>
                     <div class="sidebar-item-menu">
-                        <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                        <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button>
                         <div class="sidebar-item-dropdown">
                             <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
                         </div>
@@ -1114,7 +1188,7 @@
             li.innerHTML = `
                 <span class="sidebar-item-title">${escapeHtml(previousTitle || 'New chat')}</span>
                 <div class="sidebar-item-menu">
-                    <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button>
+                    <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button>
                     <div class="sidebar-item-dropdown">
                         <div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div>
                     </div>
@@ -1141,7 +1215,7 @@
             li.className = 'sidebar-item';
             li.setAttribute('data-session-id', sessionId);
             li.setAttribute('data-title', safeTitle);
-            li.innerHTML = `<span class="sidebar-item-title">${escapeHtml(title)}</span><div class="sidebar-item-menu"><button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)">&#8942;</button><div class="sidebar-item-dropdown"><div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div></div></div>`;
+            li.innerHTML = `<span class="sidebar-item-title">${escapeHtml(title)}</span><div class="sidebar-item-menu"><button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button><div class="sidebar-item-dropdown"><div class="sidebar-item-dropdown-option" onclick="event.stopPropagation(); closeSessionMenus(); startRenameSession(this.closest('li'))">Rename</div></div></div>`;
             li.onclick = function (e) {
                 if (!e.target.closest('.sidebar-item-menu') && !e.target.closest('.sidebar-item-rename-input') && !e.target.closest('.sidebar-item-save')) {
                     loadSessionMessages(sessionId);
@@ -1340,6 +1414,18 @@
                         messageHistory[userIdx].content = newText;
                         messageHistory[userIdx].isEdited = true;
                     }
+                    // Remove future messages from UI (backend marked them hidden; no full reload)
+                    if (assistantMsg) {
+                        let next = assistantMsg.nextElementSibling;
+                        while (next) {
+                            const toRemove = next;
+                            next = next.nextElementSibling;
+                            toRemove.remove();
+                        }
+                    }
+                    // Trim messageHistory to match visible messages (keep only up to this assistant reply)
+                    const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && m.queryId == queryId);
+                    if (asstIdx !== -1 && messageHistory.length > asstIdx + 1) messageHistory.splice(asstIdx + 1);
                 } catch (e) {
                     alert('Edit request failed: ' + (e.message || 'Network error'));
                 } finally {
@@ -1631,6 +1717,7 @@
             return out.join('\n');
         }
 
+        /** Show thinking bubble (ChatGPT-style). Replaced by real answer when response arrives. */
         function showLoading() {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
@@ -1640,22 +1727,25 @@
             }
 
             const loadingDiv = document.createElement('div');
-            loadingDiv.className = 'message assistant';
+            loadingDiv.className = 'message assistant thinking-indicator';
             loadingDiv.id = 'loadingMessage';
             loadingDiv.innerHTML = `
                 <div class="message-content">
-                    <div class="loading-dots">
-                        <span></span>
-                        <span></span>
-                        <span></span>
-                    </div>
+                    <div class="thinking-text">Sending...</div>
                 </div>
             `;
 
             messagesArea.appendChild(loadingDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
+
+            // After a short pause, switch to "Thinking your query..." (sending → thinking phase)
+            setTimeout(function () {
+                const el = document.querySelector('#loadingMessage .thinking-text');
+                if (el) el.textContent = 'Thinking your query...';
+            }, 600);
         }
 
+        /** Remove thinking bubble; call before adding the actual assistant message. */
         function removeLoading() {
             const loading = document.getElementById('loadingMessage');
             if (loading) {
@@ -1685,7 +1775,7 @@
             sendBtn.disabled = true;
             sendBtn.textContent = 'Sending...';
 
-            // Show loading
+            isGenerating = true;
             showLoading();
 
             let uploadResult = { uploaded: 0, failed: 0, errors: [] };
@@ -1703,6 +1793,7 @@
 
                 // When user sent only files (no question), show upload result and skip chat API.
                 if (!question && files.length > 0) {
+                    isGenerating = false;
                     removeLoading();
                     let uploadMsg;
                     if (uploadResult.uploaded > 0 && uploadResult.failed === 0) {
@@ -1739,6 +1830,7 @@
                     throw new Error("Server returned invalid JSON");
                 }
 
+                isGenerating = false;
                 removeLoading();
 
                 if (data.status === "error") {
@@ -1792,6 +1884,7 @@
                 if (sessionId) setSidebarActive(sessionId);
 
             } catch (error) {
+                isGenerating = false;
                 removeLoading();
                 addMessage('assistant', `Error: ${error.message || 'Failed to get response'}`);
             } finally {

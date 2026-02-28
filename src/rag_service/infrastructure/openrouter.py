@@ -17,6 +17,10 @@ INITIAL_RETRY_DELAY = 2  # seconds - increased initial delay
 MAX_RETRY_DELAY = 15  # seconds - increased max delay
 RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504]  # Rate limit, server errors, gateway errors
 
+# Dynamic max token control (enterprise: fit response within model context)
+MAX_MODEL_TOKENS = 8000
+SAFETY_BUFFER = 1000
+
 
 def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: int = 30) -> Dict[str, Any]:
     """Call OpenRouter API with the given prompt."""
@@ -146,9 +150,13 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # Add user message
     messages.append({"role": "user", "content": user_content})
     
-    # Set max_tokens within available credits (user has 1976 tokens available)
-    # Reduced from 2000/2500 to 1800/1900 to stay within credit limit
-    max_tokens = 1900 if question_lang == "tamil" else 1800
+    # Dynamic max token control: reserve space for prompt and cap response within model limit
+    base_tokens = 1600 if question_lang == "tamil" else 1700
+    approx_prompt_tokens = len(prompt_text) // 4
+    if approx_prompt_tokens + base_tokens > MAX_MODEL_TOKENS - SAFETY_BUFFER:
+        max_tokens = max(1000, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
+    else:
+        max_tokens = base_tokens
     
     data = {
         "model": model,

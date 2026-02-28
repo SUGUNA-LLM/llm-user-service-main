@@ -326,12 +326,74 @@ def get_chat_messages_by_session(db: Session, session_id: str, favourites_only: 
     return q.order_by(desc(models.ChatMessage.created_at)).limit(limit).all()
 
 
+def get_chat_message_by_session_and_query(
+    db: Session, session_id: str, query_id: int
+) -> Optional[models.ChatMessage]:
+    """Return the single chat_message row for this session + query (for edit flow ordering)."""
+    return (
+        db.query(models.ChatMessage)
+        .filter(
+            models.ChatMessage.session_id == session_id,
+            models.ChatMessage.query_id == query_id,
+        )
+        .first()
+    )
+
+
+def set_message_metadata_merge(db: Session, message_id: int, merge: dict) -> Optional[models.ChatMessage]:
+    """Merge merge dict into message.message_metadata (e.g. {"hidden": True}). Commit immediately."""
+    msg = get_chat_message_by_id(db, message_id)
+    if not msg:
+        return None
+    current = (msg.message_metadata or {}) if isinstance(msg.message_metadata, dict) else {}
+    current.update(merge)
+    msg.message_metadata = current
+    db.commit()
+    db.refresh(msg)
+    return msg
+
+
+def hide_messages_after_query(db: Session, session_id: str, query_id: int) -> int:
+    """
+    Find all chat_messages in session after the message for query_id (by created_at).
+    Set metadata.hidden = true on each; do not delete. Returns count of messages updated.
+    Commits once after all updates to avoid orphaned state.
+    """
+    from sqlalchemy import asc
+
+    pivot_msg = get_chat_message_by_session_and_query(db, session_id, query_id)
+    if not pivot_msg:
+        return 0
+    pivot_created = pivot_msg.created_at
+
+    # All messages in this session with created_at > pivot (strictly after)
+    future = (
+        db.query(models.ChatMessage)
+        .filter(
+            models.ChatMessage.session_id == session_id,
+            models.ChatMessage.created_at > pivot_created,
+        )
+        .order_by(asc(models.ChatMessage.created_at))
+        .all()
+    )
+    for msg in future:
+        current = (msg.message_metadata or {}) if isinstance(msg.message_metadata, dict) else {}
+        current["hidden"] = True
+        msg.message_metadata = current
+    if future:
+        db.commit()
+        for m in future:
+            db.refresh(m)
+    return len(future)
+
+
 def get_session_messages_joined(
-    db: Session, session_id: str, limit: int = 500
+    db: Session, session_id: str, limit: int = 500, exclude_hidden: bool = False
 ) -> List[dict]:
     """
     Return full conversation for a session: join chat_messages, user_queries, query_responses.
-    Order by message created_at ASC. Each item: query_text, response_text, created_at, message_id, query_id, response_id, etc.
+    Order by message created_at ASC. Each item: query_text, response_text, created_at, message_id, query_id, response_id, message_metadata, etc.
+    When exclude_hidden=True, messages with metadata.hidden=true are omitted (for visible context / LLM).
     """
     from sqlalchemy import asc
 
@@ -341,6 +403,7 @@ def get_session_messages_joined(
             models.ChatMessage.created_at,
             models.ChatMessage.react,
             models.ChatMessage.feedback,
+            models.ChatMessage.message_metadata.label("message_metadata"),
             models.UserQuery.id.label("query_id"),
             models.UserQuery.query_text,
             models.UserQuery.query_metadata,
@@ -353,11 +416,15 @@ def get_session_messages_joined(
         .join(models.QueryResponse, models.ChatMessage.response_id == models.QueryResponse.id)
         .filter(models.ChatMessage.session_id == session_id)
         .order_by(asc(models.ChatMessage.created_at))
-        .limit(limit)
+        .limit(limit * 2 if exclude_hidden else limit)
         .all()
     )
-    return [
-        {
+    out = []
+    for r in rows:
+        meta = r.message_metadata if isinstance(r.message_metadata, dict) else {}
+        if exclude_hidden and meta.get("hidden") is True:
+            continue
+        out.append({
             "message_id": r.message_id,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "react": _normalize_react(r.react),
@@ -369,9 +436,11 @@ def get_session_messages_joined(
             "response_id": r.response_id,
             "response_text": r.response_text,
             "response_created_at": r.response_created_at.isoformat() if r.response_created_at else None,
-        }
-        for r in rows
-    ]
+            "message_metadata": meta,
+        })
+        if len(out) >= limit:
+            break
+    return out
 
 
 def get_favourites_by_user(db: Session, user_id: str, limit: int = 100) -> List[models.ChatMessage]:

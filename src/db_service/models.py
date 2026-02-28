@@ -70,6 +70,8 @@ class ChatMessage(Base):
     react = Column(String(20), default="no_react", nullable=False, index=True)  # Single emoji reaction; "no_react" = none
     tags = Column(JSON, nullable=True, index=True)  # JSON array of tags (e.g., ["important", "tax"])
     feedback = Column(String(10), nullable=True)  # 'up', 'down', or null for user feedback
+    # JSON metadata: {"hidden": true} when message is after an edited query (no physical delete). Column name "metadata" in DB.
+    message_metadata = Column("metadata", JSON, nullable=True)
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
 
 

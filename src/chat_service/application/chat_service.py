@@ -475,7 +475,7 @@ class ChatService:
     def edit_query(self, query_id: int, new_text: str, user_id: str) -> Optional[models.UserQuery]:
         """
         Update the same user_queries row: set query_text and metadata {"edited": True}.
-        Verifies the query's session belongs to user_id. Commits in crud.
+        Verifies the query's session belongs to user_id. Commits in crud immediately.
         """
         query_row = crud.get_query_by_id(self.db, query_id)
         if not query_row:
@@ -488,6 +488,25 @@ class ChatService:
             raise HTTPException(status_code=400, detail="Question text cannot be empty")
         return crud.update_query_text_and_metadata(
             self.db, query_id, new_text, metadata_merge={"edited": True}
+        )
+
+    def hide_future_messages(self, session_id: str, query_id: int, user_id: str) -> int:
+        """
+        Find all chat_messages in session after the message for query_id; set metadata.hidden = true.
+        No physical delete; keeps history safe. Verifies session belongs to user. Returns count hidden.
+        """
+        session = crud.get_chat_session_by_session_id(self.db, session_id)
+        if not session or session.user_id != user_id:
+            raise HTTPException(status_code=403, detail="You can only edit your own sessions")
+        return crud.hide_messages_after_query(self.db, session_id, query_id)
+
+    def get_visible_context(self, session_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+        """
+        Return conversation for session excluding messages with metadata.hidden = true.
+        Use for LLM context and for API so hidden messages are not sent to client.
+        """
+        return crud.get_session_messages_joined(
+            self.db, session_id, limit=limit, exclude_hidden=True
         )
 
     async def regenerate_response(
@@ -604,8 +623,13 @@ class ChatService:
         return out
 
     def get_session_messages(self, session_id: str, limit: int = 500) -> List[Dict[str, Any]]:
-        """Return full conversation for session: join user_queries + query_responses, order by time ASC."""
-        return crud.get_session_messages_joined(self.db, session_id, limit=limit)
+        """
+        Return visible conversation for session (excludes messages with metadata.hidden = true).
+        Join user_queries + query_responses, order by time ASC. Hidden messages not sent to frontend.
+        """
+        return crud.get_session_messages_joined(
+            self.db, session_id, limit=limit, exclude_hidden=True
+        )
 
     def update_session_title(self, session_id: str, title: str, user_id: str) -> bool:
         """

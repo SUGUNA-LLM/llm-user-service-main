@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # Search / Retrieval
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     EXPECTED_EMBEDDING_DIM: int = 384
-    MAX_CONTEXT_CHARS: int = 10000
+    MAX_CONTEXT_CHARS: int = 6000
     QUERY_EXPANSION_STRATEGY: str = "hybrid"
     
     # Reranking
