@@ -124,19 +124,34 @@ class UserQuery(Base):
 
 
 class QueryResponse(Base):
-    
+
     __tablename__ = "query_responses"
 
     id = Column(Integer, primary_key=True, index=True)
-    query_id = Column(Integer, ForeignKey("user_queries.id"), nullable=True)
+    # Link to user_queries; cascade delete so orphaned responses are not left behind
+    query_id = Column(
+        Integer,
+        ForeignKey("user_queries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     response_text = Column(Text, nullable=False)
+
+    # Retrieval / timing / model metadata
     retrieved_context_ids = Column(ARRAY(Integer), nullable=True)
     llm_model = Column(String(100), nullable=True)
     latency_ms = Column(Integer, nullable=True)
+
+    # JSON payloads for tags, multilingual content and extra metadata
     tags = Column(JSON, nullable=True)  # JSON array of tags
     language_response = Column(JSON, nullable=True)  # {"english": "", "tamil": ""}
-    created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)
     response_metadata = Column(JSON, nullable=True)
+
+    # Use timezone-aware timestamp for safer production usage
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
 class Session(Base):

@@ -108,81 +108,22 @@ def init_app_state(app: FastAPI):
         app.state.HYBRID_RETRIEVAL_AVAILABLE = False
     
     # LLM configuration via Settings
-    
     app.state.OPENROUTER_API_KEY = settings.OPENROUTER_API_KEY
     app.state.OPENROUTER_MODEL = settings.OPENROUTER_MODEL
     
-    # LLM availability check
+    # LLM availability config (no strict startup test; rely on runtime + background monitor)
     app.state.LLM_AVAILABLE = False
     app.state.LLM_STATUS = "Unknown"
     app.state.LLM_MODEL_NAME = settings.OPENROUTER_MODEL
-    
+
     if settings.OPENROUTER_API_KEY:
-        try:
-            # Test LLM connection with a simple request
-            # Increased timeout to accommodate retries (5 retries * ~3s avg = ~15s, so 20s timeout)
-            logger.info(f"🔄 Testing LLM connection with model: {settings.OPENROUTER_MODEL}")
-            from src.rag_service.infrastructure.openrouter import call_openrouter_chat
-            test_result = call_openrouter_chat(
-                "test", 
-                settings.OPENROUTER_API_KEY, 
-                settings.OPENROUTER_MODEL,
-                timeout=20  # Increased from 5 to accommodate retries
-            )
-            if test_result and test_result.get("content"):
-                app.state.LLM_AVAILABLE = True
-                app.state.LLM_STATUS = "Available"
-                app.state.LLM_MODEL_NAME = test_result.get("model", settings.OPENROUTER_MODEL)
-                logger.info(f"✅ LLM model '{app.state.LLM_MODEL_NAME}' is available and working")
-            else:
-                app.state.LLM_STATUS = "API Error - Empty Response"
-                logger.warning("⚠️ LLM API returned empty response. Service will still attempt to use LLM on actual requests.")
-        except ImportError as e:
-            app.state.LLM_STATUS = "Module Error"
-            logger.warning(f"⚠️ LLM module not available: {e}")
-        except Exception as e:
-            error_msg = str(e)
-            # Extract detailed error information
-            if "OpenRouter API error 503" in error_msg or "503" in error_msg:
-                app.state.LLM_STATUS = "Service Temporarily Unavailable"
-                logger.warning(
-                    f"⚠️ LLM startup test failed: OpenRouter API returned 503 (Service Unavailable). "
-                    f"This is usually temporary. The service will still work and retry on actual requests. "
-                    f"Model: {settings.OPENROUTER_MODEL}"
-                )
-            elif "401" in error_msg or "User not found" in error_msg:
-                app.state.LLM_STATUS = "Invalid API Key (401)"
-                logger.warning(
-                    "⚠️ LLM startup test failed: OpenRouter returned 401 (invalid or expired API key). "
-                    "Set a valid OPENROUTER_API_KEY in .env from https://openrouter.ai/keys. "
-                    "Service will still attempt to use LLM on actual requests."
-                )
-            elif "OpenRouter API error" in error_msg:
-                # Extract status code from error message
-                status_code = "Unknown"
-                if "error" in error_msg.lower():
-                    parts = error_msg.split("error")
-                    if len(parts) > 1:
-                        status_code = parts[1].split(":")[0].strip()
-                app.state.LLM_STATUS = f"API Error ({status_code})"
-                logger.warning(
-                    f"⚠️ LLM startup test failed: {error_msg[:200]}. "
-                    f"Service will still attempt to use LLM on actual requests with retry logic."
-                )
-            elif "timeout" in error_msg.lower():
-                app.state.LLM_STATUS = "Connection Timeout"
-                logger.warning(
-                    f"⚠️ LLM startup test timed out. This may be due to network issues or OpenRouter being slow. "
-                    f"Service will still work and retry on actual requests."
-                )
-            else:
-                app.state.LLM_STATUS = f"Connection Error"
-                logger.warning(
-                    f"⚠️ LLM startup test failed: {error_msg[:200]}. "
-                    f"Service will still attempt to use LLM on actual requests."
-                )
-            # Don't fail startup if LLM test fails - actual requests will retry independently
-            logger.info("ℹ️ Note: LLM features will still be attempted on actual API calls with automatic retries.")
+        # Treat LLM as configured and tentatively available; actual calls handle retries/errors.
+        app.state.LLM_AVAILABLE = True
+        app.state.LLM_STATUS = "Configured (startup test skipped)"
+        logger.info(
+            f"🔧 LLM configured with model '{settings.OPENROUTER_MODEL}'. "
+            f"Startup connectivity test is skipped; availability will be verified at runtime."
+        )
     else:
         app.state.LLM_STATUS = "API Key Missing"
         logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM features will be disabled.")
@@ -265,16 +206,25 @@ async def lifespan(app: FastAPI):
                     tables_found.append(table)
                 else:
                     tables_missing.append(table)
-                    # Create sessions table if missing
+                    # Auto-create critical tables if missing using SQLAlchemy models
+                    model_cls = None
                     if table == "sessions":
+                        model_cls = models.Session
+                    elif table == "user_queries":
+                        model_cls = models.UserQuery
+                    elif table == "query_responses":
+                        model_cls = models.QueryResponse
+                    elif table == "document_chunks":
+                        model_cls = models.DocumentChunk
+
+                    if model_cls is not None:
                         try:
-                            from src.infrastructure.models import Session
-                            Session.__table__.create(bind=engine, checkfirst=True)
+                            model_cls.__table__.create(bind=engine, checkfirst=True)
                             logger.info(f"✅ Created table: {table}")
                             tables_found.append(table)
                             tables_missing.remove(table)
                         except Exception as e:
-                            logger.error(f"❌ Failed to create {table}: {e}")
+                            logger.error(f"❌ Failed to create table {table}: {e}")
 
             # Log table status in a single batch
             for table in tables_found:
@@ -497,10 +447,8 @@ def health(request: Request):
     state.DB_AVAILABLE = database_connected
     state.VECTORSTORE_INITIALIZED = vectorstore_initialized
     
-    # Determine overall status
-    status = "healthy"
-    if not database_connected or not vectorstore_initialized:
-        status = "degraded"
+    # Determine overall status (do not mark degraded just because vectorstore is empty)
+    status = "healthy" if database_connected else "degraded"
     
     return {
         "status": status,
@@ -559,23 +507,24 @@ def history_api(db: Session = Depends(get_db)):
     """Get recent query history with KB/LLM contributions and statistics."""
     from sqlalchemy import func, distinct
     from datetime import datetime, timedelta
-    
-    # Get recent queries with their responses
-    cutoff_time = datetime.utcnow() - timedelta(hours=24)
-    
+
+    # Show last 7 days so query_responses data displays (was 24h only)
+    history_hours = 24 * 7  # 168 hours = 7 days
+    cutoff_time = datetime.utcnow() - timedelta(hours=history_hours)
+
     queries = (
         db.query(models.UserQuery)
         .filter(models.UserQuery.created_at >= cutoff_time)
         .order_by(models.UserQuery.created_at.desc())
-        .limit(100)
+        .limit(500)
         .all()
     )
-    
-    # Calculate statistics
+
+    # Calculate statistics (same window)
     total_queries = db.query(func.count(models.UserQuery.id)).filter(
         models.UserQuery.created_at >= cutoff_time
     ).scalar() or 0
-    
+
     total_responses = db.query(func.count(models.QueryResponse.id)).filter(
         models.QueryResponse.created_at >= cutoff_time
     ).scalar() or 0

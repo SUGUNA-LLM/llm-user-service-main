@@ -963,10 +963,8 @@
             const listEl = document.getElementById('sidebarSessions');
             if (!listEl) return;
             try {
-                const userId = currentUserId || 'anonymous';
                 const response = await fetch(SESSIONS_HISTORY_URL, {
                     method: 'GET',
-                    headers: { 'X-User-ID': userId },
                     credentials: 'include'
                 });
                 if (!response.ok) {
@@ -1083,7 +1081,7 @@
             try {
                 const response = await fetch(`/api/user/sessions/${encodeURIComponent(sessionId)}/history`, {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json', 'X-User-ID': currentUserId || 'anonymous' },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ title: newTitle }),
                     credentials: 'include'
                 });
@@ -1890,25 +1888,43 @@
                 const response = await fetch('/health');
                 const data = await response.json();
 
-                // Update status indicators
-                updateStatusIndicator('dbStatus', data.vectorstore_initialized && data.database_connected);
-                updateStatusIndicator('llmStatus', data.llm_available);
-                updateStatusIndicator('expansionStatus', data.query_expansion_available);
-                updateStatusIndicator('rerankStatus', data.reranking_available);
+                // Database:
+                // - green : DB connected
+                // - red   : DB not connected
+                const dbHealthy = !!data.database_connected;
+                updateStatusIndicator('dbStatus', dbHealthy, false);
+
+                // LLM API:
+                // - green : API key configured (runtime will handle retries/errors)
+                // - red   : no API key configured
+                const llmHealthy = !!data.llm_configured || !!data.llm_available;
+                const llmDegraded = false;
+                updateStatusIndicator('llmStatus', llmHealthy, llmDegraded);
+
+                // Query expansion & reranking: simple on/off for now
+                updateStatusIndicator('expansionStatus', !!data.query_expansion_available, false);
+                updateStatusIndicator('rerankStatus', !!data.reranking_available, false);
 
             } catch (error) {
                 // Set all to unavailable on error
                 ['dbStatus', 'llmStatus', 'expansionStatus', 'rerankStatus'].forEach(id => {
-                    updateStatusIndicator(id, false);
+                    updateStatusIndicator(id, false, false);
                 });
             }
         }
 
-        function updateStatusIndicator(id, isHealthy) {
+        function updateStatusIndicator(id, isHealthy, isDegraded = false) {
             const indicator = document.getElementById(id);
-            if (indicator) {
-                indicator.className = 'status-indicator ' + (isHealthy ? 'healthy' : 'unavailable');
+            if (!indicator) return;
+
+            let statusClass = 'unavailable';
+            if (isHealthy) {
+                statusClass = 'healthy';
+            } else if (isDegraded) {
+                statusClass = 'degraded';
             }
+
+            indicator.className = 'status-indicator ' + statusClass;
         }
 
         // Initial health check and load session history for sidebar

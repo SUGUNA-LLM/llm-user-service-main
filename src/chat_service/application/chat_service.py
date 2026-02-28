@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 from src.shared import schemas
-from src.shared.security import get_user_id_for_db
 from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
@@ -36,7 +35,7 @@ class ChatService:
         limit: int = 5,
         hybrid_retrieval_enabled: bool = False,
         query_expansion_enabled: bool = True,
-        expansion_strategy: Optional[str] = None
+        expansion_strategy: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Orchestrates the RAG pipeline:
@@ -63,28 +62,35 @@ class ChatService:
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
+        # Initialise containers so we can always attempt to save a response row
+        chunks: List[Dict[str, Any]] = []
+        important_words: List[str] = []
+        answer_data: Optional[Dict[str, Any]] = None
+
         try:
             # 3. Query Expansion
             expanded_query, important_words = self._expand_query(
-                question, query_expansion_enabled, expansion_strategy
+                question,
+                query_expansion_enabled,
+                expansion_strategy,
             )
 
             # 4. Retrieval
             chunks = await self._retrieve_documents(
-                question, 
-                expanded_query, 
-                limit, 
-                reranking_enabled, 
-                hybrid_retrieval_enabled
+                question,
+                expanded_query,
+                limit,
+                reranking_enabled,
+                hybrid_retrieval_enabled,
             )
 
             # 5. Reranking & Preparation
             chunks = self._prepare_content(
-                chunks, 
-                question, 
-                limit, 
-                reranking_enabled, 
-                reranker_type
+                chunks,
+                question,
+                limit,
+                reranking_enabled,
+                reranker_type,
             )
 
             # 6. Context Building
@@ -92,45 +98,67 @@ class ChatService:
 
             # 7. LLM Generation
             answer_data = await self._generate_answer(
-                question, 
-                context, 
-                chunks, 
-                important_words
+                question,
+                context,
+                chunks,
+                important_words,
             )
-            
-            # 8. Save QueryResponse (commit in crud, service layer)
-            response_row = self._save_response(
-                query_row, 
-                answer_data, 
-                chunks, 
-                start_time
-            )
-
-            # 9. Create ChatMessage linking query_id and response_id (commit in crud, service layer)
-            chat_message = self._create_chat_message(
-                payload.session_id, 
-                query_row.id, 
-                response_row.id, 
-                answer_data.get("tags"),
-                payload.user_id  # Pass actual user_id
-            )
-
-            return {
-                "answer": answer_data["answer"],
-                "reply": answer_data["answer"], # Frontend compatibility
-                "important_words": important_words,
-                "language_response": answer_data.get("language_response"),
-                "tags": answer_data.get("tags", []),
-                "query_id": query_row.id,
-                "response_id": response_row.id,
-                "message_id": chat_message.id if chat_message else None, # Actual chat_message.id
-                "session_id": payload.session_id
-            }
 
         except Exception as e:
-            logger.error(f"❌ RAG Pipeline failed: {e}", exc_info=True)
+            # Pipeline failure should not prevent us from saving a response row
+            logger.error(f"RAG failed: {e}", exc_info=True)
             self._record_failure(question, start_time, e, payload.session_id)
-            raise HTTPException(status_code=500, detail=str(e))
+            answer_data = {
+                "answer": "System temporary issue. Please try again.",
+                "usage": {},
+                "model": None,
+                "tags": [],
+                "language_response": {},
+            }
+
+        # Absolute fallback: never proceed with answer_data=None
+        if answer_data is None:
+            answer_data = {
+                "answer": "System temporary issue. Please try again.",
+                "usage": {},
+                "model": None,
+                "tags": [],
+                "language_response": {},
+            }
+
+        # 8. Save QueryResponse (commit in crud, service layer)
+        response_row = self._save_response(
+            query_row,
+            answer_data,
+            chunks,
+            start_time,
+        )
+
+        # 9. Create ChatMessage linking query_id and response_id
+        chat_message = None
+        try:
+            chat_message = self._create_chat_message(
+                payload.session_id,
+                query_row.id,
+                response_row.id,
+                answer_data.get("tags"),
+                payload.user_id,  # Pass actual user_id
+            )
+        except Exception as e:
+            # ChatMessage creation failure should not break the main chat flow
+            logger.warning(f"ChatMessage creation failed: {e}", exc_info=True)
+
+        return {
+            "answer": answer_data["answer"],
+            "reply": answer_data["answer"],  # Frontend compatibility
+            "important_words": important_words,
+            "language_response": answer_data.get("language_response"),
+            "tags": answer_data.get("tags", []),
+            "query_id": query_row.id,
+            "response_id": response_row.id,
+            "message_id": chat_message.id if chat_message else None,
+            "session_id": payload.session_id,
+        }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
         """
@@ -139,12 +167,18 @@ class ChatService:
         """
         try:
             from src.auth_service.application.session_service import get_or_create_active_session
-            user_id = payload.user_id or get_user_id_for_db(None)
-            
+
+            user_id = payload.user_id
+            if not user_id:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Authentication required. Missing user_id (email).",
+                )
+
             # Get or create active session for this user
             active_session = get_or_create_active_session(self.db, user_id)
             payload.session_id = active_session.session_id
-            
+
             logger.info(f"Using session {payload.session_id} for user {user_id}")
         except Exception as e:
             logger.error(f"Failed to ensure session: {e}", exc_info=True)
@@ -371,28 +405,32 @@ class ChatService:
         }
 
     def _save_response(self, query_row, answer_data, chunks, start_time):
-        usage = answer_data.get("usage", {})
+        usage = answer_data.get("usage", {}) or {}
         latency = int((time.time() - start_time) * 1000)
-        
+
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
-            response_text=answer_data["answer"],
+            response_text=answer_data.get("answer", ""),
             retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")],
             llm_model=answer_data.get("model"),
             latency_ms=latency,
-            prompt_tokens=usage.get("prompt_tokens", 0),
-            completion_tokens=usage.get("completion_tokens", 0),
-            total_tokens=usage.get("total_tokens", 0),
-            tags=answer_data.get("tags"),
-            language_response=answer_data.get("language_response")
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+            total_tokens=usage.get("total_tokens"),
+            tags=answer_data.get("tags", []),
+            language_response=answer_data.get("language_response", {}),
         )
         return crud.create_response(self.db, response_create)
 
     def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
         try:
             from src.auth_service.application.session_service import get_or_create_session
-            actual_user_id = user_id or get_user_id_for_db(None)
-            get_or_create_session(self.db, actual_user_id, session_id=session_id)
+
+            if not user_id:
+                logger.warning("Skipping chat message creation: missing user_id")
+                return None
+
+            get_or_create_session(self.db, user_id, session_id=session_id)
             msg = schemas.ChatMessageCreate(
                 session_id=session_id,
                 query_id=query_id,

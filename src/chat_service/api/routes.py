@@ -14,7 +14,7 @@ from typing import Optional
 from src.db_service.database import get_db
 from src.db_service import crud, models
 from src.shared import schemas
-from src.shared.security import get_current_user_email, get_user_id_for_db
+from src.shared.security import get_current_user_email
 from src.chat_service.application.chat_service import ChatService
 
 logger = logging.getLogger("fintax")
@@ -40,12 +40,12 @@ async def chat(
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
     limit: int = Query(5),
     hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Chat endpoint - KB + LLM = Answer (RAG Pipeline)
     Uses get_or_create_active_session() to reuse existing active session or create new one.
-    user_id in DB is only authenticated user email (from JWT); unauthenticated uses anonymous sentinel.
+    Delegates to ChatService.
     """
     start_time = time.time()
     try:
@@ -54,11 +54,18 @@ async def chat(
             raise HTTPException(status_code=400, detail="Missing 'question' field")
         
         logger.info(f"📨 Chat request: {question[:100]}")
-        
+
+        if not current_user_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required. Use cookie or Authorization: Bearer token.",
+            )
+
         # Session will be handled by ChatService._ensure_session() using get_or_create_active_session()
-        # user_id = email from JWT only, or anonymous sentinel; payload user_id is never used for auth
+        # Frontend can optionally send session_id, but backend will use active session for user
         is_temporary = payload.get("is_temporary", False)
-        user_id = get_user_id_for_db(current_user_email)
+        # user_id = authenticated email (from JWT); payload user_id ignored for auth
+        user_id = current_user_id
         
         # session_id will be set by ChatService._ensure_session() based on active session
         query_create = schemas.QueryCreate(
@@ -108,11 +115,11 @@ async def chat_query(
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
     limit: int = Query(5),
     hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Chat query endpoint - same as POST /chat (RAG pipeline).
-    Uses get_or_create_active_session; user_id is authenticated email only or anonymous sentinel.
+    Uses get_or_create_active_session; first message creates session, all further reuse it.
     """
     return await chat(
         payload=payload,
@@ -121,7 +128,7 @@ async def chat_query(
         reranker_type=reranker_type,
         limit=limit,
         hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-        current_user_email=current_user_email,
+        current_user_id=current_user_id,
     )
 
 
@@ -129,17 +136,22 @@ async def chat_query(
 async def new_chat(
     payload: dict = {},
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Create a new session and return new session_id. Previous history is not removed (no soft delete).
-    user_id is authenticated email only, or anonymous sentinel when not authenticated.
+    Router delegates to session_service; no DB logic here.
     """
     try:
         from src.auth_service.application.session_service import create_new_session
 
-        user_id = get_user_id_for_db(current_user_email)
-        new_session = create_new_session(db, user_id)
+        if not current_user_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required. Use cookie or Authorization: Bearer token.",
+            )
+
+        new_session = create_new_session(db, current_user_id)
 
         return {
             "status": "success",
@@ -160,15 +172,13 @@ async def query_rag(
     reranking_enabled: bool = Query(True),
     hybrid_retrieval_enabled: bool = Query(False),
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
-    limit: int = Query(5),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    limit: int = Query(5)
 ):
     """
-    Full RAG Pipeline Endpoint. user_id is set from authenticated email (JWT) only, or anonymous sentinel; payload user_id is ignored.
+    Full RAG Pipeline Endpoint
+    Delegates to ChatService.
     """
     try:
-        # Override payload.user_id with auth: email only or anonymous
-        payload.user_id = get_user_id_for_db(current_user_email)
         service = ChatService(db, embedding_model)
         return await service.process_chat(
             payload=payload,
@@ -194,16 +204,16 @@ async def query_rag(
 def get_user_favourites(
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Get all favourite messages for the current user (across all sessions).
-    Requires authentication (cookie or Authorization: Bearer). user_id is email only.
+    Requires user_id in X-User-ID header or authorization token.
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
     
-    return crud.get_favourites_by_user(db, current_user_email, limit=limit)
+    return crud.get_favourites_by_user(db, current_user_id, limit=limit)
 
 
 # =============================================================================
@@ -214,13 +224,19 @@ def get_user_favourites(
 def get_sessions_history(
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Return sessions for the current user (exclude deleted), sorted latest first.
-    user_id is authenticated email only, or anonymous sentinel when not authenticated.
+    Each session includes session_id, title, updated_at, created_at for sidebar display.
+    Requires authenticated user (JWT email as user_id).
     """
-    user_id = get_user_id_for_db(current_user_email)
+    if not current_user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Use cookie or Authorization: Bearer token.",
+        )
+    user_id = current_user_id
     service = ChatService(db, embedding_model)
     return service.get_user_history(user_id, limit=limit)
 
@@ -230,13 +246,18 @@ def update_session_history_title(
     session_id: str,
     data: schemas.SessionHistoryTitleUpdate,
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Rename chat title for sidebar. Saves to chat_sessions.history.title in database.
-    Verifies session belongs to current user (email only).
+    Verifies session belongs to current user.
     """
-    user_id = get_user_id_for_db(current_user_email)
+    if not current_user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Use cookie or Authorization: Bearer token.",
+        )
+    user_id = current_user_id
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -253,12 +274,18 @@ def get_session_messages(
     session_id: str,
     limit: int = Query(500, ge=1, le=1000),
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Return full conversation for a session. Verifies session belongs to current user (email or anonymous).
+    Return full conversation for a session: join user_queries + query_responses, order by time ASC.
+    Verifies session belongs to current user.
     """
-    user_id = get_user_id_for_db(current_user_email)
+    if not current_user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required. Use cookie or Authorization: Bearer token.",
+        )
+    user_id = current_user_id
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -273,20 +300,21 @@ def get_session_favourites(
     session_id: str,
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
     Get favourite messages for a specific session.
-    Requires authentication (cookie or Authorization: Bearer). user_id is email only.
+    Requires authentication (cookie or Authorization: Bearer).
+    Verifies that the session belongs to the user.
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
     
     # Verify session ownership
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    if session.user_id != current_user_email:
+    if session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only access your own sessions.")
     
     return crud.get_chat_messages_by_session(db, session_id, favourites_only=True, limit=limit)
@@ -308,15 +336,16 @@ async def chat_edit(
     reranker_type: str = Query(None),
     limit: int = Query(5),
     hybrid_retrieval_enabled: bool = Query(False),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Edit user question and regenerate answer. Requires auth; user_id is email only.
+    Edit user question and regenerate answer. Updates same user_queries and query_responses rows;
+    chat_messages links unchanged. Router delegates to service (no DB logic here).
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
     service = ChatService(db, embedding_model)
-    service.edit_query(data.query_id, data.new_text.strip(), current_user_email)
+    service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
     result = await service.regenerate_response(
         data.query_id,
         reranking_enabled=reranking_enabled,
@@ -343,19 +372,20 @@ async def chat_regenerate(
     reranker_type: str = Query(None),
     limit: int = Query(5),
     hybrid_retrieval_enabled: bool = Query(False),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Regenerate answer for the same question. Requires auth; user_id is email only.
+    Regenerate answer for the same question (no edit). Updates existing query_responses row;
+    chat_messages and user_queries unchanged. Router delegates to service (no DB logic here).
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
     # Verify query belongs to user's session
     query_row = crud.get_query_by_id(db, data.query_id)
     if not query_row:
         raise HTTPException(status_code=404, detail="Query not found")
     session = crud.get_chat_session_by_session_id(db, query_row.session_id or "")
-    if not session or session.user_id != current_user_email:
+    if not session or session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only regenerate your own messages")
     service = ChatService(db, embedding_model)
     result = await service.regenerate_response(
@@ -378,31 +408,33 @@ async def chat_regenerate(
 def set_reaction(
     data: schemas.ReactSetBody,
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Set the single emoji reaction for a message. Requires auth; user_id is email only.
+    Set the single emoji reaction for a message. Only for messages in the user's session.
+    Empty emoji → store "no_react". Router delegates to service (no DB logic here).
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
-    if not crud.verify_message_ownership(db, data.message_id, current_user_email):
+    if not crud.verify_message_ownership(db, data.message_id, current_user_id):
         raise HTTPException(status_code=403, detail="You can only react to your own messages.")
     service = ChatService(db, embedding_model)
-    return service.set_message_reaction(data.message_id, current_user_email, data.emoji)
+    return service.set_message_reaction(data.message_id, current_user_id, data.emoji)
 
 
 @router.get("/chat/react/{message_id}", response_model=schemas.ReactGetResponse)
 def get_reaction(
     message_id: int,
     db: Session = Depends(get_db),
-    current_user_email: Optional[str] = Depends(get_current_user_email),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
-    Return the stored emoji for the message. Requires auth; user_id is email only.
+    Return the stored emoji for the message (or "no_react").
+    Router delegates to service (no DB logic here).
     """
-    if not current_user_email:
+    if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
-    if not crud.verify_message_ownership(db, message_id, current_user_email):
+    if not crud.verify_message_ownership(db, message_id, current_user_id):
         raise HTTPException(status_code=403, detail="You can only view reactions for your own messages.")
     service = ChatService(db, embedding_model)
     emoji = service.get_message_reaction(message_id)

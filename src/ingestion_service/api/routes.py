@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from src.db_service.database import get_db
 from src.db_service import crud, models
 from src.shared import schemas, settings
-from src.shared.security import get_current_user_email, get_user_id_for_db
+from src.shared.security import get_current_user_email
 from src.ingestion_service.application.folder_service import assign_folder, extract_tags_from_content
 
 logger = logging.getLogger("fintax")
@@ -41,13 +41,16 @@ def upload_file_with_folder(
     Upload a file with optional folder assignment and tags.
     Folder can be auto-assigned from content if not provided.
     Tags are extracted from content and merged with provided tags.
-    user_id in DB is authenticated email only, or anonymous sentinel when not authenticated; no client-supplied user_id.
+    user_id in DB is set from authenticated email (JWT); no client-supplied user_id.
     """
-    user_id = get_user_id_for_db(current_user_email)
+    if not current_user_email:
+        raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
+    user_id = current_user_email
     _ensure_upload_dir()
     # Create per-user folder under UPLOAD_DIR so files are organized by user_id (email-based).
+    # This keeps all uploads grouped per user while still using the same root uploads/ directory.
     safe_user_dir = "".join(ch if ch.isalnum() else "_" for ch in user_id)
-    user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir or get_user_id_for_db(None))
+    user_upload_dir = os.path.join(UPLOAD_DIR, safe_user_dir)
     Path(user_upload_dir).mkdir(parents=True, exist_ok=True)
 
     safe_name = file.filename or "unnamed"
@@ -96,10 +99,10 @@ def record_upload_metadata(
 ):
     """
     Record upload metadata (e.g. when file is stored by another service).
-    user_id is authenticated email (JWT) only; if not authenticated, from payload for server-to-server (use email).
+    user_id is taken from authenticated email (JWT); if not authenticated, from payload for server-to-server.
     Body: file_path (required), session_id (optional), folder_assignment, file_type, tags, content_preview.
     """
-    user_id = current_user_email or payload.get("user_id") or get_user_id_for_db(None)
+    user_id = current_user_email or payload.get("user_id")
     file_path = payload.get("file_path")
     if not user_id or not file_path:
         raise HTTPException(status_code=400, detail="Authentication or payload user_id, and file_path are required")

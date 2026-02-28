@@ -35,22 +35,6 @@ def get_password_hash(password: str) -> str:
 
 from fastapi import Cookie, Header
 
-# Sentinel for unauthenticated users. DB user_id is either authenticated email or this (never a numeric id).
-ANONYMOUS_ID = "__anonymous__"
-
-
-def get_user_id_for_db(current_user_email: Optional[str]) -> str:
-    """Return user identifier for DB: authenticated email only, or ANONYMOUS_ID when not authenticated."""
-    return current_user_email if current_user_email else ANONYMOUS_ID
-
-
-def is_anonymous_user_id(user_id: Optional[str]) -> bool:
-    """True if user_id is unauthenticated (anonymous). Handles legacy 'anonymous' and ANONYMOUS_ID."""
-    if not user_id:
-        return True
-    return user_id.strip() in (ANONYMOUS_ID, "anonymous")
-
-
 def get_current_user_from_cookie(access_token: Optional[str] = Cookie(None)) -> Optional[str]:
     """Extract current user from JWT in cookie. Returns decoded subject (email). Used for page auth."""
     if not access_token:

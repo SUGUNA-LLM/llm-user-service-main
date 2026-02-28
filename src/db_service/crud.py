@@ -4,14 +4,16 @@ from src.shared import schemas
 from datetime import datetime, timedelta
 from sqlalchemy import desc
 from typing import List, Optional
+import logging
 
 
+logger = logging.getLogger("fintax")
 # =============================================================================
 # UserQuery
 # =============================================================================
 
 def create_query(db: Session, query: schemas.QueryCreate):
-    """Create a new user query."""
+    """Create a new user query. Safe transaction: rollback on failure so session stays valid."""
     query_text = query.get_question_text() if hasattr(query, "get_question_text") else (query.query_text or query.question or "")
     db_query = models.UserQuery(
         query_text=query_text,
@@ -21,10 +23,15 @@ def create_query(db: Session, query: schemas.QueryCreate):
         language=query.language,
         query_metadata=query.query_metadata,
     )
-    db.add(db_query)
-    db.commit()
-    db.refresh(db_query)
-    return db_query
+    try:
+        db.add(db_query)
+        db.commit()
+        db.refresh(db_query)
+        return db_query
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ UserQuery insert failed: %s", e, exc_info=True)
+        raise
 
 
 def get_recent_queries(db: Session, hours: int = 24, limit: int = 100):
@@ -102,27 +109,57 @@ def update_query_text_and_metadata(
 # QueryResponse
 # =============================================================================
 
+def _safe_context_ids(ids) -> list:
+    """Coerce to list of ints for ARRAY(Integer); avoids 2nd/3rd insert failures from mixed types."""
+    if not ids:
+        return []
+    out = []
+    for x in ids:
+        try:
+            out.append(int(x))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def create_response(db: Session, response: schemas.ResponseCreate):
-    """Create a new query response."""
-    metadata = response.response_metadata or {}
+    """Create a new query response with safe transaction handling. No limit — every call inserts a new row."""
+    metadata = dict(response.response_metadata or {})
     if response.prompt_tokens is not None or response.completion_tokens is not None:
-        metadata.setdefault("prompt_tokens", response.prompt_tokens or 0)
-        metadata.setdefault("completion_tokens", response.completion_tokens or 0)
-        metadata.setdefault("total_tokens", response.total_tokens or ((response.prompt_tokens or 0) + (response.completion_tokens or 0)))
-    db_response = models.QueryResponse(
-        query_id=response.query_id,
-        response_text=response.response_text,
-        retrieved_context_ids=response.retrieved_context_ids,
-        llm_model=response.llm_model,
-        latency_ms=response.latency_ms,
-        response_metadata=metadata,
-        tags=response.tags,
-        language_response=response.language_response,
-    )
-    db.add(db_response)
-    db.commit()
-    db.refresh(db_response)
-    return db_response
+        metadata["prompt_tokens"] = response.prompt_tokens or 0
+        metadata["completion_tokens"] = response.completion_tokens or 0
+        metadata["total_tokens"] = (
+            response.total_tokens
+            or (response.prompt_tokens or 0) + (response.completion_tokens or 0)
+        )
+
+    # Ensure types match DB (integer[], JSON); avoid insert failure on 2nd/3rd request
+    context_ids = _safe_context_ids(response.retrieved_context_ids or [])
+    tags = list(response.tags) if response.tags else []
+    lang_resp = dict(response.language_response) if response.language_response else {}
+
+    try:
+        db_response = models.QueryResponse(
+            query_id=response.query_id,
+            response_text=response.response_text or "",
+            retrieved_context_ids=context_ids,
+            llm_model=response.llm_model,
+            latency_ms=response.latency_ms,
+            tags=tags,
+            language_response=lang_resp,
+            response_metadata=metadata,
+        )
+        db.add(db_response)
+        print("Before commit")
+        db.commit()
+        print("After commit")
+        db.refresh(db_response)
+        logger.info("✅ QueryResponse inserted: id=%s query_id=%s", db_response.id, db_response.query_id)
+        return db_response
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Response insert failed: %s", e, exc_info=True)
+        raise
 
 
 def get_response_by_id(db: Session, response_id: int) -> Optional[models.QueryResponse]:
@@ -258,6 +295,7 @@ def _normalize_react(value) -> str:
 
 
 def create_chat_message(db: Session, data: schemas.ChatMessageCreate) -> models.ChatMessage:
+    """Create a new chat message. Safe transaction: rollback on failure so session stays valid."""
     msg = models.ChatMessage(
         session_id=data.session_id,
         query_id=data.query_id,
@@ -266,10 +304,15 @@ def create_chat_message(db: Session, data: schemas.ChatMessageCreate) -> models.
         tags=data.tags,
         feedback=data.feedback,
     )
-    db.add(msg)
-    db.commit()
-    db.refresh(msg)
-    return msg
+    try:
+        db.add(msg)
+        db.commit()
+        db.refresh(msg)
+        return msg
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ ChatMessage insert failed: %s", e, exc_info=True)
+        raise
 
 
 def get_chat_message_by_id(db: Session, message_id: int) -> Optional[models.ChatMessage]:
@@ -354,9 +397,9 @@ def verify_message_ownership(db: Session, message_id: int, user_id: str) -> bool
     session = get_chat_session_by_session_id(db, msg.session_id)
     if not session:
         return False
-    from src.shared.security import is_anonymous_user_id
-    # If session user_id is anonymous, allow if user_id is authenticated (email) and upgrade session
-    if is_anonymous_user_id(session.user_id) and not is_anonymous_user_id(user_id):
+    # Compare user_ids (handle case where session might have "anonymous" but user_id matches)
+    # If session user_id is "anonymous", allow if user_id also matches or if it's a new user
+    if session.user_id == "anonymous" and user_id != "anonymous":
         # Update session with actual user_id for future requests
         try:
             session.user_id = user_id

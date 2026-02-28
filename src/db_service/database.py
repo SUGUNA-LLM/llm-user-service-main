@@ -26,6 +26,7 @@ SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
     bind=engine,
+    expire_on_commit=False,  # Keep committed objects usable in same request (avoids invalid session on next insert)
 )
 
 # Async engine and session (connection pooling via create_async_engine)
