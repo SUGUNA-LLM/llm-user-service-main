@@ -258,7 +258,7 @@ def update_chat_session(db: Session, session_id: str, data: schemas.ChatSessionU
 def update_chat_session_history(db: Session, session_id: str, history: dict) -> Optional[models.ChatSession]:
     """
     Set chat_sessions.history JSON to the given dict (e.g. {"title": "...", "first_question": "..."}).
-    Used by ChatGPT-style sidebar; no new tables.
+    Used by Fintax-style sidebar; no new tables.
     """
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:

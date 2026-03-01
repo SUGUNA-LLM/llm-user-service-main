@@ -180,7 +180,7 @@
             gap: 6px;
         }
 
-        /* ChatGPT-style message controls: edit, copy, regenerate (small icons on hover) */
+        /* Fintax-style message controls: edit, copy, regenerate (small icons on hover) */
         .message-controls {
             display: inline-flex;
             align-items: center;
@@ -463,7 +463,7 @@
             cursor: not-allowed;
         }
 
-        /* Thinking indicator (ChatGPT-style): text-based, no dots. Fade-in + pulse + border glow + text fade wave. */
+        /* Thinking indicator (Fintax-style): text-based, no dots. Fade-in + pulse + border glow + text fade wave. */
         .message.thinking-indicator {
             animation: thinking-fade-in 0.35s ease-out forwards;
         }
@@ -614,7 +614,7 @@
             border-color: #19c37d;
         }
 
-        /* Sidebar - ChatGPT-style history */
+        /* Sidebar - Fintax-style history */
         .app-layout {
             display: flex;
             flex: 1;
@@ -639,7 +639,7 @@
             border-right-width: 0;
             overflow: hidden;
         }
-        /* Overlay for mobile: click outside sidebar to close (ChatGPT-style) */
+        /* Overlay for mobile: click outside sidebar to close (Fintax-style) */
         .sidebar-overlay {
             display: none;
             position: fixed;
@@ -967,11 +967,11 @@
         let selectedFiles = [];
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-        // sessionStorage: survives page refresh, clears on tab close (ChatGPT-style)
+        // sessionStorage: survives page refresh, clears on tab close (Fintax-style)
         // active_session for sidebar highlight: currentSessionId; compare with each item's data-session-id
         let currentSessionId = sessionStorage.getItem('sessionId') || null;
 
-        // Sidebar open/close state (ChatGPT-style). Persisted in sessionStorage; desktop default open, mobile default closed.
+        // Sidebar open/close state (Fintax-style). Persisted in sessionStorage; desktop default open, mobile default closed.
         let sidebarOpen = (function () {
             const stored = sessionStorage.getItem('sidebarOpen');
             if (stored !== null) return stored !== 'false';
@@ -1064,7 +1064,7 @@
         }
 
         /**
-         * Set active chat highlight in sidebar (ChatGPT-style).
+         * Set active chat highlight in sidebar (Fintax-style).
          * active_session is currentSessionId (from sessionStorage); compare each item's data-session-id.
          */
         function setSidebarActive(sessionId) {
@@ -1581,7 +1581,7 @@
                 `).join('')}</div>`;
             }
 
-            // ChatGPT-style controls: edit + copy for user; regenerate + copy for assistant (shown on hover)
+            // Fintax-style controls: edit + copy for user; regenerate + copy for assistant (shown on hover)
             let controlsHtml = '';
             if (queryId != null) {
                 if (role === 'user') {
@@ -1717,7 +1717,7 @@
             return out.join('\n');
         }
 
-        /** Show thinking bubble (ChatGPT-style). Replaced by real answer when response arrives. */
+        /** Show thinking bubble (Fintax-style). Replaced by real answer when response arrives. */
         function showLoading() {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
@@ -1808,7 +1808,7 @@
                     return;
                 }
 
-                // Send session_id when available (ChatGPT-style: continue session on refresh)
+                // Send session_id when available (Fintax-style: continue session on refresh)
                 const chatPayload = { question };
                 if (currentSessionId) chatPayload.session_id = currentSessionId;
 
@@ -2024,7 +2024,7 @@
         checkHealth();
         setInterval(checkHealth, 30000);
 
-        // Page load: load sidebar, then restore current session if present (ChatGPT-style)
+        // Page load: load sidebar, then restore current session if present (Fintax-style)
         (async function initSession() {
             await loadSessionsHistory();
             if (currentSessionId) {

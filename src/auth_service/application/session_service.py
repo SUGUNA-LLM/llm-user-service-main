@@ -64,7 +64,7 @@ def ensure_session_exists(db: Session, user_id: str) -> ChatSession:
 def get_session_for_user(db: Session, session_id: str, user_id: str) -> ChatSession | None:
     """
     Return ChatSession if it exists and belongs to the user. Otherwise None.
-    Used for ChatGPT-style continuation: frontend sends session_id; backend validates ownership.
+    Used for Fintax-style continuation: frontend sends session_id; backend validates ownership.
     """
     session = db.query(ChatSession).filter(
         ChatSession.session_id == session_id,

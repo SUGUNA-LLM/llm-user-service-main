@@ -44,7 +44,7 @@ async def chat(
 ):
     """
     Chat endpoint - KB + LLM = Answer (RAG Pipeline)
-    ChatGPT-style session: if payload.session_id sent and valid → continue that session;
+    Fintax-style session: if payload.session_id sent and valid → continue that session;
     else create new. Delegates to ChatService.
     """
     start_time = time.time()
@@ -61,7 +61,7 @@ async def chat(
                 detail="Authentication required. Use cookie or Authorization: Bearer token.",
             )
 
-        # ChatGPT-style: frontend sends session_id (from sessionStorage) to continue session.
+        # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
         # If provided and valid → continue; else create new session.
         is_temporary = payload.get("is_temporary", False)
         user_id = current_user_id
@@ -216,7 +216,7 @@ def get_user_favourites(
 
 
 # =============================================================================
-# Session history (ChatGPT-style sidebar)
+# Session history (Fintax-style sidebar)
 # =============================================================================
 
 @router.get("/sessions/history")
@@ -324,7 +324,7 @@ def get_session_favourites(
 # =============================================================================
 
 # =============================================================================
-# Edit question & regenerate answer (ChatGPT-style; same rows, no new tables)
+# Edit question & regenerate answer (Fintax-style; same rows, no new tables)
 # =============================================================================
 
 @router.post("/chat/edit")

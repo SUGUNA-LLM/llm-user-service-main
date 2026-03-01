@@ -163,7 +163,7 @@ class ChatService:
     def _ensure_session(self, payload: schemas.QueryCreate):
         """
         Ensure an active session exists for the user.
-        ChatGPT-style: if frontend sends session_id → continue that session (validate ownership).
+        Fintax-style: if frontend sends session_id → continue that session (validate ownership).
         If no session_id or invalid → create new session.
         """
         try:
@@ -469,7 +469,7 @@ class ChatService:
         )
 
     # =============================================================================
-    # Edit question & Regenerate answer (ChatGPT-style; no new tables, update same rows)
+    # Edit question & Regenerate answer (Fintax-style; no new tables, update same rows)
     # =============================================================================
 
     def edit_query(self, query_id: int, new_text: str, user_id: str) -> Optional[models.UserQuery]:
@@ -574,7 +574,7 @@ class ChatService:
             raise HTTPException(status_code=500, detail=str(e))
 
     # =============================================================================
-    # Session & History Service Methods (ChatGPT-style lifecycle)
+    # Session & History Service Methods (Fintax-style lifecycle)
     # =============================================================================
 
     def ensure_session_exists(self, user_id: str):

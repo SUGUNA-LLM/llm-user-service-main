@@ -55,7 +55,7 @@ class ChatSession(Base):
     session_id = Column(String(100), unique=True, nullable=False, index=True)  # Unique session identifier
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
-    # ChatGPT-style sidebar: title and first question stored here (no new tables)
+    # Fintax-style sidebar: title and first question stored here (no new tables)
     history = Column(JSON, nullable=True)  # PostgreSQL: JSONB via migration. Structure: {"title": "...", "first_question": "..."}. Default '{}' in DB.
 
 
