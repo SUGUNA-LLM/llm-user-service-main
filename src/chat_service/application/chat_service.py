@@ -22,6 +22,26 @@ from src.rag_service.infrastructure.prompt_templates import (
 )
 logger = logging.getLogger("fintax")
 
+# Context limits (enterprise-safe defaults)
+MAX_CONTEXT_CHARS = 5000
+MAX_CHUNKS_FOR_CONTEXT = 4
+MAX_CHUNK_CHARS = 1000
+
+
+def _is_truncation_suspected(text: str) -> bool:
+    """
+    Heuristic detection for truncated LLM responses.
+    Flags very short answers or those ending mid-phrase.
+    """
+    if not text:
+        return False
+    stripped = text.strip()
+    if stripped.endswith("Applies") or stripped.endswith("|"):
+        return True
+    if len(stripped.split()) < 50:
+        return True
+    return False
+
 class ChatService:
     def __init__(self, db: Session, embedding_model=None):
         self.db = db
@@ -33,7 +53,7 @@ class ChatService:
         reranking_enabled: bool = True,
         reranker_type: Optional[str] = None,
         limit: int = 5,
-        hybrid_retrieval_enabled: bool = False,
+        hybrid_retrieval_enabled: bool = True,
         query_expansion_enabled: bool = True,
         expansion_strategy: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -331,23 +351,32 @@ class ChatService:
     def _build_context(self, chunks: List[Dict]) -> str:
         if not chunks:
             return "No specific context available."
-            
+
         context_parts = []
         current_len = 0
-        MAX_CHARS = settings.MAX_CONTEXT_CHARS
-        
-        for c in chunks:
-            text = c.get("text", "")
-            meta = c.get("metadata", {})
-            source = meta.get("source", "unknown")
-            
-            block = f"[Source: {source}]\n{text}\n\n"
-            if current_len + len(block) > MAX_CHARS:
+        max_chars = MAX_CONTEXT_CHARS
+
+        for idx, c in enumerate(chunks):
+            if idx >= MAX_CHUNKS_FOR_CONTEXT:
                 break
-            
+
+            text = (c.get("text") or "").strip()
+            if not text:
+                continue
+
+            if len(text) > MAX_CHUNK_CHARS:
+                text = text[:MAX_CHUNK_CHARS]
+
+            meta = c.get("metadata", {}) or {}
+            source = meta.get("source", "unknown")
+
+            block = f"[Source: {source}]\n{text}\n\n"
+            if current_len + len(block) > max_chars:
+                break
+
             context_parts.append(block)
             current_len += len(block)
-            
+
         return "".join(context_parts)
 
     async def _generate_answer(
@@ -381,8 +410,34 @@ class ChatService:
                 )
                 raw = response.get("content", "")
                 answer = clean_markdown_formatting(raw)
-                usage = response.get("usage", {})
-                llm_model = response.get("model", llm_model) # Update if different
+                usage = response.get("usage", {}) or {}
+                llm_model = response.get("model", llm_model)  # Update if different
+
+                # Truncation detection + single auto-continue call
+                if _is_truncation_suspected(answer):
+                    logger.warning("⚠ Possible truncation detected in LLM answer; attempting auto-continue.")
+                    try:
+                        continue_prompt = f"{prompt}\n\nContinue from where you stopped. Do not repeat."
+                        cont_response = call_openrouter_chat(
+                            continue_prompt,
+                            settings.OPENROUTER_API_KEY,
+                            llm_model,
+                        )
+                        cont_raw = cont_response.get("content", "")
+                        cont_answer = clean_markdown_formatting(cont_raw)
+                        if cont_answer:
+                            answer = f"{answer.rstrip()}\n\n{cont_answer}"
+                            cont_usage = cont_response.get("usage", {}) or {}
+                            usage = {
+                                "prompt_tokens": (usage.get("prompt_tokens", 0) or 0)
+                                + (cont_usage.get("prompt_tokens", 0) or 0),
+                                "completion_tokens": (usage.get("completion_tokens", 0) or 0)
+                                + (cont_usage.get("completion_tokens", 0) or 0),
+                                "total_tokens": (usage.get("total_tokens", 0) or 0)
+                                + (cont_usage.get("total_tokens", 0) or 0),
+                            }
+                    except Exception as cont_e:
+                        logger.warning(f"Auto-continue call failed: {cont_e}")
             except Exception as e:
                 logger.error(f"LLM failed: {e}")
                 answer = f"Based on knowledge base:\n{context[:1000]}"
@@ -515,7 +570,7 @@ class ChatService:
         reranking_enabled: bool = True,
         reranker_type: Optional[str] = None,
         limit: int = 5,
-        hybrid_retrieval_enabled: bool = False,
+        hybrid_retrieval_enabled: bool = True,
         query_expansion_enabled: bool = True,
         expansion_strategy: Optional[str] = None,
     ) -> Dict[str, Any]:

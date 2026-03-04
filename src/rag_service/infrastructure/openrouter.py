@@ -17,9 +17,9 @@ INITIAL_RETRY_DELAY = 2  # seconds - increased initial delay
 MAX_RETRY_DELAY = 15  # seconds - increased max delay
 RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504]  # Rate limit, server errors, gateway errors
 
-# Dynamic max token control (enterprise: fit response within model context)
+# Dynamic max token control (enterprise: fit response within model context, reduce truncation)
 MAX_MODEL_TOKENS = 8000
-SAFETY_BUFFER = 1000
+SAFETY_BUFFER = 800  # Production-safe: leaves room for full completion (was 1200)
 
 
 def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: int = 30) -> Dict[str, Any]:
@@ -150,18 +150,15 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # Add user message
     messages.append({"role": "user", "content": user_content})
     
-    # Dynamic max token control: reserve space for prompt and cap response within model limit
-    base_tokens = 1600 if question_lang == "tamil" else 1700
+    # Dynamic max token control: reserve space for prompt, cap response to avoid truncation
     approx_prompt_tokens = len(prompt_text) // 4
-    if approx_prompt_tokens + base_tokens > MAX_MODEL_TOKENS - SAFETY_BUFFER:
-        max_tokens = max(1000, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
-    else:
-        max_tokens = base_tokens
-    
+    available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
+    max_tokens = max(700, min(2000, available_tokens))  # Production: min 700, cap 2000 for full answers
+
     data = {
         "model": model,
         "messages": messages,
-        "temperature": 0.3,
+        "temperature": 0.2,  # Stable configuration for consistent RAG answers
         "max_tokens": max_tokens
     }
 

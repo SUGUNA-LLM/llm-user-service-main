@@ -35,7 +35,7 @@ def api_info():
     }
 
 
-@router.get("/health")
+@router.get("/health", operation_id="admin_health_get")
 def health(request: Request):
     """
     Health check endpoint.
@@ -64,16 +64,6 @@ def storage_status():
         "file_count": 0,
         "warning": False,
         "critical": False
-    }
-
-
-@router.get("/.well-known/appspecific/com.chrome.devtools.json")
-def chrome_devtools_manifest():
-    """Return a minimal Chrome DevTools app-specific manifest to satisfy devtools requests."""
-    return {
-        "name": "LLM User Service",
-        "description": "DevTools app manifest",
-        "manifest_version": 1
     }
 
 

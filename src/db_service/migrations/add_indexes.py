@@ -56,4 +56,4 @@ if __name__ == "__main__":
     eng = create_engine(db_url)
     logging.basicConfig(level=logging.INFO)
     run(eng)
-    print("Indexes migration done.")
+    logging.info("Indexes migration done.")

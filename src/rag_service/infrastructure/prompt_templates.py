@@ -913,19 +913,14 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
     if computation_matched:
         # Extract financial data from question (numbers, amounts, rates)
         financial_data = question.strip()
-        logger_prompt.info(f"✅ Computation template detected for: {question[:50]}...")
-        logger_prompt.info(f"✅ Matched keywords: {[k for k in computation_keywords if k in q]}")
-        logger_prompt.info(f"✅ Has numbers: {has_numbers}, Number+Tax match: {number_tax_match}")
-        print(f"[DEBUG] [OK] Computation template detected for: {question[:50]}...")
-        print(f"[DEBUG] [OK] Matched keywords: {[k for k in computation_keywords if k in q]}")
-        print(f"[DEBUG] [OK] Has numbers: {has_numbers}, Keyword match: {keyword_match}, Number+Tax match: {number_tax_match}")
+        logger_prompt.debug("Computation template detected for: %s", (question or "")[:50])
         # #region agent log
         try:
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
             with open(log_path, 'a') as f:
                 f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"A","location":"prompt_templates.py:detect_template_from_question","message":"Computation template detected","data":{"template_id":"computation","financial_data":financial_data[:100],"matched_keywords":[k for k in computation_keywords if k in q],"keyword_match":keyword_match,"number_tax_match":number_tax_match},"timestamp":int(time.time()*1000)}) + '\n')
         except Exception as e:
-            print(f"[DEBUG] Log write failed: {e}")
+            logger_prompt.debug("Log write failed: %s", e)
         # #endregion
         return "computation", {"financial_data": financial_data}
 
@@ -1077,39 +1072,21 @@ def get_prompt(template_id: str, **kwargs) -> str:
                     with open(log_path, 'a') as f:
                         f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"B","location":"prompt_templates.py:get_prompt","message":"Before template format","data":{"template_id":template_id,"final_params_keys":list(params.keys()),"has_compute_format":"compute_format" in params,"has_financial_data":"financial_data" in params},"timestamp":int(time.time()*1000)}) + '\n')
                 except Exception as e:
-                    print(f"[DEBUG] Log write failed in get_prompt: {e}")
+                    logger_prompt.debug("Log write failed in get_prompt: %s", e)
                 # #endregion
-                if template_id == "computation":
-                    print(f"[DEBUG] get_prompt - template_id: {template_id}")
-                    print(f"[DEBUG] get_prompt - params keys: {list(params.keys())}")
-                    print(f"[DEBUG] get_prompt - compute_format present: {'compute_format' in params}")
-                    print(f"[DEBUG] get_prompt - financial_data present: {'financial_data' in params}")
-                    if 'compute_format' in params:
-                        print(f"[DEBUG] get_prompt - compute_format value: {params['compute_format'][:200]}")
-                    else:
-                        print(f"[DEBUG] ERROR: compute_format missing from params!")
                 try:
                     result = tpl["template"].format(**params)
                     if template_id == "computation":
-                        print(f"[DEBUG] [OK] Template formatted successfully, result length: {len(result)}")
-                        print(f"[DEBUG] [OK] Result contains 'Formula Used': {'Formula Used' in result}")
-                        print(f"[DEBUG] [OK] Result contains 'Step-by-Step': {'Step-by-Step' in result}")
-                        # Log first 300 chars of formatted prompt
-                        print(f"[DEBUG] [OK] Formatted prompt preview:\n{result[:300]}")
-                        logger_prompt.info(f"✅ Computation prompt formatted successfully: {len(result)} chars")
+                        logger_prompt.debug("Computation prompt formatted: %s chars", len(result))
                 except KeyError as e:
                     error_msg = f"Template format failed - missing key: {e}"
-                    print(f"[DEBUG] [ERROR] {error_msg}")
-                    print(f"[DEBUG] [ERROR] Template requires: {tpl.get('required_fields', [])}")
-                    print(f"[DEBUG] [ERROR] Available params: {list(params.keys())}")
-                    logger_prompt.error(f"❌ {error_msg}")
+                    logger_prompt.error("%s", error_msg)
                     logger_prompt.error(f"❌ Template requires: {tpl.get('required_fields', [])}")
                     logger_prompt.error(f"❌ Available params: {list(params.keys())}")
                     raise
                 except Exception as e:
                     error_msg = f"Template format failed with error: {e}"
-                    print(f"[DEBUG] [ERROR] {error_msg}")
-                    logger_prompt.error(f"❌ {error_msg}")
+                    logger_prompt.error("%s", error_msg)
                     raise
                 # #region agent log
                 try:

@@ -39,7 +39,7 @@ async def chat(
     reranking_enabled: bool = Query(True),
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
     limit: int = Query(5),
-    hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
+    hybrid_retrieval_enabled: bool = Query(True, description="Enable hybrid retrieval (dense + sparse BM25)"),
     current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
@@ -106,31 +106,6 @@ async def chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/chat/query")
-async def chat_query(
-    payload: dict,
-    db: Session = Depends(get_db),
-    reranking_enabled: bool = Query(True),
-    reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
-    limit: int = Query(5),
-    hybrid_retrieval_enabled: bool = Query(False, description="Enable hybrid retrieval (dense + sparse BM25)"),
-    current_user_id: Optional[str] = Depends(get_current_user_email),
-):
-    """
-    Chat query endpoint - same as POST /chat (RAG pipeline).
-    Session: frontend sends session_id to continue; else backend creates new.
-    """
-    return await chat(
-        payload=payload,
-        db=db,
-        reranking_enabled=reranking_enabled,
-        reranker_type=reranker_type,
-        limit=limit,
-        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-        current_user_id=current_user_id,
-    )
-
-
 @router.post("/chat/new")
 async def new_chat(
     payload: dict = {},
@@ -169,7 +144,7 @@ async def query_rag(
     query_expansion_enabled: bool = Query(True, description="Enable query expansion (default: True)"),
     expansion_strategy: str = Query(None, description="Expansion strategy: static, llm, hybrid, module_wise, or token_optimized"),
     reranking_enabled: bool = Query(True),
-    hybrid_retrieval_enabled: bool = Query(False),
+    hybrid_retrieval_enabled: bool = Query(True),
     reranker_type: str = Query(None, description="Reranker type: cross-encoder, cohere, bge, or llm"),
     limit: int = Query(5)
 ):
@@ -334,7 +309,7 @@ async def chat_edit(
     reranking_enabled: bool = Query(True),
     reranker_type: str = Query(None),
     limit: int = Query(5),
-    hybrid_retrieval_enabled: bool = Query(False),
+    hybrid_retrieval_enabled: bool = Query(True),
     current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """
@@ -377,7 +352,7 @@ async def chat_regenerate(
     reranking_enabled: bool = Query(True),
     reranker_type: str = Query(None),
     limit: int = Query(5),
-    hybrid_retrieval_enabled: bool = Query(False),
+    hybrid_retrieval_enabled: bool = Query(True),
     current_user_id: Optional[str] = Depends(get_current_user_email),
 ):
     """

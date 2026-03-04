@@ -78,7 +78,7 @@ Simplified chat endpoint for conversational interface.
 - `reranking_enabled` (bool, default: true) - Enable reranking
 - `reranker_type` (string, optional) - Reranker type (cross-encoder, cohere, bge, llm)
 - `limit` (int, default: 5) - Number of chunks to retrieve
-- `hybrid_retrieval_enabled` (bool, default: false) - Enable hybrid search
+- `hybrid_retrieval_enabled` (bool, default: true) - Enable hybrid search
 
 **Response**:
 ```json
@@ -114,7 +114,7 @@ Full RAG pipeline endpoint with all configuration options.
 - `query_expansion_enabled` (bool, default: true) - Enable query expansion
 - `expansion_strategy` (string, optional) - Expansion strategy (static, llm, hybrid, module_wise, token_optimized)
 - `reranking_enabled` (bool, default: true) - Enable reranking
-- `hybrid_retrieval_enabled` (bool, default: false) - Enable hybrid search
+- `hybrid_retrieval_enabled` (bool, default: true) - Enable hybrid search
 - `reranker_type` (string, optional) - Reranker type
 - `limit` (int, default: 5) - Number of chunks to retrieve
 
@@ -182,7 +182,7 @@ async def process_chat(
     reranking_enabled: bool = True,
     reranker_type: str = None,
     limit: int = 5,
-    hybrid_retrieval_enabled: bool = False,
+    hybrid_retrieval_enabled: bool = True,
     query_expansion_enabled: bool = True,
     expansion_strategy: str = None
 ) -> dict:
