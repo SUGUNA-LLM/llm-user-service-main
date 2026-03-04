@@ -343,15 +343,15 @@ app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_sta
 # the chat history endpoint, not admin's GET /sessions/{session_id} (which would
 # treat "history" as session_id and return 404).
 app.include_router(chat_routes.router, prefix="/api/user")
-app.include_router(chat_routes.router)
+
 
 # Include main/admin routes
 app.include_router(admin_routes.router, prefix="/api/user")
-app.include_router(admin_routes.router)
+
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")
-app.include_router(ingestion_routes.router, prefix="/api")
+
 
 # Include auth and user routes
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
