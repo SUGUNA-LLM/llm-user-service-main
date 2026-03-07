@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     
     # LLM (OpenRouter)
     OPENROUTER_API_KEY: str = Field("", description="OpenRouter API Key")
-    OPENROUTER_MODEL: str = "mistralai/ministral-8b-2512"
+    OPENROUTER_MODEL: str = "smistralai/ministral-8b-2512"
     MISTRAL_ENABLED: bool = True
     
     # Cohere
@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # Search / Retrieval
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     EXPECTED_EMBEDDING_DIM: int = 384
-    MAX_CONTEXT_CHARS: int = 5000  # Production-safe; reduces truncation risk (was 6000)
+    MAX_CONTEXT_CHARS: int = 6000
     QUERY_EXPANSION_STRATEGY: str = "hybrid"
     
     # Reranking

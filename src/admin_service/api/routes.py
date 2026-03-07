@@ -35,10 +35,14 @@ def api_info():
     }
 
 
-@router.get("/health", operation_id="admin_health_get")
-def health(request: Request):
+@router.get(
+    "/health",
+    tags=["Admin"],
+    operation_id="admin_service_health_check",
+)
+def admin_health(request: Request):
     """
-    Health check endpoint.
+    Health check endpoint for admin/service status.
     """
     state = request.app.state
 

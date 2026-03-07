@@ -342,16 +342,15 @@ app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_sta
 # Include chat routes BEFORE admin so GET /api/user/sessions/history matches
 # the chat history endpoint, not admin's GET /sessions/{session_id} (which would
 # treat "history" as session_id and return 404).
+# Only include with prefix to avoid duplicate Operation IDs (same route at /api/user/* and at root).
 app.include_router(chat_routes.router, prefix="/api/user")
 
-
-# Include main/admin routes
+# Include main/admin routes (prefix only; root /health and /.well-known are in main.py below)
 app.include_router(admin_routes.router, prefix="/api/user")
-
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")
-
+app.include_router(ingestion_routes.router, prefix="/api")
 
 # Include auth and user routes
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
