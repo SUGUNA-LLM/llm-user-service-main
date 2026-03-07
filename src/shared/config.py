@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     
     # LLM (OpenRouter)
     OPENROUTER_API_KEY: str = Field("", description="OpenRouter API Key")
-    OPENROUTER_MODEL: str = "smistralai/ministral-8b-2512"
+    OPENROUTER_MODEL: str = "mistralai/ministral-8b-2512"
     MISTRAL_ENABLED: bool = True
     
     # Cohere
