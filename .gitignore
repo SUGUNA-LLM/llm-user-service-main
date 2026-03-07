@@ -6,3 +6,6 @@ __pycache__/
 debug.log
 .cursor/debug.log
 .cursor/
+src/.cursor/
+src/.cursor/debug.log
+src/.cursor/

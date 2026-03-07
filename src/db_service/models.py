@@ -57,6 +57,7 @@ class ChatSession(Base):
     updated_at = Column(TIMESTAMP, server_default=func.now(), onupdate=func.now(), nullable=False)  # Auto-update on modification
     # Fintax-style sidebar: title and first question stored here (no new tables)
     history = Column(JSON, nullable=True)  # PostgreSQL: JSONB via migration. Structure: {"title": "...", "first_question": "..."}. Default '{}' in DB.
+    is_temporary = Column(Boolean, default=False, nullable=False)  # Temporary chat sessions (e.g. quick try without saving to sidebar)
 
 
 class ChatMessage(Base):

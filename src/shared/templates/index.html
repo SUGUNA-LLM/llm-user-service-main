@@ -59,6 +59,44 @@
             background: #40414f;
         }
 
+        /* ================================
+           Temporary Chat Toggle Switch
+        ================================ */
+
+        .toggle-wrapper {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .toggle-switch {
+            width: 46px;
+            height: 24px;
+            background: #565869;
+            border-radius: 20px;
+            position: relative;
+            transition: background 0.25s ease;
+        }
+
+        .toggle-circle {
+            width: 20px;
+            height: 20px;
+            background: white;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            transition: transform 0.25s ease;
+        }
+
+        .toggle-switch.active {
+            background: #19c37d;
+        }
+
+        .toggle-switch.active .toggle-circle {
+            transform: translateX(22px);
+        }
+
         /* Main Chat Container */
         .chat-container {
             flex: 1;
@@ -879,6 +917,12 @@
             <button class="btn-header" onclick="newChat()">➕ New Chat</button>
             <a href="/history" class="btn-header" style="text-decoration: none;">📜 History</a>
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
+            <!-- Temporary Chat Toggle -->
+            <div class="toggle-wrapper" id="tempToggleWrapper" title="Turn on temporary chat">
+                <div class="toggle-switch" id="tempToggle">
+                    <div class="toggle-circle"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -965,6 +1009,12 @@
 
     <script>
         let selectedFiles = [];
+
+        // ===============================
+        // Temporary Chat Mode
+        // ===============================
+        let isTemporaryChat = JSON.parse(localStorage.getItem("temporaryChat") || "false");
+
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
         // sessionStorage: survives page refresh, clears on tab close (Fintax-style)
@@ -1809,7 +1859,10 @@
                 }
 
                 // Send session_id when available (Fintax-style: continue session on refresh)
-                const chatPayload = { question };
+                const chatPayload = {
+                    question,
+                    is_temporary: isTemporaryChat
+                };
                 if (currentSessionId) chatPayload.session_id = currentSessionId;
 
                 const response = await fetch('/api/user/chat', {
@@ -2026,12 +2079,72 @@
 
         // Page load: load sidebar, then restore current session if present (Fintax-style)
         (async function initSession() {
+            const savedSessionId = sessionStorage.getItem("sessionId");
+            const isTemp = JSON.parse(localStorage.getItem("temporaryChat") || "false");
+
+            console.log("Page Reload Detected");
+            console.log("Session:", savedSessionId);
+            console.log("Temporary:", isTemp);
+
             await loadSessionsHistory();
-            if (currentSessionId) {
-                loadSessionMessages(currentSessionId);
-                setSidebarActive(currentSessionId);
+
+            // =========================
+            // TEMPORARY CHAT
+            // =========================
+            if (isTemp) {
+                console.log("Temporary chat → clearing browser session");
+                sessionStorage.removeItem("sessionId");
+                currentSessionId = null;
+                return;
+            }
+
+            // =========================
+            // NORMAL CHAT RESTORE
+            // =========================
+            if (savedSessionId) {
+                currentSessionId = savedSessionId;
+                loadSessionMessages(savedSessionId);
+                setSidebarActive(savedSessionId);
             }
         })();
+
+        // ===============================
+        // TEMPORARY CHAT TOGGLE LOGIC
+        // ===============================
+        const toggleWrapper = document.getElementById("tempToggleWrapper");
+        const toggleSwitch = document.getElementById("tempToggle");
+
+        function initializeToggle() {
+            const isTemp = JSON.parse(localStorage.getItem("temporaryChat") || "false");
+            if (isTemp) {
+                toggleSwitch.classList.add("active");
+                toggleWrapper.title = "Turn off temporary chat";
+                isTemporaryChat = true;
+            } else {
+                toggleSwitch.classList.remove("active");
+                toggleWrapper.title = "Turn on temporary chat";
+                isTemporaryChat = false;
+            }
+        }
+
+        if (toggleWrapper) {
+            toggleWrapper.addEventListener("click", () => {
+                isTemporaryChat = !isTemporaryChat;
+                localStorage.setItem("temporaryChat", JSON.stringify(isTemporaryChat));
+                // reset session when mode changes
+                currentSessionId = null;
+                sessionStorage.removeItem("sessionId");
+                if (isTemporaryChat) {
+                    toggleSwitch.classList.add("active");
+                    toggleWrapper.title = "Turn off temporary chat";
+                } else {
+                    toggleSwitch.classList.remove("active");
+                    toggleWrapper.title = "Turn on temporary chat";
+                }
+            });
+        }
+
+        initializeToggle();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

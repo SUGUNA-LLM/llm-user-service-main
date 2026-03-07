@@ -203,12 +203,23 @@ class ChatService:
             candidate_id = (payload.session_id or "").strip()
             if candidate_id:
                 existing = get_session_for_user(self.db, candidate_id, user_id)
+
+                # Continue ANY session (normal OR temporary)
                 if existing:
                     payload.session_id = existing.session_id
                     logger.info(f"Continuing session {payload.session_id} for user {user_id}")
                     return
 
-            # No session_id sent, or invalid/unauthorized → create new session
+            # ⭐ TEMPORARY CHAT MODE
+            if payload.is_temporary:
+                from src.auth_service.application.session_service import create_temporary_session
+
+                temp_session = create_temporary_session(self.db, user_id)
+                payload.session_id = temp_session.session_id
+                logger.info(f"Created TEMPORARY session {payload.session_id} for user {user_id}")
+                return
+
+            # No session_id sent, or invalid → create normal session
             new_session = create_new_session(self.db, user_id)
             payload.session_id = new_session.session_id
             logger.info(f"Created new session {payload.session_id} for user {user_id}")

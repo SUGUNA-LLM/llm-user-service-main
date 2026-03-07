@@ -10,14 +10,19 @@ logger = logging.getLogger("fintax")
 
 def create_temporary_session(db: Session, user_id: str) -> ChatSession:
     """Create a new temporary chat session and commit."""
+
     session_id = f"tmp-{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+
     chat_session = ChatSession(
         user_id=user_id,
         session_id=session_id,
+        is_temporary=True,  # ⭐ IMPORTANT
     )
+
     db.add(chat_session)
     db.commit()
     db.refresh(chat_session)
+
     return chat_session
 
 
