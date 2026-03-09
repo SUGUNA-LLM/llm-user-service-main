@@ -75,9 +75,22 @@ class ChatService:
         # 1. Session Setup - Ensure session exists with correct user_id
         self._ensure_session(payload)
 
-        # 2. First message: create history entry (title + first_question in chat_sessions.history)
+        # 2a. First message check for titles
         self.store_first_message(payload.session_id, question)
         
+        # 2b. Follow-up interception processing
+        try:
+            from src.followup_service.application.followup_pipeline import FollowupPipeline
+            rewritten, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
+            if is_followup and rewritten and rewritten != question:
+                logger.info(f"Follow-up rewritten: '{question}' -> '{rewritten}'")
+                # Note: We update `question` variables used for RAG downstream context.
+                # However we want the original query to be the one we track in db for display.
+                payload.query_text = rewritten
+                question = rewritten
+        except Exception as e:
+            logger.warning(f"Follow-up rewriting failed: {e}", exc_info=True)
+
         # 3. Save Initial Query
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)

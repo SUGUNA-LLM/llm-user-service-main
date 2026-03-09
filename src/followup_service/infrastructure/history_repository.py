@@ -1,0 +1,46 @@
+# src/followup_service/infrastructure/history_repository.py
+from sqlalchemy.orm import Session
+from src.db_service import crud
+
+class HistoryRepository:
+    """
+    Responsible for retrieving the conversation history required for rewriting 
+    follow-up questions.
+    """
+
+    @classmethod
+    def get_history_text(cls, db: Session, session_id: str, limit: int = 3) -> str:
+        """
+        Retrieves the last N messages for the session and formats them as a 
+        conversation log for the LLM.
+        
+        Args:
+            db: SQLAlchemy Session
+            session_id: The session to fetch from
+            limit: Maximum number of previous interactions to fetch
+            
+        Returns:
+            A formatted string of "User: ... \n Assistant: ..."
+        """
+        if not session_id:
+            return ""
+
+        # Fetch visible messages (exclude hidden) using existing project logic
+        # This returns them ordered by time ASC (oldest first up to the current moment)
+        messages = crud.get_session_messages_joined(db, session_id, limit=limit, exclude_hidden=True)
+        
+        if not messages:
+            return ""
+            
+        # Format as conversation history text
+        history_parts = []
+        for msg in messages:
+            user_q = msg.get("query_text", "").strip()
+            assist_a = msg.get("response_text", "").strip()
+            
+            if user_q:
+                history_parts.append(f"User: {user_q}")
+            if assist_a:
+                history_parts.append(f"Assistant: {assist_a}")
+                
+        return "\n".join(history_parts)

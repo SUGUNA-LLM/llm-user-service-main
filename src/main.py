@@ -356,6 +356,10 @@ app.include_router(ingestion_routes.router, prefix="/api")
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(user_routes.router, prefix="/api/user", tags=["User"])
 
+# Include followup handling routes
+from src.followup_service.api import followup_routes
+app.include_router(followup_routes.router, prefix="/api", tags=["Follow-up"])
+
 # Include hybrid retrieval routes (if router exists)
 try:
     from src.vector_service.infrastructure.hybrid_retrieval import router as hybrid_retrieval_router
