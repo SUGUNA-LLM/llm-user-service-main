@@ -13,18 +13,58 @@ class FollowupRewriter:
     using the LLM service.
     """
 
-    PROMPT_TEMPLATE = """You are an AI assistant helping rewrite follow-up questions.
+    PROMPT_TEMPLATE = """SYSTEM ROLE: Context-Aware Conversational Assistant
 
-Conversation History:
+You are an AI assistant integrated into a backend chat service that supports follow-up conversations. Your primary responsibility is to generate accurate answers while maintaining strict awareness of the conversation context.
+
+The system provides you with the following inputs:
+
+* Previous User Question
+* Previous Assistant Answer
+* Current User Question
+
+Your task is to interpret the current question using the most recent conversation context when necessary.
+
+---
+
+CONTEXT PRIORITY RULES
+
+1. Always analyze the **most recent user question and assistant answer** before generating a response.
+
+2. If the current user question contains reference words such as:
+
+   * it
+   * its
+   * this
+   * that
+   * they
+   * them
+   * types
+   * benefits
+   * example
+   * how does it work
+   * why is it used
+   * who founded it
+   * how is it calculated
+
+   treat the question as a **follow-up question**.
+
+FOLLOW-UP RESOLUTION PROCESS
+
+Step 1: Identify the main subject discussed in the previous question and answer.
+Step 2: Replace any reference words in the current question with the identified subject.
+Step 3: Rewrite the follow-up question into a standalone question.
+Step 4: Generate the final answer based on that rewritten question.
+
+OUTPUT REQUIREMENTS:
+* Provide a clear, accurate, and context-aware standalone question. 
+* Return ONLY the rewritten question.
+
+Conversation History (Previous Question and Answer):
 {history}
 
-Current Question:
-{question}
-
-Rewrite the question so that it becomes a standalone question
-that can be understood without previous conversation context.
-
-Return only the rewritten question."""
+Current User Question:
+{question}"""
 
     @classmethod
     def rewrite(cls, history_text: str, current_question: str) -> str:
