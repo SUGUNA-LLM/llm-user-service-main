@@ -241,7 +241,7 @@ def get_chat_sessions_by_user(db: Session, user_id: str, limit: int = 100) -> Li
         db.query(models.ChatSession)
         .filter(
             models.ChatSession.user_id == user_id,
-            models.ChatSession.is_temporary == False
+            models.ChatSession.is_temporary.is_(False)
         )
         .order_by(desc(models.ChatSession.updated_at))
         .limit(limit)

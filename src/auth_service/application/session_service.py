@@ -80,36 +80,22 @@ def get_session_for_user(db: Session, session_id: str, user_id: str) -> ChatSess
 
 def get_or_create_active_session(db: Session, user_id: str) -> ChatSession:
     """
-    Get the most recent active session for a user, or create a new one if none exists.
-    Returns the active session (never creates a duplicate).
-    
-    Args:
-        db: Database session
-        user_id: User identifier
-        
-    Returns:
-        ChatSession: Active session for the user
+    Always create a NEW session.
+    Previous sessions remain in history.
+    Used for "New Chat" or login landing.
     """
-    # Find the most recent session for this user
-    active_session = (
-        db.query(ChatSession)
-        .filter(ChatSession.user_id == user_id)
-        .order_by(ChatSession.updated_at.desc())
-        .first()
-    )
-    
-    if active_session:
-        return active_session
-    
-    # No session exists, create a new one
+
     session_id = f"{datetime.utcnow().strftime('%d%m%Y')}-{uuid.uuid4().hex[:8]}"
+
     chat_session = ChatSession(
         user_id=user_id,
         session_id=session_id,
     )
+
     db.add(chat_session)
     db.commit()
     db.refresh(chat_session)
+
     return chat_session
 
 

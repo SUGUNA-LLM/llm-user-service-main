@@ -3,6 +3,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const loginForm = document.getElementById('loginForm');
     const messageDiv = document.getElementById('message');
 
+    // Clear chat session state when loading auth pages (login/register).
+    // This ensures that after logout and re-login, the main app starts on a fresh chat
+    // and the last session is only accessible from the history sidebar.
+    try {
+        sessionStorage.removeItem('sessionId');
+        sessionStorage.removeItem('temporaryChat');
+    } catch (e) {
+        console.warn('Could not clear sessionStorage on auth page load:', e);
+    }
+
     function showMessage(msg, type) {
         messageDiv.textContent = msg;
         messageDiv.className = type === 'success' ? 'mt-3 text-success' : 'mt-3 text-danger';

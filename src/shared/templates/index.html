@@ -97,6 +97,12 @@
             transform: translateX(22px);
         }
 
+        /* Disabled state for temporary chat toggle once chat has started */
+        .toggle-wrapper.toggle-disabled {
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
         /* Main Chat Container */
         .chat-container {
             flex: 1;
@@ -1011,9 +1017,19 @@
         let selectedFiles = [];
 
         // ===============================
-        // Temporary Chat Mode
+        // Temporary Chat Mode (ChatGPT-style)
         // ===============================
-        let isTemporaryChat = JSON.parse(localStorage.getItem("temporaryChat") || "false");
+        // isTemporaryMode: user chose temporary chat (not stored in history sidebar)
+        let isTemporaryChat = sessionStorage.getItem("temporaryChat") === "true";
+        // isChatStarted: at least one message sent in this view → hide toggle
+        let isChatStarted = false;
+
+        /** Show toggle only when no conversation has started; hide once chat has started. */
+        function updateToggleVisibility() {
+            const el = document.getElementById("tempToggleWrapper");
+            if (!el) return;
+            el.style.display = isChatStarted ? "none" : "";
+        }
 
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -1313,6 +1329,12 @@
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
                     addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
                 });
+
+                // Restored session with messages → hide toggle (ChatGPT-style)
+                if (messages && messages.length > 0) {
+                    isChatStarted = true;
+                    updateToggleVisibility();
+                }
 
                 const ws = document.getElementById('welcomeScreen');
                 if (messages.length === 0 && ws) ws.style.display = 'block';
@@ -1811,8 +1833,14 @@
                 return;
             }
 
-            // Add user message no backend implementation
+            // Add user message
             addMessage('user', question, files);
+
+            // First message sent → hide toggle (ChatGPT-style)
+            if (!isChatStarted) {
+                isChatStarted = true;
+                updateToggleVisibility();
+            }
 
             // Clear input and files
             chatInput.value = '';
@@ -2010,21 +2038,25 @@
                     messagesArea.appendChild(welcomeDiv);
                 }
                 
-                // Clear message history
+                // Clear message history and reset chat-started state so toggle is visible again
                 messageHistory = [];
-                
+                isChatStarted = false;
+                updateToggleVisibility();
+
                 // Clear input
                 chatInput.value = '';
                 chatInput.style.height = 'auto';
                 selectedFiles = [];
                 updateFilePreview();
-                
+
             } catch (error) {
                 console.error('Error creating new chat:', error);
                 // Still clear UI even if API call fails
                 const messagesArea = document.getElementById('messagesArea');
                 messagesArea.innerHTML = '';
                 messageHistory = [];
+                isChatStarted = false;
+                updateToggleVisibility();
             }
         }
 
@@ -2077,12 +2109,37 @@
         checkHealth();
         setInterval(checkHealth, 30000);
 
-        // Page load: load sidebar, then restore current session if present (Fintax-style)
+        // Page load: load sidebar, then restore current session only on real reloads.
+        // After a fresh navigation (e.g. after login redirect), we clear sessionId so the welcome
+        // screen shows and the user can pick a session from history (ChatGPT-style).
         (async function initSession() {
-            const savedSessionId = sessionStorage.getItem("sessionId");
-            const isTemp = JSON.parse(localStorage.getItem("temporaryChat") || "false");
+            let navType = "navigate";
+            try {
+                const navEntries = performance.getEntriesByType && performance.getEntriesByType("navigation");
+                if (navEntries && navEntries[0] && navEntries[0].type) {
+                    navType = navEntries[0].type;
+                } else if (performance.navigation && typeof performance.navigation.type === "number") {
+                    // 1 = reload in old Navigation Timing API
+                    navType = performance.navigation.type === 1 ? "reload" : "navigate";
+                }
+            } catch (e) {
+                // ignore, default to "navigate"
+            }
 
-            console.log("Page Reload Detected");
+            const isTemp = sessionStorage.getItem("temporaryChat") === "true";
+
+            // For non-reload navigations (e.g. after login redirect), do not auto-restore last session
+            // and reset temporary chat mode so we always start in normal mode.
+            if (navType !== "reload" && navType !== "back_forward") {
+                sessionStorage.removeItem("sessionId");
+                sessionStorage.removeItem("temporaryChat");
+                isTemporaryChat = false;
+            }
+
+            const savedSessionId = sessionStorage.getItem("sessionId");
+
+            console.log("Page load");
+            console.log("Navigation type:", navType);
             console.log("Session:", savedSessionId);
             console.log("Temporary:", isTemp);
 
@@ -2115,22 +2172,27 @@
         const toggleSwitch = document.getElementById("tempToggle");
 
         function initializeToggle() {
-            const isTemp = JSON.parse(localStorage.getItem("temporaryChat") || "false");
-            if (isTemp) {
-                toggleSwitch.classList.add("active");
-                toggleWrapper.title = "Turn off temporary chat";
-                isTemporaryChat = true;
-            } else {
-                toggleSwitch.classList.remove("active");
-                toggleWrapper.title = "Turn on temporary chat";
-                isTemporaryChat = false;
+            const isTemp = sessionStorage.getItem("temporaryChat") === "true";
+            isTemporaryChat = isTemp;
+
+            if (toggleSwitch) {
+                if (isTemp) {
+                    toggleSwitch.classList.add("active");
+                    if (toggleWrapper) toggleWrapper.title = "Turn off temporary chat";
+                } else {
+                    toggleSwitch.classList.remove("active");
+                    if (toggleWrapper) toggleWrapper.title = "Turn on temporary chat";
+                }
             }
+            updateToggleVisibility();
         }
 
         if (toggleWrapper) {
             toggleWrapper.addEventListener("click", () => {
+                if (isChatStarted) return; // Toggle is hidden when chat started; no-op if somehow clicked
+
                 isTemporaryChat = !isTemporaryChat;
-                localStorage.setItem("temporaryChat", JSON.stringify(isTemporaryChat));
+                sessionStorage.setItem("temporaryChat", JSON.stringify(isTemporaryChat));
                 // reset session when mode changes
                 currentSessionId = null;
                 sessionStorage.removeItem("sessionId");
