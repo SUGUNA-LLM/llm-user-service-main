@@ -123,6 +123,8 @@ class UserQuery(Base):
     created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)
     language = Column(String(10), nullable=True)
     query_metadata = Column(JSON, nullable=True)
+    # Automatic topic clustering (no new tables): GST / INCOME_TAX / TDS / ROC / GENERAL
+    category = Column(String(50), nullable=True, index=True, default="GENERAL")
 
 
 class QueryResponse(Base):

@@ -22,6 +22,7 @@ def create_query(db: Session, query: schemas.QueryCreate):
         is_temporary=query.is_temporary if query.is_temporary is not None else False,
         language=query.language,
         query_metadata=query.query_metadata,
+        category=getattr(query, "category", None),
     )
     try:
         db.add(db_query)
@@ -94,6 +95,14 @@ def update_query_text_and_metadata(
     if not q:
         return None
     q.query_text = new_text
+    # Keep category consistent when the user edits their question
+    try:
+        from src.category_service.application.category_service import detect_category
+
+        q.category = detect_category(new_text)
+    except Exception:
+        # Never break the edit flow if category detection fails for any reason
+        pass
     current = q.query_metadata or {}
     if not isinstance(current, dict):
         current = {}
@@ -103,6 +112,19 @@ def update_query_text_and_metadata(
     db.commit()
     db.refresh(q)
     return q
+
+
+def get_queries_by_user_and_category(
+    db: Session, user_id: str, category: str, limit: int = 100
+) -> List[models.UserQuery]:
+    """Return latest queries for a user filtered by category (topic bucket)."""
+    return (
+        db.query(models.UserQuery)
+        .filter(models.UserQuery.user_id == user_id, models.UserQuery.category == category)
+        .order_by(desc(models.UserQuery.created_at))
+        .limit(limit)
+        .all()
+    )
 
 
 # =============================================================================
@@ -406,6 +428,7 @@ def get_session_messages_joined(
             models.ChatMessage.message_metadata.label("message_metadata"),
             models.UserQuery.id.label("query_id"),
             models.UserQuery.query_text,
+            models.UserQuery.category,
             models.UserQuery.query_metadata,
             models.UserQuery.created_at.label("query_created_at"),
             models.QueryResponse.id.label("response_id"),
@@ -431,6 +454,7 @@ def get_session_messages_joined(
             "feedback": r.feedback,
             "query_id": r.query_id,
             "query_text": r.query_text,
+            "category": r.category,
             "query_metadata": r.query_metadata if isinstance(r.query_metadata, dict) else {},
             "query_created_at": r.query_created_at.isoformat() if r.query_created_at else None,
             "response_id": r.response_id,

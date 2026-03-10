@@ -79,14 +79,14 @@ class QueryExpansionService:
     def _init_llm_expansion(self):
         """Initialize LLM-based dynamic expansion."""
         try:
-            openrouter_key = settings.OPENROUTER_API_KEY
-            if openrouter_key:
+            mistral_key = settings.MISTRAL_API_KEY
+            if mistral_key:
                 self._llm_expansion_available = True
                 self._available_strategies.add(ExpansionStrategy.llm)
                 self._available_strategies.add(ExpansionStrategy.hybrid)
                 logger.info("✅ LLM-based expansion available")
             else:
-                logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM-based expansion unavailable.")
+                logger.warning("⚠️ MISTRAL_MODEL not set. LLM-based expansion unavailable.")
         except Exception as e:
             logger.error(f"❌ LLM expansion initialization failed: {e}", exc_info=True)
     
@@ -396,7 +396,7 @@ class QueryExpansionService:
             }
         
         try:
-            from ..infrastructure.openrouter import call_openrouter_chat
+            from ..infrastructure.mistral import call_mistral_chat
             
             prompt = f"""You are a query expansion assistant for a tax and GST knowledge base. 
 Given a user query, expand it with relevant synonyms, related terms, and domain-specific keywords that would help find relevant documents.
@@ -413,10 +413,10 @@ Return ONLY the expanded query text, nothing else. Keep it concise (max 100 word
 
 Expanded Query:"""
             
-            api_key = settings.OPENROUTER_API_KEY
-            model = settings.OPENROUTER_MODEL
+            api_key = settings.MISTRAL_API_KEY
+            model = settings.MISTRAL_MODEL
             
-            result = call_openrouter_chat(prompt, api_key, model)
+            result = call_mistral_chat(prompt, api_key, model)
             expanded_text = result.get("content", "").strip()
             
             # Clean up the response

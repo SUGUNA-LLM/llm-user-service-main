@@ -20,6 +20,8 @@ class QueryCreate(BaseModel):
     is_temporary: Optional[bool] = False
     language: Optional[str] = None
     query_metadata: Optional[dict] = None
+    # Automatic topic clustering (computed server-side before retrieval)
+    category: Optional[str] = None
 
     def get_question_text(self) -> str:
         """Get question text (supports both 'question' and 'query_text' fields)."""
@@ -33,6 +35,7 @@ class QueryOut(BaseModel):
     session_id: Optional[str] = None
     is_temporary: Optional[bool] = False
     language: Optional[str] = None
+    category: Optional[str] = None
     created_at: datetime
 
     class Config:

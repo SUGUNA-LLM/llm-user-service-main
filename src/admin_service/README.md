@@ -84,8 +84,8 @@ Detailed diagnostics information.
   },
   "llm": {
     "available": true,
-    "model": "mistralai/mistral-7b-instruct",
-    "provider": "OpenRouter"
+    "model": "mistralai/mistral-8b",
+    "provider": "MISTRAL"
   },
   "features": {
     "query_expansion": true,

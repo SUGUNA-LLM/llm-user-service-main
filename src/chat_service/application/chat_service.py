@@ -12,7 +12,7 @@ from src.shared import schemas
 from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
-from src.rag_service.infrastructure.openrouter import call_openrouter_chat
+from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
 from src.shared.config import settings
 from src.rag_service.infrastructure.prompt_templates import (
@@ -24,7 +24,7 @@ logger = logging.getLogger("fintax")
 
 # Context limits (enterprise-safe defaults)
 MAX_CONTEXT_CHARS = 5000
-MAX_CHUNKS_FOR_CONTEXT = 4
+MAX_CHUNKS_FOR_CONTEXT = 5
 MAX_CHUNK_CHARS = 1000
 
 
@@ -78,7 +78,15 @@ class ChatService:
         # 2. First message: create history entry (title + first_question in chat_sessions.history)
         self.store_first_message(payload.session_id, question)
         
-        # 3. Save Initial Query
+        # 3. Category Detection (MUST run before retrieval) + Save Initial Query
+        try:
+            from src.category_service.application.category_service import detect_category
+
+            payload.category = detect_category(question)
+        except Exception:
+            # Never break chat flow if category detection fails
+            payload.category = payload.category or "GENERAL"
+
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
@@ -398,14 +406,14 @@ class ChatService:
         
         # Call LLM
         answer = ""
-        llm_model = settings.OPENROUTER_MODEL
+        llm_model = settings.MISTRAL_MODEL
         usage = {}
         
         if settings.MISTRAL_ENABLED:
             try:
-                response = call_openrouter_chat(
+                response = call_mistral_chat(
                     prompt, 
-                    settings.OPENROUTER_API_KEY, 
+                    settings.MISTRAL_API_KEY, 
                     llm_model
                 )
                 raw = response.get("content", "")
@@ -418,9 +426,9 @@ class ChatService:
                     logger.warning("⚠ Possible truncation detected in LLM answer; attempting auto-continue.")
                     try:
                         continue_prompt = f"{prompt}\n\nContinue from where you stopped. Do not repeat."
-                        cont_response = call_openrouter_chat(
+                        cont_response = call_mistral_chat(
                             continue_prompt,
-                            settings.OPENROUTER_API_KEY,
+                            settings.MISTRAL_API_KEY,
                             llm_model,
                         )
                         cont_raw = cont_response.get("content", "")
@@ -662,16 +670,28 @@ class ChatService:
     def get_user_history(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         """
         Return sessions for user (exclude deleted), sorted latest first.
-        Each item: session_id, title, updated_at, created_at. Title from chat_sessions.history.title.
+        Each item: session_id, title, updated_at, created_at.
+        Title from chat_sessions.history.title; category derived from first_question (for sidebar badge).
         """
         sessions = crud.get_chat_sessions_by_user(self.db, user_id, limit=limit)
+        try:
+            from src.category_service.application.category_service import detect_category
+        except Exception:
+            detect_category = None
+
         out = []
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
             title = hist.get("title") or "New chat"
+            first_q = (hist.get("first_question") or "").strip()
+            if detect_category and first_q:
+                category = detect_category(first_q)
+            else:
+                category = "GENERAL"
             out.append({
                 "session_id": s.session_id,
                 "title": title,
+                "category": category,
                 "updated_at": s.updated_at.isoformat() if s.updated_at else None,
                 "created_at": s.created_at.isoformat() if s.created_at else None,
             })
@@ -715,13 +735,13 @@ class ChatService:
             f"First question: {first_question.strip()[:500]}"
         )
         try:
-            if not settings.MISTRAL_ENABLED or not settings.OPENROUTER_API_KEY:
+            if not settings.MISTRAL_ENABLED or not settings.MISTRAL_API_KEY:
                 words = first_question.strip().split()[:4]
                 return " ".join(words) or "New chat"
-            response = call_openrouter_chat(
+            response = call_mistral_chat(
                 prompt,
-                settings.OPENROUTER_API_KEY,
-                settings.OPENROUTER_MODEL,
+                settings.MISTRAL_API_KEY,
+                settings.MISTRAL_MODEL,
                 timeout=15,
             )
             raw = (response.get("content") or "").strip()

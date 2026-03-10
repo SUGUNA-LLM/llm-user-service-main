@@ -122,6 +122,39 @@
             color: #ececf1;
         }
 
+        /* Category badge for user questions */
+        .category-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            margin-right: 6px;
+            margin-bottom: 4px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .category-gst {
+            background-color: #16a34a; /* Green */
+        }
+
+        .category-income_tax {
+            background-color: #2563eb; /* Blue */
+        }
+
+        .category-tds {
+            background-color: #f97316; /* Orange */
+        }
+
+        .category-roc {
+            background-color: #7e22ce; /* Purple */
+        }
+
+        .category-general {
+            background-color: #6b7280; /* Gray */
+        }
+
         .message-content pre {
             background: rgba(0, 0, 0, 0.2);
             padding: 10px;
@@ -1045,8 +1078,13 @@
                     const rawTitle = (s.title || 'New chat');
                     const safeTitle = rawTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
                     const displayTitle = escapeHtml(rawTitle);
+                    const category = (s.category || 'GENERAL');
+                    const normalized = String(category).toUpperCase();
+                    const cssClass = `category-${normalized.toLowerCase()}`;
+                    const label = normalized.replace('_', ' ');
                     /* if session_id === active_session (currentSessionId), item gets active-chat class after setSidebarActive() below */
                     return `<li class="sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${safeTitle}" onclick="if (!event.target.closest('.sidebar-item-menu') && !event.target.closest('.sidebar-item-rename-input') && !event.target.closest('.sidebar-item-save')) { loadSessionMessages(this.getAttribute('data-session-id')); setSidebarActive(this.getAttribute('data-session-id')); }">
+                        <span class="category-badge ${cssClass}">${label}</span>
                         <span class="sidebar-item-title">${displayTitle}</span>
                         <div class="sidebar-item-menu">
                             <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button>
@@ -1258,7 +1296,8 @@
 
                 (messages || []).forEach(m => {
                     const isEdited = !!(m.query_metadata && m.query_metadata.edited);
-                    const opts = { queryId: m.query_id, responseId: m.response_id, isEdited };
+                    const category = (m.category || 'GENERAL');
+                    const opts = { queryId: m.query_id, responseId: m.response_id, isEdited, category };
                     addMessage('user', m.query_text || '', [], null, 'no_react', opts);
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
                     addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
@@ -1557,12 +1596,30 @@
             sendMessage();
         }
 
+        function detectCategory(question) {
+            const q = (question || '').toLowerCase();
+            if (q.includes('gst') || q.includes('gst return') || q.includes('gst penalty')) {
+                return 'GST';
+            }
+            if (q.includes('income tax') || q.includes('itr') || q.includes('tax rebate')) {
+                return 'INCOME_TAX';
+            }
+            if (q.includes('tds') || q.includes('tds deduction') || q.includes('tds filing')) {
+                return 'TDS';
+            }
+            if (q.includes('roc') || q.includes('company filing') || q.includes('roc annual filing')) {
+                return 'ROC';
+            }
+            return 'GENERAL';
+        }
+
         function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react', options = {}) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
             const queryId = options.queryId != null ? options.queryId : null;
             const responseId = options.responseId != null ? options.responseId : null;
             const isEdited = !!options.isEdited;
+            const category = options.category || null;
 
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
@@ -1599,8 +1656,24 @@
 
             const editedLabel = (role === 'user' && isEdited) ? '<span class="message-edited-label">(edited)</span>' : '';
             const bodyContent = formatMessageContent(content);
+
+            // Category badge for user messages
+            let categoryBadge = '';
+            if (role === 'user' && category) {
+                const normalized = String(category).toUpperCase();
+                const cssClass = `category-${normalized.toLowerCase()}`;
+                const label = normalized.replace('_', ' ');
+                categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
+            }
+
             const wrapContent = (queryId != null)
-                ? `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}${editedLabel}</div>`
+                ? `<div class="message-content-wrap">
+                        <div class="message-body">
+                            ${categoryBadge}
+                            ${bodyContent}
+                        </div>
+                        ${controlsHtml}${editedLabel}
+                   </div>`
                 : bodyContent;
 
             // Emoji picker below each bot message; one active emoji per message
@@ -1761,8 +1834,9 @@
                 return;
             }
 
-            // Add user message no backend implementation
-            addMessage('user', question, files);
+            // Add user message with local category detection for immediate UI badge
+            const localCategory = question ? detectCategory(question) : null;
+            addMessage('user', question, files, null, 'no_react', { category: localCategory });
 
             // Clear input and files
             chatInput.value = '';

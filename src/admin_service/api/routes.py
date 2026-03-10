@@ -56,7 +56,8 @@ def admin_health(request: Request):
         "database_connected": state.DB_AVAILABLE,
         "query_expansion_available": state.QUERY_EXPANSION_AVAILABLE,
         "reranking_available": state.RERANKER_AVAILABLE,
-        "llm_configured": bool(state.OPENROUTER_API_KEY),
+        "llm_configured": bool(state.MISTRAL_API_KEY),
+        "llm_model": getattr(state, "LLM_MODEL_NAME", settings.MISTRAL_MODEL),
     }
 @router.get("/storage-status")
 def storage_status():
@@ -107,8 +108,8 @@ def diagnostics(request: Request):
                 "available": state.QUERY_EXPANSION_AVAILABLE,
             },
             "llm": {
-                "provider": "OpenRouter",
-                "model": state.OPENROUTER_MODEL,
+                "provider": "MISTRAL",
+                "model": state.MISTRAL_MODEL,
             },
         },
         "cache": state.response_cache.summary()
