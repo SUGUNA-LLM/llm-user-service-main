@@ -91,6 +91,73 @@
             border-radius: 4px;
         }
 
+        /* Category filter panel (history by topic) */
+        .category-filter-panel {
+            padding: 8px 16px 4px 16px;
+            border-top: 1px solid #444654;
+            border-bottom: 1px solid #444654;
+            background: #343541;
+        }
+
+        .category-filter-panel h3 {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #9ca3af;
+            margin-bottom: 6px;
+        }
+
+        .category-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .category-buttons button {
+            padding: 3px 10px;
+            border-radius: 999px;
+            border: 1px solid #4b5563;
+            background: #1f2933;
+            color: #e5e7eb;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+
+        .category-buttons button:hover {
+            background: #374151;
+        }
+
+        .category-results {
+            max-height: 180px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .category-results-item {
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            border-radius: 6px;
+            background: #2b2938;
+        }
+
+        .category-results-item .question {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #e5e7eb;
+            margin-bottom: 2px;
+        }
+
+        .category-results-item .answer {
+            font-size: 0.75rem;
+            color: #d1d5db;
+        }
+
+        .category-results-item .meta {
+            font-size: 0.7rem;
+            color: #9ca3af;
+            margin-top: 2px;
+        }
+
         /* Message Bubbles - 70% window width for readable display size */
         .message {
             display: flex;
@@ -953,6 +1020,21 @@
             </div>
         </div>
 
+        <!-- Category Filter Panel (read-only history by topic; does not affect current chat) -->
+        <div class="category-filter-panel">
+            <h3>Browse past questions by category</h3>
+            <div class="category-buttons">
+                <button type="button" onclick="filterCategory('ALL')">All</button>
+                <button type="button" onclick="filterCategory('GST')">GST</button>
+                <button type="button" onclick="filterCategory('INCOME_TAX')">Income Tax</button>
+                <button type="button" onclick="filterCategory('TDS')">TDS</button>
+                <button type="button" onclick="filterCategory('ROC')">ROC</button>
+            </div>
+            <div id="categoryResults" class="category-results">
+                <!-- Filtered Q&A items will be rendered here -->
+            </div>
+        </div>
+
         <!-- Input Area -->
         <div class="input-area">
             <div id="filePreview" class="file-preview" style="display: none;"></div>
@@ -1098,6 +1180,46 @@
             } catch (e) {
                 console.error('Load sessions history error:', e);
                 listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
+            }
+        }
+
+        /**
+         * Filter historical Q&A by category and render into the categoryResults panel.
+         * This is read-only and does NOT touch the current chat conversation.
+         */
+        async function filterCategory(category) {
+            try {
+                const normalized = (category || 'ALL').toUpperCase();
+                const url = `/api/user/queries/category/${encodeURIComponent(normalized)}`;
+                const res = await fetch(url, { credentials: 'include' });
+                if (!res.ok) {
+                    console.error('Category fetch failed:', res.status);
+                    return;
+                }
+                const data = await res.json();
+                const container = document.getElementById('categoryResults');
+                if (!container) return;
+
+                container.innerHTML = '';
+
+                if (!data || data.length === 0) {
+                    container.innerHTML = '<div class="category-results-item">No results for this category.</div>';
+                    return;
+                }
+
+                data.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'category-results-item';
+                    const createdAt = item.created_at ? new Date(item.created_at).toLocaleString() : '';
+                    div.innerHTML = `
+                        <div class="question">${item.query_text || ''}</div>
+                        <div class="answer">${item.response_text || ''}</div>
+                        <div class="meta">${createdAt}</div>
+                    `;
+                    container.appendChild(div);
+                });
+            } catch (e) {
+                console.error('filterCategory error:', e);
             }
         }
 

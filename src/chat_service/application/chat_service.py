@@ -28,6 +28,28 @@ MAX_CHUNKS_FOR_CONTEXT = 5
 MAX_CHUNK_CHARS = 1000
 
 
+def _detect_category_safe(question: str) -> str:
+    """
+    Detect category for the question. Uses category_service if available;
+    otherwise falls back to inline keyword rules so DB never gets GENERAL by mistake.
+    """
+    try:
+        from src.category_service.application.category_service import detect_category
+        return detect_category(question)
+    except Exception as e:
+        logger.warning("Category service unavailable, using inline detection: %s", e)
+    q = (question or "").lower()
+    if "gst" in q:
+        return "GST"
+    if ("income tax" in q) or ("itr" in q) or ("tax rebate" in q):
+        return "INCOME_TAX"
+    if "tds" in q:
+        return "TDS"
+    if ("roc" in q) or ("company filing" in q) or ("roc annual filing" in q):
+        return "ROC"
+    return "GENERAL"
+
+
 def _is_truncation_suspected(text: str) -> bool:
     """
     Heuristic detection for truncated LLM responses.
@@ -79,13 +101,7 @@ class ChatService:
         self.store_first_message(payload.session_id, question)
         
         # 3. Category Detection (MUST run before retrieval) + Save Initial Query
-        try:
-            from src.category_service.application.category_service import detect_category
-
-            payload.category = detect_category(question)
-        except Exception:
-            # Never break chat flow if category detection fails
-            payload.category = payload.category or "GENERAL"
+        payload.category = _detect_category_safe(question)
 
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
@@ -670,22 +686,26 @@ class ChatService:
     def get_user_history(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         """
         Return sessions for user (exclude deleted), sorted latest first.
-        Each item: session_id, title, updated_at, created_at.
-        Title from chat_sessions.history.title; category derived from first_question (for sidebar badge).
+        Each item: session_id, title, category, updated_at, created_at.
+        Title from chat_sessions.history.title.
+        Category (session badge) is the dominant category among user_queries in that session,
+        with ties broken by the first question's category; GENERAL as final fallback.
         """
         sessions = crud.get_chat_sessions_by_user(self.db, user_id, limit=limit)
         try:
-            from src.category_service.application.category_service import detect_category
+            from src.chat_service.application.session_badge_service import calculate_session_badge
         except Exception:
-            detect_category = None
+            calculate_session_badge = None
 
         out = []
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
             title = hist.get("title") or "New chat"
-            first_q = (hist.get("first_question") or "").strip()
-            if detect_category and first_q:
-                category = detect_category(first_q)
+            if calculate_session_badge:
+                try:
+                    category = calculate_session_badge(self.db, s.session_id)
+                except Exception:
+                    category = "GENERAL"
             else:
                 category = "GENERAL"
             out.append({

@@ -15,6 +15,9 @@ logger = logging.getLogger("fintax")
 def create_query(db: Session, query: schemas.QueryCreate):
     """Create a new user query. Safe transaction: rollback on failure so session stays valid."""
     query_text = query.get_question_text() if hasattr(query, "get_question_text") else (query.query_text or query.question or "")
+    # Ensure category is never None so DB stores the detected value (GST/INCOME_TAX/TDS/ROC/GENERAL)
+    raw_cat = getattr(query, "category", None)
+    category = (raw_cat if isinstance(raw_cat, str) and raw_cat.strip() else None) or "GENERAL"
     db_query = models.UserQuery(
         query_text=query_text,
         user_id=query.user_id,
@@ -22,7 +25,7 @@ def create_query(db: Session, query: schemas.QueryCreate):
         is_temporary=query.is_temporary if query.is_temporary is not None else False,
         language=query.language,
         query_metadata=query.query_metadata,
-        category=getattr(query, "category", None),
+        category=category,
     )
     try:
         db.add(db_query)
@@ -95,14 +98,22 @@ def update_query_text_and_metadata(
     if not q:
         return None
     q.query_text = new_text
-    # Keep category consistent when the user edits their question
+    # Keep category consistent when the user edits their question (inline fallback if import fails)
     try:
         from src.category_service.application.category_service import detect_category
-
         q.category = detect_category(new_text)
     except Exception:
-        # Never break the edit flow if category detection fails for any reason
-        pass
+        t = (new_text or "").lower()
+        if "gst" in t:
+            q.category = "GST"
+        elif ("income tax" in t) or ("itr" in t) or ("tax rebate" in t):
+            q.category = "INCOME_TAX"
+        elif "tds" in t:
+            q.category = "TDS"
+        elif ("roc" in t) or ("company filing" in t) or ("roc annual filing" in t):
+            q.category = "ROC"
+        else:
+            q.category = "GENERAL"
     current = q.query_metadata or {}
     if not isinstance(current, dict):
         current = {}
