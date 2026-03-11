@@ -951,8 +951,8 @@
         <div class="messages-area" id="messagesArea">
             <!-- Welcome screen shown when no messages -->
             <div class="welcome-screen" id="welcomeScreen">
-                <h2>Welcome to Tax Assistant</h2>
-                <p>AI-powered GST and Tax Consultation</p>
+                <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
+                <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
                 <div class="example-questions">
                     <div class="example-question" onclick="askQuestion('What is GST?')">
                         💡 What is GST?
@@ -1024,11 +1024,66 @@
         // isChatStarted: at least one message sent in this view → hide toggle
         let isChatStarted = false;
 
-        /** Show toggle only when no conversation has started; hide once chat has started. */
+        /**
+         * Toggle visibility and state (ChatGPT-style).
+         * - No conversation yet: toggle visible, enabled.
+         * - Temporary chat + conversation started: toggle visible, disabled, tooltip "This chat won't appear in your chat history."
+         * - Normal chat + conversation started: toggle hidden.
+         */
         function updateToggleVisibility() {
             const el = document.getElementById("tempToggleWrapper");
             if (!el) return;
-            el.style.display = isChatStarted ? "none" : "";
+
+            if (!isChatStarted) {
+                el.style.display = "";
+                el.classList.remove("toggle-disabled");
+                el.title = isTemporaryChat ? "Turn off temporary chat" : "Turn on temporary chat";
+                return;
+            }
+
+            if (isTemporaryChat) {
+                el.style.display = "";
+                el.classList.add("toggle-disabled");
+                el.title = "This chat won't appear in your chat history.";
+            } else {
+                el.style.display = "none";
+                el.classList.remove("toggle-disabled");
+            }
+        }
+
+        // ===============================
+        // Welcome Phrase System
+        // ===============================
+        const normalPhrases = [
+            "How can I assist with your tax query today?",
+            "Welcome! What tax query would you like to resolve?",
+            "Ask me anything about GST, ITR, or taxation.",
+            "Describe your tax issue, and I’ll help you resolve it.",
+            "Need help with GST filings, notices, or tax calculations?"
+        ];
+
+        const tempPhrases = [
+            "Temporary session — ask your tax query.",
+            "Private tax assistance session started. How can I help?",
+            "Temporary chat enabled. Your queries will not be stored.",
+            "Ask your tax question — this conversation will not be saved.",
+            "Temporary chat active — ask your tax query."
+        ];
+
+        function setWelcomePhrase() {
+            const titleEl = document.getElementById("welcomeTitle");
+            const subtitleEl = document.getElementById("welcomeSubtitle");
+            if (!titleEl || !subtitleEl) return;
+
+            if (isTemporaryChat) {
+                titleEl.textContent = "Temporary Chat";
+                const randomPhrase = tempPhrases[Math.floor(Math.random() * tempPhrases.length)];
+                subtitleEl.textContent = randomPhrase;
+            } else {
+                titleEl.textContent = "Welcome to Tax Assistant";
+                const randomPhrase = normalPhrases[Math.floor(Math.random() * normalPhrases.length)];
+                subtitleEl.textContent = randomPhrase;
+            }
         }
 
         let messageHistory = [];
@@ -2018,8 +2073,8 @@
                     welcomeDiv.className = 'welcome-screen';
                     welcomeDiv.id = 'welcomeScreen';
                     welcomeDiv.innerHTML = `
-                        <h2>Welcome to Tax Assistant</h2>
-                        <p>AI-powered GST and Tax Consultation</p>
+                        <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
+                        <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
                         <div class="example-questions">
                             <div class="example-question" onclick="askQuestion('What is GST?')">
                                 💡 What is GST?
@@ -2042,6 +2097,7 @@
                 messageHistory = [];
                 isChatStarted = false;
                 updateToggleVisibility();
+                setWelcomePhrase();
 
                 // Clear input
                 chatInput.value = '';
@@ -2057,6 +2113,7 @@
                 messageHistory = [];
                 isChatStarted = false;
                 updateToggleVisibility();
+                setWelcomePhrase();
             }
         }
 
@@ -2185,14 +2242,19 @@
                 }
             }
             updateToggleVisibility();
+            setWelcomePhrase();
         }
 
         if (toggleWrapper) {
             toggleWrapper.addEventListener("click", () => {
-                if (isChatStarted) return; // Toggle is hidden when chat started; no-op if somehow clicked
+                // When temporary chat has started, toggle is disabled (visible but not clickable)
+                if (isChatStarted && isTemporaryChat) return;
+
+                if (isChatStarted) return; // Normal chat: toggle is hidden; no-op if somehow focused
 
                 isTemporaryChat = !isTemporaryChat;
                 sessionStorage.setItem("temporaryChat", JSON.stringify(isTemporaryChat));
+                setWelcomePhrase();
                 // reset session when mode changes
                 currentSessionId = null;
                 sessionStorage.removeItem("sessionId");
@@ -2207,6 +2269,7 @@
         }
 
         initializeToggle();
+        setWelcomePhrase();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

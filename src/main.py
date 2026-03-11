@@ -369,12 +369,19 @@ from src.shared.security import get_current_user_from_cookie
 from typing import Optional
 
 # -------------------------------------------------
-# ROOT UI (Override API root)
+# ROOT UI — login first, then chat
 # -------------------------------------------------
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
+def root_redirect(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+    """Root URL: send to login if not authenticated, else to /chat."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+    return RedirectResponse(url="/chat", status_code=302)
+
+
 @app.get("/chat", response_class=HTMLResponse)
 def home(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
-    """Serve the main dashboard UI."""
+    """Serve the main dashboard UI. Requires login."""
     if not user:
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
