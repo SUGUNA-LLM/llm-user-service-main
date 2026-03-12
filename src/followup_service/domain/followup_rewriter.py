@@ -54,7 +54,6 @@ FOLLOW-UP RESOLUTION PROCESS
 Step 1: Identify the main subject discussed in the previous question and answer.
 Step 2: Replace any reference words in the current question with the identified subject.
 Step 3: Rewrite the follow-up question into a standalone question.
-Step 4: Generate the final answer based on that rewritten question.
 
 OUTPUT REQUIREMENTS:
 * Provide a clear, accurate, and context-aware standalone question. 

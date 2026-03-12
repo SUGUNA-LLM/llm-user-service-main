@@ -6,13 +6,16 @@ class FollowupDetector:
     Detects if a question is likely a follow-up question that needs context
     from previous interactions.
     """
-    
-    # List of contextual markers based on project requirements
+
     CONTEXTUAL_MARKERS = {
-        "it", "its", "this", "that", "they", "them", "types", "benefits", "example"
+        "it", "its", "this", "that", "these", "those",
+        "they", "them", "their",
+        "he", "she", "his", "her",
+        "types", "benefits", "examples",
+        "advantages", "disadvantages",
+        "difference"
     }
-    
-    # List of phrase markers
+
     PHRASE_MARKERS = [
         "how does it work",
         "why is it used",
@@ -20,30 +23,41 @@ class FollowupDetector:
         "how is it calculated"
     ]
 
+    FOLLOWUP_PATTERNS = [
+        r"^how\s+(does|do|did)\s+(it|this|that)",
+        r"^why\s+(is|was)\s+(it|this|that)",
+        r"^what\s+are\s+(its|their)",
+        r"^what\s+about",
+        r"^and\s",
+        r"^then\s"
+    ]
+
     @classmethod
     def is_followup(cls, question: str) -> bool:
-        """
-        Detects follow-up questions using contextual pronoun and phrase markers.
-        
-        Args:
-            question: The user's input string
-            
-        Returns:
-            True if the question contains contextual markers, False otherwise.
-        """
         if not question:
             return False
-            
+
         question_lower = question.lower()
-        
-        # Check for phrase markers
+
+        # Phrase detection
         for phrase in cls.PHRASE_MARKERS:
             if phrase in question_lower:
                 return True
-                
-        # Tokenize question using regex (lowercase, alphabetic sequences only)
-        # This prevents matching substrings like 'hit' for 'it'
-        tokens = set(re.findall(r'\b[a-zA-Z]+\b', question_lower))
-        
-        # Check for intersection between markers and tokens
-        return bool(tokens.intersection(cls.CONTEXTUAL_MARKERS))
+
+        # Pattern detection
+        for pattern in cls.FOLLOWUP_PATTERNS:
+            if re.search(pattern, question_lower):
+                return True
+
+        # Tokenization
+        tokens = set(re.findall(r"\b\w+\b", question_lower))
+
+        # Context markers
+        if tokens.intersection(cls.CONTEXTUAL_MARKERS):
+            return True
+
+        # Short question heuristic
+        if len(tokens) <= 3:
+            return True
+
+        return False

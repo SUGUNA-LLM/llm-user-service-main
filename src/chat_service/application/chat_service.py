@@ -84,9 +84,8 @@ class ChatService:
             rewritten, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
             if is_followup and rewritten and rewritten != question:
                 logger.info(f"Follow-up rewritten: '{question}' -> '{rewritten}'")
-                # Note: We update `question` variables used for RAG downstream context.
+                # Note: We update `question` variable used for RAG downstream context.
                 # However we want the original query to be the one we track in db for display.
-                payload.query_text = rewritten
                 question = rewritten
         except Exception as e:
             logger.warning(f"Follow-up rewriting failed: {e}", exc_info=True)
