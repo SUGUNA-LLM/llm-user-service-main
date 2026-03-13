@@ -202,6 +202,8 @@ class ChatService:
             "response_id": response_row.id,
             "message_id": chat_message.id if chat_message else None,
             "session_id": payload.session_id,
+            # Return the detected category so UI can show correct badge immediately
+            "category": payload.category,
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):

@@ -1444,7 +1444,7 @@
          * Patch the last user message in the thread with query_id/response_id and edit+copy controls.
          * Used after sendMessage() when we get query_id/response_id from the backend (no full reload).
          */
-        function patchLastUserMessageWithIds(queryId, responseId, content) {
+        function patchLastUserMessageWithIds(queryId, responseId, content, categoryOverride = null) {
             const messagesArea = document.getElementById('messagesArea');
             if (!messagesArea) return;
             const userMessages = messagesArea.querySelectorAll('.message.user');
@@ -1454,13 +1454,23 @@
             lastUser.setAttribute('data-response-id', responseId);
             const contentEl = lastUser.querySelector('.message-content');
             if (!contentEl) return;
-            if (contentEl.querySelector('.message-content-wrap')) return;
             const bodyContent = formatMessageContent(content);
+            const category = (categoryOverride || '').trim()
+                || lastUser.getAttribute('data-category')
+                || detectCategory(content || '');
+            if (category) lastUser.setAttribute('data-category', String(category));
+            let categoryBadge = '';
+            if (category) {
+                const normalized = String(category).toUpperCase();
+                const cssClass = `category-${normalized.toLowerCase()}`;
+                const label = normalized.replace('_', ' ');
+                categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
+            }
             const controlsHtml = `<div class="message-controls">
                 <button type="button" class="btn-msg" title="Edit" onclick="startEditMessage(${queryId}, this)">✏️</button>
                 <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
             </div>`;
-            const wrap = `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}</div>`;
+            const wrap = `<div class="message-content-wrap"><div class="message-body">${categoryBadge}${bodyContent}</div>${controlsHtml}</div>`;
             const filesBlock = contentEl.querySelector('.message-files');
             contentEl.innerHTML = wrap + (filesBlock ? filesBlock.outerHTML : '');
             const idx = messageHistory.length - 2;
@@ -1720,15 +1730,18 @@
 
         function detectCategory(question) {
             const q = (question || '').toLowerCase();
+            const trimmed = q.trim();
             if (q.includes('gst') || q.includes('gst return') || q.includes('gst penalty')) {
                 return 'GST';
+            }
+            // TDS should win over Income Tax for salary-related TDS questions.
+            if (q.includes('tds') || q.includes('tax deducted at source') || q.includes('section 192') || q.includes('withholding tax')) {
+                return 'TDS';
             }
             if (q.includes('income tax') || q.includes('itr') || q.includes('tax rebate')) {
                 return 'INCOME_TAX';
             }
-            if (q.includes('tds') || q.includes('tds deduction') || q.includes('tds filing')) {
-                return 'TDS';
-            }
+            if (q.includes('tds deduction') || q.includes('tds filing')) return 'TDS';
             if (q.includes('roc') || q.includes('company filing') || q.includes('roc annual filing')) {
                 return 'ROC';
             }
@@ -1752,6 +1765,7 @@
             if (messageId) messageDiv.setAttribute('data-message-id', messageId);
             if (queryId != null) messageDiv.setAttribute('data-query-id', queryId);
             if (responseId != null) messageDiv.setAttribute('data-response-id', responseId);
+            if (role === 'user' && category) messageDiv.setAttribute('data-category', String(category));
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -1788,7 +1802,10 @@
                 categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
             }
 
-            const wrapContent = (queryId != null)
+            // Always wrap user messages so category badge shows immediately,
+            // even before query_id is returned from the backend.
+            const shouldWrap = (role === 'user') || (queryId != null);
+            const wrapContent = shouldWrap
                 ? `<div class="message-content-wrap">
                         <div class="message-body">
                             ${categoryBadge}
@@ -2073,7 +2090,7 @@
                 // Add assistant message with query_id/response_id for regenerate + copy controls
                 addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
                 // Patch the user message we added earlier (no query_id yet) with ids and controls
-                patchLastUserMessageWithIds(data.query_id, data.response_id, question);
+                patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null);
 
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();

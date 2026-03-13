@@ -35,8 +35,19 @@ def calculate_session_badge(db: Session, session_id: str) -> str:
     if not queries:
         return ChatCategory.GENERAL.value
 
-    # 2. Normalize categories and count frequency
-    normalized_categories = [normalize_category(q.category) for q in queries]
+    # 2. Count frequency using the current detection rules on query_text.
+    # This keeps the sidebar/session badge correct even if older rows were saved
+    # with a less-accurate rule set in the past.
+    try:
+        from src.category_service.application.category_service import detect_category
+
+        normalized_categories = [
+            normalize_category(detect_category(q.query_text or ""))
+            for q in queries
+        ]
+    except Exception:
+        # Fallback: trust stored categories if detection import fails.
+        normalized_categories = [normalize_category(q.category) for q in queries]
     counts = Counter(normalized_categories)
 
     if not counts:
