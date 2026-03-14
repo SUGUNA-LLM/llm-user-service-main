@@ -9,7 +9,7 @@ class HistoryRepository:
     """
 
     @classmethod
-    def get_history_text(cls, db: Session, session_id: str, limit: int = 3) -> str:
+    def get_history_text(cls, db: Session, session_id: str, limit: int = 10) -> str:
         """
         Retrieves the last N messages for the session and formats them as a 
         conversation log for the LLM.

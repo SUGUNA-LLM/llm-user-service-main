@@ -1,6 +1,19 @@
 # src/followup_service/domain/followup_detector.py
 import re
 
+import spacy
+
+_nlp = None
+
+def get_nlp():
+    global _nlp
+    if _nlp is None:
+        try:
+            _nlp = spacy.load('en_core_web_sm')
+        except Exception:
+            _nlp = None
+    return _nlp
+
 class FollowupDetector:
     """
     Detects if a question is likely a follow-up question that needs context
@@ -33,11 +46,28 @@ class FollowupDetector:
     ]
 
     @classmethod
-    def is_followup(cls, question: str) -> bool:
+    def is_followup(cls, question: str, previous_query: str = None) -> bool:
         if not question:
             return False
 
         question_lower = question.lower()
+        nlp = get_nlp()
+        
+        if nlp:
+            doc = nlp(question_lower)
+            
+            # The query contains pronouns referring to previous context
+            for token in doc:
+                if token.pos_ == "PRON":
+                    return True
+                    
+            # The query shares named entities with the previous query
+            if previous_query:
+                prev_doc = nlp(previous_query.lower())
+                prev_ents = {ent.text for ent in prev_doc.ents if ent.text.strip()}
+                curr_ents = {ent.text for ent in doc.ents if ent.text.strip()}
+                if prev_ents.intersection(curr_ents):
+                    return True
 
         # Phrase detection
         for phrase in cls.PHRASE_MARKERS:
@@ -49,7 +79,7 @@ class FollowupDetector:
             if re.search(pattern, question_lower):
                 return True
 
-        # Tokenization
+        # Tokenization fallback
         tokens = set(re.findall(r"\b\w+\b", question_lower))
 
         # Context markers

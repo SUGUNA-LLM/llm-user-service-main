@@ -14,6 +14,19 @@ from typing import List, Dict, Optional, Tuple
 from enum import Enum
 from src.shared.config import settings
 
+import spacy
+
+_nlp = None
+
+def get_nlp():
+    global _nlp
+    if _nlp is None:
+        try:
+            _nlp = spacy.load('en_core_web_sm')
+        except Exception:
+            _nlp = None
+    return _nlp
+
 logger = logging.getLogger("fintax")
 
 
@@ -288,13 +301,45 @@ class QueryExpansionService:
                     # Also add expanded version
                     enhanced.add(query.replace(acronym, expansion))
             
-            # 5. Legal aliases
-            words = query_lower.split()
-            for word in words:
-                if len(word) > 3:  # Skip short words
-                    aliases = get_legal_aliases(word)
-                    for alias in aliases[:2]:
-                        enhanced.add(f"{query} {alias}")
+            # 5. Spacy NLP Processing (Tokenization, Lemmatization, Noun Phrases, Entities)
+            nlp = get_nlp()
+            if nlp:
+                doc = nlp(query_lower)
+                
+                # Tokenization & Lemmatization
+                for token in doc:
+                    if not token.is_stop and not token.is_punct and len(token.text) > 2:
+                        enhanced.add(token.lemma_)
+                        enhanced.add(f"{query} {token.lemma_}")
+                    
+                    # Legal aliases
+                    if len(token.text) > 3:
+                        aliases = get_legal_aliases(token.text)
+                        for alias in aliases[:2]:
+                            enhanced.add(alias)
+                            enhanced.add(f"{query} {alias}")
+                            
+                # Noun Phrase Extraction
+                for chunk in doc.noun_chunks:
+                    chunk_text = chunk.text.strip()
+                    if chunk_text:
+                        enhanced.add(chunk_text)
+                        enhanced.add(f"{query} {chunk_text}")
+                        
+                # Named Entity Recognition
+                for ent in doc.ents:
+                    ent_text = ent.text.strip()
+                    if ent_text:
+                        enhanced.add(ent_text)
+                        enhanced.add(f"{query} {ent_text}")
+            else:
+                # Fallback to old split
+                words = query_lower.split()
+                for word in words:
+                    if len(word) > 3:  # Skip short words
+                        aliases = get_legal_aliases(word)
+                        for alias in aliases[:2]:
+                            enhanced.add(f"{query} {alias}")
             
             # 6. Synonym injection (from TAX_SYNONYMS)
             try:
@@ -342,7 +387,13 @@ class QueryExpansionService:
         try:
             from .query_expansion.mappings import get_legal_aliases
             aliases = []
-            words = query.lower().split()
+            nlp = get_nlp()
+            if nlp:
+                doc = nlp(query.lower())
+                words = [token.text for token in doc if not token.is_punct]
+            else:
+                words = query.lower().split()
+                
             for word in words:
                 if len(word) > 3:
                     word_aliases = get_legal_aliases(word)
@@ -429,9 +480,14 @@ Expanded Query:"""
             # Extract important words from expanded query
             important_words = []
             if use_important_words:
-                words = expanded_text.lower().split()
-                stopwords = {"the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by"}
-                important_words = [w for w in words if len(w) > 3 and w not in stopwords][:10]
+                nlp = get_nlp()
+                if nlp:
+                    doc = nlp(expanded_text.lower())
+                    important_words = [token.lemma_ for token in doc if not token.is_stop and not token.is_punct and len(token.text) > 3][:10]
+                else:
+                    words = expanded_text.lower().split()
+                    stopwords = {"the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by"}
+                    important_words = [w for w in words if len(w) > 3 and w not in stopwords][:10]
             
             return {
                 "expanded_queries": [expanded_text],
