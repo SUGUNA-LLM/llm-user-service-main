@@ -1,5 +1,5 @@
 """
-ChatGPT-style history search: GET /history/search.
+history search: GET /history/search.
 Router and service live in history_search_service only.
 """
 from typing import Optional
