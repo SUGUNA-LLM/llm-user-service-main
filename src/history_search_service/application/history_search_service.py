@@ -1,5 +1,5 @@
 """
-History search service: ChatGPT-style sidebar search.
+History search service: sidebar search.
 All search logic lives here; router in api/routes.py calls this only.
 """
 from typing import List
