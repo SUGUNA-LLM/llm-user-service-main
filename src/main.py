@@ -27,6 +27,7 @@ from src.ingestion_service.api import routes as ingestion_routes
 from src.auth_service.api import routes as auth_routes
 from src.user_service.api import routes as user_routes
 from src.category_service.api import routes as category_routes
+from src.history_search_service.api import routes as history_search_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 
 from src.shared.logging import setup_logging, logger
@@ -346,6 +347,7 @@ app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_sta
 # Only include with prefix to avoid duplicate Operation IDs (same route at /api/user/* and at root).
 app.include_router(chat_routes.router, prefix="/api/user")
 app.include_router(category_routes.router, prefix="/api/user")
+app.include_router(history_search_routes.router, prefix="/api/user")
 
 # Include main/admin routes (prefix only; root /health and /.well-known are in main.py below)
 app.include_router(admin_routes.router, prefix="/api/user")

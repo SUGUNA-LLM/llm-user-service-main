@@ -117,6 +117,13 @@ class SessionHistoryTitleUpdate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
 
 
+class HistorySearchSuggestion(BaseModel):
+    """One suggestion item for ChatGPT-style sidebar history search."""
+    session_id: str
+    title: str
+    preview: Optional[str] = None
+
+
 # =============================================================================
 # PHASE 2: ChatMessage
 # =============================================================================

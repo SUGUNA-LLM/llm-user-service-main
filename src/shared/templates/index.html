@@ -759,6 +759,62 @@
             border-bottom: 1px solid #4d4d4f;
         }
 
+        .sidebar-search-input {
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #565869;
+            border-radius: 6px;
+            background: #40414f;
+            color: #ececf1;
+            font-size: 0.9em;
+        }
+        .sidebar-search-input::placeholder {
+            color: #8e8ea0;
+        }
+        .sidebar-search-input:focus {
+            outline: none;
+            border-color: #19c37d;
+        }
+
+        .sidebar-search-suggestions {
+            margin-top: 8px;
+            max-height: 280px;
+            overflow-y: auto;
+            border-radius: 6px;
+            background: #40414f;
+            border: 1px solid #565869;
+        }
+        .sidebar-search-suggestion-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            color: #ececf1;
+            font-size: 0.9em;
+            border-bottom: 1px solid #4d4d4f;
+            transition: background 0.15s;
+        }
+        .sidebar-search-suggestion-item:last-child {
+            border-bottom: none;
+        }
+        .sidebar-search-suggestion-item:hover {
+            background: #565869;
+        }
+        .sidebar-search-suggestion-title {
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sidebar-search-suggestion-preview {
+            font-size: 0.85em;
+            color: #8e8ea0;
+            margin-top: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         .sidebar-list {
             flex: 1;
             overflow-y: auto;
@@ -987,6 +1043,8 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
+                <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..." autocomplete="off" oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
+                <div id="historySearchSuggestions" class="sidebar-search-suggestions" style="display: none;"></div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
                 <li class="sidebar-empty">Loading…</li>
@@ -1099,7 +1157,17 @@
         // Session history: store session_id in frontend state only (no local DB)
         const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
         const SESSION_MESSAGES_URL = (sid) => `/api/user/sessions/${encodeURIComponent(sid)}/messages`;
+        const HISTORY_SEARCH_URL = '/api/user/history/search';
         const UPLOAD_URL = '/api/user/upload';
+
+        /** Debounce helper for history search (300ms). */
+        let historySearchDebounceTimer = null;
+        function debounceHistorySearch(fn, ms) {
+            return function () {
+                if (historySearchDebounceTimer) clearTimeout(historySearchDebounceTimer);
+                historySearchDebounceTimer = setTimeout(fn, ms);
+            };
+        }
 
         // Save user ID to localStorage if not exists
         if (!localStorage.getItem('userId')) {
@@ -1182,6 +1250,55 @@
                 listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
             }
         }
+
+        /**
+         * ChatGPT-style history search: show suggestions while typing; hide when empty.
+         * Debounced 300ms; clicking a suggestion loads that conversation (no page reload).
+         */
+        function doHistorySearch() {
+            const input = document.getElementById('historySearchInput');
+            const suggestionsEl = document.getElementById('historySearchSuggestions');
+            if (!input || !suggestionsEl) return;
+            const q = (input.value || '').trim();
+            if (q === '') {
+                suggestionsEl.innerHTML = '';
+                suggestionsEl.style.display = 'none';
+                return;
+            }
+            fetch(`${HISTORY_SEARCH_URL}?q=${encodeURIComponent(q)}&limit=10`, { credentials: 'include' })
+                .then(function (res) { return res.ok ? res.json() : []; })
+                .then(function (data) {
+                    suggestionsEl.innerHTML = '';
+                    if (!data || data.length === 0) {
+                        suggestionsEl.innerHTML = '<div class="sidebar-search-suggestion-item" style="cursor:default;color:#8e8ea0;">No matches</div>';
+                    } else {
+                        data.forEach(function (item) {
+                            const div = document.createElement('div');
+                            div.className = 'sidebar-search-suggestion-item';
+                            div.setAttribute('data-session-id', item.session_id || '');
+                            div.innerHTML = '<div class="sidebar-search-suggestion-title">' + escapeHtml(item.title || 'New chat') + '</div>' +
+                                (item.preview ? '<div class="sidebar-search-suggestion-preview">' + escapeHtml(item.preview) + '</div>' : '');
+                            div.onclick = function () {
+                                const sessionId = this.getAttribute('data-session-id');
+                                if (!sessionId) return;
+                                loadSessionMessages(sessionId);
+                                setSidebarActive(sessionId);
+                                input.value = '';
+                                suggestionsEl.innerHTML = '';
+                                suggestionsEl.style.display = 'none';
+                                if (window.innerWidth <= 768) setSidebarOpen(false);
+                            };
+                            suggestionsEl.appendChild(div);
+                        });
+                    }
+                    suggestionsEl.style.display = 'block';
+                })
+                .catch(function () {
+                    suggestionsEl.innerHTML = '<div class="sidebar-search-suggestion-item" style="cursor:default;color:#8e8ea0;">Search failed</div>';
+                    suggestionsEl.style.display = 'block';
+                });
+        }
+        const runHistorySearch = debounceHistorySearch(doHistorySearch, 300);
 
         /**
          * Filter historical Q&A by category and render into the categoryResults panel.

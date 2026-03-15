@@ -103,6 +103,14 @@ class ChatService:
         # 3. Category Detection (MUST run before retrieval) + Save Initial Query
         payload.category = _detect_category_safe(question)
 
+        # Structured query_metadata for analytics, evaluation, debugging (no new tables)
+        payload.query_metadata = {
+            "language": (payload.language or "english").strip() or "english",
+            "category": payload.category or "GENERAL",
+            "query_length": len(question or ""),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        }
+
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
@@ -170,12 +178,13 @@ class ChatService:
                 "language_response": {},
             }
 
-        # 8. Save QueryResponse (commit in crud, service layer)
+        # 8. Save QueryResponse (commit in crud, service layer) with full response_metadata
         response_row = self._save_response(
             query_row,
             answer_data,
             chunks,
             start_time,
+            retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense",
         )
 
         # 9. Create ChatMessage linking query_id and response_id
@@ -499,14 +508,34 @@ class ChatService:
             "model": llm_model
         }
 
-    def _save_response(self, query_row, answer_data, chunks, start_time):
+    def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
         usage = answer_data.get("usage", {}) or {}
         latency = int((time.time() - start_time) * 1000)
+        retrieved_context_ids = [c.get("id") for c in chunks if c.get("id")]
+
+        # Structured response_metadata for analytics, evaluation, debugging (no new tables)
+        response_metadata = {
+            "model": answer_data.get("model"),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
+            "latency_ms": latency,
+            "retrieved_chunk_ids": retrieved_context_ids,
+            "retrieval_method": retrieval_method,
+            "chunks_count": len(retrieved_context_ids),
+        }
+        # Optional quality metrics: add when available from pipeline
+        if answer_data.get("confidence_score") is not None:
+            response_metadata["confidence_score"] = answer_data["confidence_score"]
+        if answer_data.get("rerank_score") is not None:
+            response_metadata["rerank_score"] = answer_data["rerank_score"]
+        if answer_data.get("context_relevance") is not None:
+            response_metadata["context_relevance"] = answer_data["context_relevance"]
 
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
             response_text=answer_data.get("answer", ""),
-            retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")],
+            retrieved_context_ids=retrieved_context_ids,
             llm_model=answer_data.get("model"),
             latency_ms=latency,
             prompt_tokens=usage.get("prompt_tokens"),
@@ -514,6 +543,7 @@ class ChatService:
             total_tokens=usage.get("total_tokens"),
             tags=answer_data.get("tags", []),
             language_response=answer_data.get("language_response", {}),
+            response_metadata=response_metadata,
         )
         return crud.create_response(self.db, response_create)
 

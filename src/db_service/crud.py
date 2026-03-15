@@ -101,120 +101,19 @@ def update_query_text_and_metadata(
     # Keep category consistent when the user edits their question (inline fallback if import fails)
     try:
         from src.category_service.application.category_service import detect_category
-
         q.category = detect_category(new_text)
     except Exception:
-        # ── Fallback keyword matching (mirrors detect_category logic) ─────────
         t = (new_text or "").lower()
-
-        # GST keywords
-        gst_keywords = [
-            "gst", "goods and services tax", "gstin", "gstr", "gstr-1", "gstr-2",
-            "gstr-3b", "gstr-9", "gstr-10", "input tax credit", "itc", "igst",
-            "cgst", "sgst", "utgst", "reverse charge", "rcm", "e-invoice",
-            "e-way bill", "eway bill", "composition scheme", "gst registration",
-            "gst return", "gst filing", "gst refund", "gst exemption", "gst rate",
-            "gst slab", "gst portal", "hsn code", "sac code", "tax invoice",
-            "gst audit", "gst notice", "gst penalty", "zero rated supply",
-            "nil rated", "exempt supply", "taxable supply", "place of supply",
-            "time of supply", "gst annual return", "gst reconciliation",
-            "gst cancellation", "gst amendment", "gst compliance",
-        ]
-
-        # Income Tax keywords
-        income_tax_keywords = [
-            "income tax", "itr", "itr-1", "itr-2", "itr-3", "itr-4",
-            "tax rebate", "tax return", "tax filing", "tax refund",
-            "tax slab", "tax deduction", "tax exemption", "tax saving",
-            "80c", "80d", "80g", "80gg", "80e", "80ee", "80tta", "80ttb",
-            "section 80", "section 10", "section 24", "section 44ad",
-            "section 44ae", "section 44ada", "hra exemption",
-            "leave travel allowance", "lta", "house rent allowance",
-            "standard deduction", "advance tax", "self assessment tax",
-            "tax computation", "taxable income", "gross total income",
-            "capital gains", "short term capital gain", "long term capital gain",
-            "stcg", "ltcg", "salary income", "business income",
-            "professional income", "other sources", "form 16", "form 26as",
-            "ais", "tis", "annual information statement", "pan", "pan card",
-            "aadhar linking", "e-filing", "income tax portal",
-            "income tax notice", "income tax scrutiny", "income tax refund",
-            "tax planning", "new tax regime", "old tax regime", "surcharge",
-            "marginal relief", "alternate minimum tax", "amt", "mat",
-            "income tax audit", "tax audit", "presumptive taxation",
-            "dividend income", "interest income", "rental income",
-        ]
-
-        # TDS keywords
-        tds_keywords = [
-            "tds", "tax deducted at source", "tcs", "tax collected at source",
-            "tds deduction", "tds rate", "tds return", "tds certificate",
-            "form 16a", "form 16b", "form 26q", "form 24q", "form 27q",
-            "form 27eq", "tds on salary", "tds on rent", "tds on interest",
-            "tds on professional", "tds on contractor", "tds on commission",
-            "tds on property", "tds on freelancer", "section 192", "section 194",
-            "section 194a", "section 194b", "section 194c", "section 194d",
-            "section 194h", "section 194i", "section 194j", "section 194n",
-            "section 194q", "section 195", "lower deduction certificate",
-            "nil deduction", "tds refund", "tds mismatch", "traces",
-            "tds challan", "tds deposit", "tds due date", "tds filing",
-            "tds compliance", "tds notice", "tds default", "tds penalty",
-            "withholding tax",
-        ]
-
-        # ROC keywords
-        roc_keywords = [
-            "roc", "company filing", "roc annual filing",
-            "registrar of companies", "mca", "mca21", "companies act",
-            "company registration", "incorporation", "form mgt-7", "form aoc-4",
-            "form dir-3", "form dir-8", "form dir-12", "form adt-1",
-            "annual return", "board resolution", "director", "din",
-            "digital signature", "dsc", "company compliance", "pvt ltd",
-            "private limited", "limited liability partnership", "llp",
-            "llp form 8", "llp form 11", "one person company", "opc",
-            "section 8 company", "nidhi company", "producer company",
-            "charge registration", "statutory audit", "corporate governance",
-            "share transfer", "debenture", "memorandum", "moa", "aoa",
-            "articles of association", "strike off", "winding up",
-            "company dissolution", "dormant company", "company name change",
-            "registered office", "company address change",
-        ]
-
-        # PF / ESI keywords
-        pf_keywords = [
-            "pf", "provident fund", "epf", "employees provident fund",
-            "ppf", "public provident fund", "esi", "employees state insurance",
-            "esic", "pf registration", "pf withdrawal", "pf transfer",
-            "epf passbook", "uan", "universal account number", "pf return",
-            "form 15g", "form 15h", "pf exemption", "gratuity", "nps",
-            "national pension scheme", "superannuation",
-        ]
-
-        # Customs / Import-Export keywords
-        customs_keywords = [
-            "customs", "import duty", "export", "iec", "import export code",
-            "dgft", "customs duty", "basic customs duty", "bcd", "cvd",
-            "anti dumping", "safeguard duty", "customs bond",
-            "customs warehouse", "fema", "fdi", "foreign remittance",
-            "form 15ca", "form 15cb", "transfer pricing",
-        ]
-
-        # ── Category detection (order matters — most specific first) ─────────
-        if any(kw in t for kw in tds_keywords):
-            q.category = "TDS"
-        elif any(kw in t for kw in gst_keywords):
+        if "gst" in t:
             q.category = "GST"
-        elif any(kw in t for kw in income_tax_keywords):
+        elif ("income tax" in t) or ("itr" in t) or ("tax rebate" in t):
             q.category = "INCOME_TAX"
-        elif any(kw in t for kw in roc_keywords):
+        elif "tds" in t:
+            q.category = "TDS"
+        elif ("roc" in t) or ("company filing" in t) or ("roc annual filing" in t):
             q.category = "ROC"
-        elif any(kw in t for kw in pf_keywords):
-            q.category = "GENERAL"  # swap to "PF" when ChatCategory.PF exists
-        elif any(kw in t for kw in customs_keywords):
-            q.category = "GENERAL"  # swap to "CUSTOMS" when ChatCategory.CUSTOMS exists
         else:
             q.category = "GENERAL"
-
-    # ── Metadata merge ───────────────────────────────────────────────────────
     current = q.query_metadata or {}
     if not isinstance(current, dict):
         current = {}
