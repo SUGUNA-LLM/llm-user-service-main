@@ -4,15 +4,19 @@ node_modules/
 target/
 *.log
 .env
+debug.log
 
 # Python
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+*.pyc
 
 # IDEs and OS
 .idea/
 .vscode/
 .DS_Store
 .cursor/
+src/.cursor/
+

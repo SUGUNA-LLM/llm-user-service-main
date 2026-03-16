@@ -36,11 +36,12 @@ class Settings(BaseSettings):
     # LLM (OpenRouter)
     OPENROUTER_API_KEY: str = Field("", description="OpenRouter API Key")
     OPENROUTER_MODEL: str = "mistralai/ministral-8b-2512"
-    
     # LLM (MISTRAL)
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"
     REWRITE_MODEL: str = Field("mistralai/ministral-8b-2512", description="Model for rewriting follow-up questions")
+    MISTRAL_ENABLED: bool = True
+
     
     # Cohere
     COHERE_API_KEY: str = Field("", description="Cohere API Key")
@@ -48,7 +49,8 @@ class Settings(BaseSettings):
     # Search / Retrieval
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     EXPECTED_EMBEDDING_DIM: int = 384
-    MAX_CONTEXT_CHARS: int = 5000
+    MAX_CONTEXT_CHARS: int = 6000
+
     QUERY_EXPANSION_STRATEGY: str = "hybrid"
     
     # Reranking

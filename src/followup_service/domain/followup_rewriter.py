@@ -2,7 +2,7 @@
 import logging
 from typing import Optional
 
-from src.rag_service.infrastructure.openrouter import call_openrouter_chat
+from src.rag_service.infrastructure.mistral import call_openrouter_chat, call_mistral_chat
 from src.shared.config import settings
 
 logger = logging.getLogger("fintax")
@@ -84,13 +84,25 @@ Current User Question:
         model = str(model_setting) if model_setting else str(settings.OPENROUTER_MODEL)
         
         try:
-            response = call_openrouter_chat(
-                prompt_text=prompt,
-                api_key=str(settings.OPENROUTER_API_KEY),
-                model=model,
-                # Shorter timeout since this is a quick preprocessing step
-                timeout=10 
-            )
+            if settings.OPENROUTER_API_KEY:
+                response = call_openrouter_chat(
+                    prompt_text=prompt,
+                    api_key=str(settings.OPENROUTER_API_KEY),
+                    model=model,
+                    timeout=10 
+                )
+            elif settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
+                # Fallback to Mistral if OpenRouter is not configured
+                model = settings.MISTRAL_MODEL
+                response = call_mistral_chat(
+                    prompt_text=prompt,
+                    api_key=str(settings.MISTRAL_API_KEY),
+                    model=model,
+                    timeout=10
+                )
+            else:
+                logger.warning("No LLM API keys configured for follow-up rewriting")
+                return current_question
             rewritten = response.get("content", "").strip()
             if rewritten:
                 return rewritten

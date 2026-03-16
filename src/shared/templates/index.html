@@ -59,6 +59,50 @@
             background: #40414f;
         }
 
+        /* ================================
+           Temporary Chat Toggle Switch
+        ================================ */
+
+        .toggle-wrapper {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .toggle-switch {
+            width: 46px;
+            height: 24px;
+            background: #565869;
+            border-radius: 20px;
+            position: relative;
+            transition: background 0.25s ease;
+        }
+
+        .toggle-circle {
+            width: 20px;
+            height: 20px;
+            background: white;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            transition: transform 0.25s ease;
+        }
+
+        .toggle-switch.active {
+            background: #19c37d;
+        }
+
+        .toggle-switch.active .toggle-circle {
+            transform: translateX(22px);
+        }
+
+        /* Disabled state for temporary chat toggle once chat has started */
+        .toggle-wrapper.toggle-disabled {
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
         /* Main Chat Container */
         .chat-container {
             flex: 1;
@@ -1035,6 +1079,12 @@
             <button class="btn-header" onclick="newChat()">➕ New Chat</button>
             <a href="/history" class="btn-header" style="text-decoration: none;">📜 History</a>
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
+            <!-- Temporary Chat Toggle -->
+            <div class="toggle-wrapper" id="tempToggleWrapper" title="Turn on temporary chat">
+                <div class="toggle-switch" id="tempToggle">
+                    <div class="toggle-circle"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1059,8 +1109,8 @@
         <div class="messages-area" id="messagesArea">
             <!-- Welcome screen shown when no messages -->
             <div class="welcome-screen" id="welcomeScreen">
-                <h2>Welcome to Tax Assistant</h2>
-                <p>AI-powered GST and Tax Consultation</p>
+                <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
+                <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
                 <div class="example-questions">
                     <div class="example-question" onclick="askQuestion('What is GST?')">
                         💡 What is GST?
@@ -1138,6 +1188,77 @@
 
     <script>
         let selectedFiles = [];
+
+        // ===============================
+        // Temporary Chat Mode (ChatGPT-style)
+        // ===============================
+        // isTemporaryMode: user chose temporary chat (not stored in history sidebar)
+        let isTemporaryChat = sessionStorage.getItem("temporaryChat") === "true";
+        // isChatStarted: at least one message sent in this view → hide toggle
+        let isChatStarted = false;
+
+        /**
+         * Toggle visibility and state (ChatGPT-style).
+         * - No conversation yet: toggle visible, enabled.
+         * - Temporary chat + conversation started: toggle visible, disabled, tooltip "This chat won't appear in your chat history."
+         * - Normal chat + conversation started: toggle hidden.
+         */
+        function updateToggleVisibility() {
+            const el = document.getElementById("tempToggleWrapper");
+            if (!el) return;
+
+            if (!isChatStarted) {
+                el.style.display = "";
+                el.classList.remove("toggle-disabled");
+                el.title = isTemporaryChat ? "Turn off temporary chat" : "Turn on temporary chat";
+                return;
+            }
+
+            if (isTemporaryChat) {
+                el.style.display = "";
+                el.classList.add("toggle-disabled");
+                el.title = "This chat won't appear in your chat history.";
+            } else {
+                el.style.display = "none";
+                el.classList.remove("toggle-disabled");
+            }
+        }
+
+        // ===============================
+        // Welcome Phrase System
+        // ===============================
+        const normalPhrases = [
+            "How can I assist with your tax query today?",
+            "Welcome! What tax query would you like to resolve?",
+            "Ask me anything about GST, ITR, or taxation.",
+            "Describe your tax issue, and I’ll help you resolve it.",
+            "Need help with GST filings, notices, or tax calculations?"
+        ];
+
+        const tempPhrases = [
+            "Temporary session — ask your tax query.",
+            "Private tax assistance session started. How can I help?",
+            "Temporary chat enabled. Your queries will not be stored.",
+            "Ask your tax question — this conversation will not be saved.",
+            "Temporary chat active — ask your tax query."
+        ];
+
+        function setWelcomePhrase() {
+            const titleEl = document.getElementById("welcomeTitle");
+            const subtitleEl = document.getElementById("welcomeSubtitle");
+            if (!titleEl || !subtitleEl) return;
+
+            if (isTemporaryChat) {
+                titleEl.textContent = "Temporary Chat";
+                const randomPhrase = tempPhrases[Math.floor(Math.random() * tempPhrases.length)];
+                subtitleEl.textContent = randomPhrase;
+            } else {
+                titleEl.textContent = "Welcome to Tax Assistant";
+                const randomPhrase = normalPhrases[Math.floor(Math.random() * normalPhrases.length)];
+                subtitleEl.textContent = randomPhrase;
+            }
+        }
+
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
         // sessionStorage: survives page refresh, clears on tab close (Fintax-style)
@@ -1541,6 +1662,12 @@
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
                     addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
                 });
+
+                // Restored session with messages → hide toggle (ChatGPT-style)
+                if (messages && messages.length > 0) {
+                    isChatStarted = true;
+                    updateToggleVisibility();
+                }
 
                 const ws = document.getElementById('welcomeScreen');
                 if (messages.length === 0 && ws) ws.style.display = 'block';
@@ -2094,6 +2221,13 @@
             const localCategory = question ? detectCategory(question) : null;
             addMessage('user', question, files, null, 'no_react', { category: localCategory });
 
+
+            // First message sent → hide toggle (ChatGPT-style)
+            if (!isChatStarted) {
+                isChatStarted = true;
+                updateToggleVisibility();
+            }
+
             // Clear input and files
             chatInput.value = '';
             chatInput.style.height = 'auto';
@@ -2139,7 +2273,10 @@
                 }
 
                 // Send session_id when available (Fintax-style: continue session on refresh)
-                const chatPayload = { question };
+                const chatPayload = {
+                    question,
+                    is_temporary: isTemporaryChat
+                };
                 if (currentSessionId) chatPayload.session_id = currentSessionId;
 
                 const response = await fetch('/api/user/chat', {
@@ -2267,8 +2404,8 @@
                     welcomeDiv.className = 'welcome-screen';
                     welcomeDiv.id = 'welcomeScreen';
                     welcomeDiv.innerHTML = `
-                        <h2>Welcome to Tax Assistant</h2>
-                        <p>AI-powered GST and Tax Consultation</p>
+                        <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
+                        <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
                         <div class="example-questions">
                             <div class="example-question" onclick="askQuestion('What is GST?')">
                                 💡 What is GST?
@@ -2287,21 +2424,27 @@
                     messagesArea.appendChild(welcomeDiv);
                 }
                 
-                // Clear message history
+                // Clear message history and reset chat-started state so toggle is visible again
                 messageHistory = [];
-                
+                isChatStarted = false;
+                updateToggleVisibility();
+                setWelcomePhrase();
+
                 // Clear input
                 chatInput.value = '';
                 chatInput.style.height = 'auto';
                 selectedFiles = [];
                 updateFilePreview();
-                
+
             } catch (error) {
                 console.error('Error creating new chat:', error);
                 // Still clear UI even if API call fails
                 const messagesArea = document.getElementById('messagesArea');
                 messagesArea.innerHTML = '';
                 messageHistory = [];
+                isChatStarted = false;
+                updateToggleVisibility();
+                setWelcomePhrase();
             }
         }
 
@@ -2354,14 +2497,110 @@
         checkHealth();
         setInterval(checkHealth, 30000);
 
-        // Page load: load sidebar, then restore current session if present (Fintax-style)
+        // Page load: load sidebar, then restore current session only on real reloads.
+        // After a fresh navigation (e.g. after login redirect), we clear sessionId so the welcome
+        // screen shows and the user can pick a session from history (ChatGPT-style).
         (async function initSession() {
+            let navType = "navigate";
+            try {
+                const navEntries = performance.getEntriesByType && performance.getEntriesByType("navigation");
+                if (navEntries && navEntries[0] && navEntries[0].type) {
+                    navType = navEntries[0].type;
+                } else if (performance.navigation && typeof performance.navigation.type === "number") {
+                    // 1 = reload in old Navigation Timing API
+                    navType = performance.navigation.type === 1 ? "reload" : "navigate";
+                }
+            } catch (e) {
+                // ignore, default to "navigate"
+            }
+
+            const isTemp = sessionStorage.getItem("temporaryChat") === "true";
+
+            // For non-reload navigations (e.g. after login redirect), do not auto-restore last session
+            // and reset temporary chat mode so we always start in normal mode.
+            if (navType !== "reload" && navType !== "back_forward") {
+                sessionStorage.removeItem("sessionId");
+                sessionStorage.removeItem("temporaryChat");
+                isTemporaryChat = false;
+            }
+
+            const savedSessionId = sessionStorage.getItem("sessionId");
+
+            console.log("Page load");
+            console.log("Navigation type:", navType);
+            console.log("Session:", savedSessionId);
+            console.log("Temporary:", isTemp);
+
             await loadSessionsHistory();
-            if (currentSessionId) {
-                loadSessionMessages(currentSessionId);
-                setSidebarActive(currentSessionId);
+
+            // =========================
+            // TEMPORARY CHAT
+            // =========================
+            if (isTemp) {
+                console.log("Temporary chat → clearing browser session");
+                sessionStorage.removeItem("sessionId");
+                currentSessionId = null;
+                return;
+            }
+
+            // =========================
+            // NORMAL CHAT RESTORE
+            // =========================
+            if (savedSessionId) {
+                currentSessionId = savedSessionId;
+                loadSessionMessages(savedSessionId);
+                setSidebarActive(savedSessionId);
             }
         })();
+
+        // ===============================
+        // TEMPORARY CHAT TOGGLE LOGIC
+        // ===============================
+        const toggleWrapper = document.getElementById("tempToggleWrapper");
+        const toggleSwitch = document.getElementById("tempToggle");
+
+        function initializeToggle() {
+            const isTemp = sessionStorage.getItem("temporaryChat") === "true";
+            isTemporaryChat = isTemp;
+
+            if (toggleSwitch) {
+                if (isTemp) {
+                    toggleSwitch.classList.add("active");
+                    if (toggleWrapper) toggleWrapper.title = "Turn off temporary chat";
+                } else {
+                    toggleSwitch.classList.remove("active");
+                    if (toggleWrapper) toggleWrapper.title = "Turn on temporary chat";
+                }
+            }
+            updateToggleVisibility();
+            setWelcomePhrase();
+        }
+
+        if (toggleWrapper) {
+            toggleWrapper.addEventListener("click", () => {
+                // When temporary chat has started, toggle is disabled (visible but not clickable)
+                if (isChatStarted && isTemporaryChat) return;
+
+                if (isChatStarted) return; // Normal chat: toggle is hidden; no-op if somehow focused
+
+                isTemporaryChat = !isTemporaryChat;
+                sessionStorage.setItem("temporaryChat", JSON.stringify(isTemporaryChat));
+                setWelcomePhrase();
+                // reset session when mode changes
+                currentSessionId = null;
+                sessionStorage.removeItem("sessionId");
+                if (isTemporaryChat) {
+                    toggleSwitch.classList.add("active");
+                    toggleWrapper.title = "Turn off temporary chat";
+                } else {
+                    toggleSwitch.classList.remove("active");
+                    toggleWrapper.title = "Turn on temporary chat";
+                }
+            });
+        }
+
+        initializeToggle();
+        setWelcomePhrase();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

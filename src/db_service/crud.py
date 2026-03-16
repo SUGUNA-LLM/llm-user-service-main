@@ -272,7 +272,10 @@ def get_chat_session_by_session_id(db: Session, session_id: str) -> Optional[mod
 def get_chat_sessions_by_user(db: Session, user_id: str, limit: int = 100) -> List[models.ChatSession]:
     return (
         db.query(models.ChatSession)
-        .filter(models.ChatSession.user_id == user_id)
+        .filter(
+            models.ChatSession.user_id == user_id,
+            models.ChatSession.is_temporary.is_(False)
+        )
         .order_by(desc(models.ChatSession.updated_at))
         .limit(limit)
         .all()

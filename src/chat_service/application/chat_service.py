@@ -14,7 +14,7 @@ from src.shared.config import settings
 from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
-from src.shared.config import settings
+
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
     build_prompt_from_template,
@@ -97,8 +97,11 @@ class ChatService:
         # 1. Session Setup - Ensure session exists with correct user_id
         self._ensure_session(payload)
 
-        # 2a. First message check for titles
-        self.store_first_message(payload.session_id, question)
+        # 2. First message: create history entry (title + first_question in chat_sessions.history)
+        # Do not generate history/title for temporary chats
+        if not payload.is_temporary:
+            self.store_first_message(payload.session_id, question)
+
         
         # 2b. Follow-up interception processing
         try:
@@ -229,43 +232,49 @@ class ChatService:
     def _ensure_session(self, payload: schemas.QueryCreate):
         """
         Ensure an active session exists for the user.
-        Fintax-style: if frontend sends session_id → continue that session (validate ownership).
-        If no session_id or invalid → create new session.
+        Temporary chats and normal chats are handled separately.
         """
-        try:
-            from src.auth_service.application.session_service import (
-                get_session_for_user,
-                create_new_session,
-            )
+        from src.auth_service.application.session_service import (
+            get_session_for_user,
+            create_new_session,
+            create_temporary_session,
+        )
 
-            user_id = payload.user_id
-            if not user_id:
-                raise HTTPException(
-                    status_code=401,
-                    detail="Authentication required. Missing user_id (email).",
-                )
+        user_id = payload.user_id
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Missing user_id")
 
-            # Frontend sends session_id to continue a session (survives refresh via sessionStorage)
-            candidate_id = (payload.session_id or "").strip()
-            if candidate_id:
-                existing = get_session_for_user(self.db, candidate_id, user_id)
+        # ==============================
+        # 1️⃣ TEMPORARY CHAT FIRST
+        # ==============================
+        if payload.is_temporary:
+
+            if payload.session_id:
+                existing = crud.get_chat_session_by_session_id(self.db, payload.session_id)
                 if existing:
                     payload.session_id = existing.session_id
-                    logger.info(f"Continuing session {payload.session_id} for user {user_id}")
                     return
 
-            # No session_id sent, or invalid/unauthorized → create new session
-            new_session = create_new_session(self.db, user_id)
-            payload.session_id = new_session.session_id
-            logger.info(f"Created new session {payload.session_id} for user {user_id}")
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Failed to ensure session: {e}", exc_info=True)
-            # Fallback: generate a new session_id if service fails
-            date_str = datetime.now().strftime("%d%m%Y")
-            payload.session_id = f"{date_str}-{uuid.uuid4().hex[:8]}"
-            logger.warning(f"Fallback: Generated new session_id {payload.session_id}")
+            temp_session = create_temporary_session(self.db, user_id)
+            payload.session_id = temp_session.session_id
+            logger.info(f"Created TEMP session {payload.session_id}")
+            return
+
+        # ==============================
+        # 2️⃣ NORMAL SESSION CONTINUE
+        # ==============================
+        if payload.session_id:
+            existing = get_session_for_user(self.db, payload.session_id, user_id)
+            if existing:
+                payload.session_id = existing.session_id
+                return
+
+        # ==============================
+        # 3️⃣ CREATE NORMAL SESSION
+        # ==============================
+        new_session = create_new_session(self.db, user_id)
+        payload.session_id = new_session.session_id
+        logger.info(f"Created normal session {payload.session_id}")
 
     def _track_session(self, session_id: str):
         if session_id:
@@ -744,6 +753,15 @@ class ChatService:
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
             title = hist.get("title") or "New chat"
+
+            # Skip sessions with no title (temporary chats)
+            if not title and not calculate_session_badge:
+                continue
+            
+            # If origin/Begam logic was to skip, let's respect that for temporary chats
+            if not hist.get("title"):
+                continue
+
             if calculate_session_badge:
                 try:
                     category = calculate_session_badge(self.db, s.session_id)
@@ -751,6 +769,7 @@ class ChatService:
                     category = "GENERAL"
             else:
                 category = "GENERAL"
+
             out.append({
                 "session_id": s.session_id,
                 "title": title,
