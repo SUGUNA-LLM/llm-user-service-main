@@ -103,7 +103,7 @@
             opacity: 0.6;
         }
 
-        /* Main Chat Container */
+        /* Main Chat Container hi */
         .chat-container {
             flex: 1;
             display: flex;
@@ -247,23 +247,28 @@
         }
 
         .category-gst {
-            background-color: #16a34a; /* Green */
+            background-color: #16a34a;
+            /* Green */
         }
 
         .category-income_tax {
-            background-color: #2563eb; /* Blue */
+            background-color: #2563eb;
+            /* Blue */
         }
 
         .category-tds {
-            background-color: #f97316; /* Orange */
+            background-color: #f97316;
+            /* Orange */
         }
 
         .category-roc {
-            background-color: #7e22ce; /* Purple */
+            background-color: #7e22ce;
+            /* Purple */
         }
 
         .category-general {
-            background-color: #6b7280; /* Gray */
+            background-color: #6b7280;
+            /* Gray */
         }
 
         .message-content pre {
@@ -487,7 +492,7 @@
             border: 1px solid #565869;
             border-radius: 8px;
             padding: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
             z-index: 1000;
             margin-top: 4px;
         }
@@ -611,30 +616,64 @@
         .message.thinking-indicator {
             animation: thinking-fade-in 0.35s ease-out forwards;
         }
+
         .message.thinking-indicator .message-content {
             border-left: 3px solid rgba(25, 195, 125, 0.35);
             animation: thinking-pulse-glow 2s ease-in-out 0.4s infinite, thinking-border-glow 2.5s ease-in-out 0.4s infinite;
         }
+
         .thinking-text {
             color: #9ca3af;
             font-size: 0.95em;
             animation: thinking-fade-wave 2.2s ease-in-out 0.4s infinite;
         }
+
         @keyframes thinking-fade-in {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
+
         @keyframes thinking-pulse-glow {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.88; }
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.88;
+            }
         }
+
         @keyframes thinking-fade-wave {
-            0%, 100% { opacity: 0.9; }
-            50% { opacity: 1; }
+
+            0%,
+            100% {
+                opacity: 0.9;
+            }
+
+            50% {
+                opacity: 1;
+            }
         }
+
         @keyframes thinking-border-glow {
-            0%, 100% { border-left-color: rgba(25, 195, 125, 0.35); }
-            50% { border-left-color: rgba(25, 195, 125, 0.65); }
+
+            0%,
+            100% {
+                border-left-color: rgba(25, 195, 125, 0.35);
+            }
+
+            50% {
+                border-left-color: rgba(25, 195, 125, 0.65);
+            }
         }
 
         /* File Upload */
@@ -776,6 +815,7 @@
             overflow: hidden;
             transition: width 0.25s ease, min-width 0.25s ease, transform 0.25s ease;
         }
+
         /* Desktop: when closed, collapse sidebar smoothly */
         .sidebar.closed {
             width: 0;
@@ -783,6 +823,7 @@
             border-right-width: 0;
             overflow: hidden;
         }
+
         /* Overlay for mobile: click outside sidebar to close (Fintax-style) */
         .sidebar-overlay {
             display: none;
@@ -793,6 +834,7 @@
             opacity: 0;
             transition: opacity 0.25s ease;
         }
+
         .sidebar-overlay.visible {
             display: block;
             opacity: 1;
@@ -814,9 +856,11 @@
             color: #ececf1;
             font-size: 0.9em;
         }
+
         .sidebar-search-input::placeholder {
             color: #8e8ea0;
         }
+
         .sidebar-search-input:focus {
             outline: none;
             border-color: #19c37d;
@@ -830,6 +874,7 @@
             background: #40414f;
             border: 1px solid #565869;
         }
+
         .sidebar-search-suggestion-item {
             padding: 10px 12px;
             cursor: pointer;
@@ -838,18 +883,22 @@
             border-bottom: 1px solid #4d4d4f;
             transition: background 0.15s;
         }
+
         .sidebar-search-suggestion-item:last-child {
             border-bottom: none;
         }
+
         .sidebar-search-suggestion-item:hover {
             background: #565869;
         }
+
         .sidebar-search-suggestion-title {
             font-weight: 500;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
+
         .sidebar-search-suggestion-preview {
             font-size: 0.85em;
             color: #8e8ea0;
@@ -918,6 +967,7 @@
             background: #565869;
             opacity: 1;
         }
+
         .sidebar-item-menu-btn svg {
             display: block;
             width: 18px;
@@ -937,7 +987,7 @@
             padding: 4px 0;
             min-width: 110px;
             z-index: 100;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
         }
 
         .sidebar-item-dropdown.show {
@@ -1015,10 +1065,12 @@
             margin-left: 8px;
             transition: background 0.2s ease, border-color 0.2s ease;
         }
+
         .sidebar-toggle:hover {
             background: #40414f;
             border-color: #6e6e80;
         }
+
         .sidebar-toggle svg {
             display: block;
             width: 20px;
@@ -1071,8 +1123,11 @@
 <body>
     <!-- Header -->
     <div class="header">
-        <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" title="Chat history" aria-label="Toggle chat history sidebar">
-            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z" fill="currentColor"/></svg>
+        <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" title="Chat history"
+            aria-label="Toggle chat history sidebar">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z" fill="currentColor" />
+            </svg>
         </button>
         <h1>🧾 Tax Assistant</h1>
         <div class="header-actions">
@@ -1093,7 +1148,9 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
-                <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..." autocomplete="off" oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
+                <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..."
+                    autocomplete="off"
+                    oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
                 <div id="historySearchSuggestions" class="sidebar-search-suggestions" style="display: none;"></div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
@@ -1105,61 +1162,63 @@
 
         <!-- Main Chat Container -->
         <div class="chat-container">
-        <!-- Messages Area -->
-        <div class="messages-area" id="messagesArea">
-            <!-- Welcome screen shown when no messages -->
-            <div class="welcome-screen" id="welcomeScreen">
-                <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
-                <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
-                <div class="example-questions">
-                    <div class="example-question" onclick="askQuestion('What is GST?')">
-                        💡 What is GST?
-                    </div>
-                    <div class="example-question" onclick="askQuestion('How to file GST returns?')">
-                        📋 How to file GST returns?
-                    </div>
-                    <div class="example-question" onclick="askQuestion('Difference between Old and New Tax Regime')">
-                        💰 Difference between Old and New Tax Regime
-                    </div>
-                    <div class="example-question" onclick="askQuestion('What are the GST rates in India?')">
-                        📊 What are the GST rates in India?
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Category Filter Panel (read-only history by topic; does not affect current chat) -->
-        <div class="category-filter-panel">
-            <h3>Browse past questions by category</h3>
-            <div class="category-buttons">
-                <button type="button" onclick="filterCategory('ALL')">All</button>
-                <button type="button" onclick="filterCategory('GST')">GST</button>
-                <button type="button" onclick="filterCategory('INCOME_TAX')">Income Tax</button>
-                <button type="button" onclick="filterCategory('TDS')">TDS</button>
-                <button type="button" onclick="filterCategory('ROC')">ROC</button>
-            </div>
-            <div id="categoryResults" class="category-results">
-                <!-- Filtered Q&A items will be rendered here -->
-            </div>
-        </div>
-
-        <!-- Input Area -->
-        <div class="input-area">
-            <div id="filePreview" class="file-preview" style="display: none;"></div>
-            <div class="input-container">
-                <div class="input-wrapper">
-                    <textarea id="chatInput" placeholder="Ask any GST or tax-related question..." rows="1"></textarea>
-                    <div class="input-actions">
-                        <button class="btn-icon" onclick="document.getElementById('fileInput').click()"
-                            title="Upload File">
-                            📎
-                        </button>
-                        <input type="file" id="fileInput" multiple accept=".pdf,.txt,.docx,.csv,.xlsx,.xls,.md">
+            <!-- Messages Area -->
+            <div class="messages-area" id="messagesArea">
+                <!-- Welcome screen shown when no messages -->
+                <div class="welcome-screen" id="welcomeScreen">
+                    <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
+                    <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
+                    <div class="example-questions">
+                        <div class="example-question" onclick="askQuestion('What is GST?')">
+                            💡 What is GST?
+                        </div>
+                        <div class="example-question" onclick="askQuestion('How to file GST returns?')">
+                            📋 How to file GST returns?
+                        </div>
+                        <div class="example-question"
+                            onclick="askQuestion('Difference between Old and New Tax Regime')">
+                            💰 Difference between Old and New Tax Regime
+                        </div>
+                        <div class="example-question" onclick="askQuestion('What are the GST rates in India?')">
+                            📊 What are the GST rates in India?
+                        </div>
                     </div>
                 </div>
-                <button class="btn-send" id="sendBtn" onclick="sendMessage()">Send</button>
             </div>
-        </div>
+
+            <!-- Category Filter Panel (read-only history by topic; does not affect current chat) -->
+            <div class="category-filter-panel">
+                <h3>Browse past questions by category</h3>
+                <div class="category-buttons">
+                    <button type="button" onclick="filterCategory('ALL')">All</button>
+                    <button type="button" onclick="filterCategory('GST')">GST</button>
+                    <button type="button" onclick="filterCategory('INCOME_TAX')">Income Tax</button>
+                    <button type="button" onclick="filterCategory('TDS')">TDS</button>
+                    <button type="button" onclick="filterCategory('ROC')">ROC</button>
+                </div>
+                <div id="categoryResults" class="category-results">
+                    <!-- Filtered Q&A items will be rendered here -->
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="input-area">
+                <div id="filePreview" class="file-preview" style="display: none;"></div>
+                <div class="input-container">
+                    <div class="input-wrapper">
+                        <textarea id="chatInput" placeholder="Ask any GST or tax-related question..."
+                            rows="1"></textarea>
+                        <div class="input-actions">
+                            <button class="btn-icon" onclick="document.getElementById('fileInput').click()"
+                                title="Upload File">
+                                📎
+                            </button>
+                            <input type="file" id="fileInput" multiple accept=".pdf,.txt,.docx,.csv,.xlsx,.xls,.md">
+                        </div>
+                    </div>
+                    <button class="btn-send" id="sendBtn" onclick="sendMessage()">Send</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -2326,21 +2385,21 @@
                     prependSidebarItem(sessionId, question);
                     setSidebarActive(sessionId);
                 }
-                
+
                 // Always update and store session_id from response (sessionStorage survives refresh, clears on tab close)
                 if (sessionId) {
                     currentSessionId = sessionId;
                     sessionStorage.setItem('sessionId', sessionId);
                     console.log('Session ID updated:', sessionId);
                 }
-                
+
                 // Debug: Log message_id to console
                 if (messageId) {
                     console.log('Message ID received:', messageId);
                 } else {
                     console.warn('Warning: No message_id in response. Like feature will not work for this message.');
                 }
-                
+
                 // Add assistant message with query_id/response_id for regenerate + copy controls
                 addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
                 // Patch the user message we added earlier (no query_id yet) with ids and controls
@@ -2391,10 +2450,10 @@
                 // Clear chat UI
                 const messagesArea = document.getElementById('messagesArea');
                 const welcomeScreen = document.getElementById('welcomeScreen');
-                
+
                 // Remove all messages
                 messagesArea.innerHTML = '';
-                
+
                 // Show welcome screen
                 if (welcomeScreen) {
                     welcomeScreen.style.display = 'block';
@@ -2423,7 +2482,7 @@
                     `;
                     messagesArea.appendChild(welcomeDiv);
                 }
-                
+
                 // Clear message history and reset chat-started state so toggle is visible again
                 messageHistory = [];
                 isChatStarted = false;
