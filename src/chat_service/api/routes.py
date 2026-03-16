@@ -97,6 +97,7 @@ async def chat(
             "response_id": result.get("response_id"),
             "message_id": result.get("message_id"),
             "session_id": result.get("session_id"),
+            "category": result.get("category"),
         }
 
     except HTTPException:

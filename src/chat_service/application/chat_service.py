@@ -12,7 +12,7 @@ from src.shared import schemas
 from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
-from src.rag_service.infrastructure.openrouter import call_openrouter_chat
+from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
 from src.shared.config import settings
 from src.rag_service.infrastructure.prompt_templates import (
@@ -24,8 +24,30 @@ logger = logging.getLogger("fintax")
 
 # Context limits (enterprise-safe defaults)
 MAX_CONTEXT_CHARS = 5000
-MAX_CHUNKS_FOR_CONTEXT = 4
+MAX_CHUNKS_FOR_CONTEXT = 5
 MAX_CHUNK_CHARS = 1000
+
+
+def _detect_category_safe(question: str) -> str:
+    """
+    Detect category for the question. Uses category_service if available;
+    otherwise falls back to inline keyword rules so DB never gets GENERAL by mistake.
+    """
+    try:
+        from src.category_service.application.category_service import detect_category
+        return detect_category(question)
+    except Exception as e:
+        logger.warning("Category service unavailable, using inline detection: %s", e)
+    q = (question or "").lower()
+    if "gst" in q:
+        return "GST"
+    if ("income tax" in q) or ("itr" in q) or ("tax rebate" in q):
+        return "INCOME_TAX"
+    if "tds" in q:
+        return "TDS"
+    if ("roc" in q) or ("company filing" in q) or ("roc annual filing" in q):
+        return "ROC"
+    return "GENERAL"
 
 
 def _is_truncation_suspected(text: str) -> bool:
@@ -90,7 +112,16 @@ class ChatService:
         except Exception as e:
             logger.warning(f"Follow-up rewriting failed: {e}", exc_info=True)
 
-        # 3. Save Initial Query
+        # 3. Category Detection (MUST run before retrieval) + Save Initial Query
+        payload.category = _detect_category_safe(question)
+
+        # Structured query_metadata for analytics, evaluation, debugging (no new tables)
+        payload.query_metadata = {
+            "language": (payload.language or "english").strip() or "english",
+            "category": payload.category or "GENERAL",
+            "query_length": len(question or ""),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        }
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
@@ -158,12 +189,13 @@ class ChatService:
                 "language_response": {},
             }
 
-        # 8. Save QueryResponse (commit in crud, service layer)
+        # 8. Save QueryResponse (commit in crud, service layer) with full response_metadata
         response_row = self._save_response(
             query_row,
             answer_data,
             chunks,
             start_time,
+            retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense",
         )
 
         # 9. Create ChatMessage linking query_id and response_id
@@ -190,6 +222,8 @@ class ChatService:
             "response_id": response_row.id,
             "message_id": chat_message.id if chat_message else None,
             "session_id": payload.session_id,
+            # Return the detected category so UI can show correct badge immediately
+            "category": payload.category,
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
@@ -410,14 +444,14 @@ class ChatService:
         
         # Call LLM
         answer = ""
-        llm_model = settings.OPENROUTER_MODEL
+        llm_model = settings.MISTRAL_MODEL
         usage = {}
         
         if settings.MISTRAL_ENABLED:
             try:
-                response = call_openrouter_chat(
+                response = call_mistral_chat(
                     prompt, 
-                    settings.OPENROUTER_API_KEY, 
+                    settings.MISTRAL_API_KEY, 
                     llm_model
                 )
                 raw = response.get("content", "")
@@ -430,9 +464,9 @@ class ChatService:
                     logger.warning("⚠ Possible truncation detected in LLM answer; attempting auto-continue.")
                     try:
                         continue_prompt = f"{prompt}\n\nContinue from where you stopped. Do not repeat."
-                        cont_response = call_openrouter_chat(
+                        cont_response = call_mistral_chat(
                             continue_prompt,
-                            settings.OPENROUTER_API_KEY,
+                            settings.MISTRAL_API_KEY,
                             llm_model,
                         )
                         cont_raw = cont_response.get("content", "")
@@ -485,14 +519,34 @@ class ChatService:
             "model": llm_model
         }
 
-    def _save_response(self, query_row, answer_data, chunks, start_time):
+    def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
         usage = answer_data.get("usage", {}) or {}
         latency = int((time.time() - start_time) * 1000)
+        retrieved_context_ids = [c.get("id") for c in chunks if c.get("id")]
+
+        # Structured response_metadata for analytics, evaluation, debugging (no new tables)
+        response_metadata = {
+            "model": answer_data.get("model"),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
+            "latency_ms": latency,
+            "retrieved_chunk_ids": retrieved_context_ids,
+            "retrieval_method": retrieval_method,
+            "chunks_count": len(retrieved_context_ids),
+        }
+        # Optional quality metrics: add when available from pipeline
+        if answer_data.get("confidence_score") is not None:
+            response_metadata["confidence_score"] = answer_data["confidence_score"]
+        if answer_data.get("rerank_score") is not None:
+            response_metadata["rerank_score"] = answer_data["rerank_score"]
+        if answer_data.get("context_relevance") is not None:
+            response_metadata["context_relevance"] = answer_data["context_relevance"]
 
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
             response_text=answer_data.get("answer", ""),
-            retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")],
+            retrieved_context_ids=retrieved_context_ids,
             llm_model=answer_data.get("model"),
             latency_ms=latency,
             prompt_tokens=usage.get("prompt_tokens"),
@@ -500,6 +554,7 @@ class ChatService:
             total_tokens=usage.get("total_tokens"),
             tags=answer_data.get("tags", []),
             language_response=answer_data.get("language_response", {}),
+            response_metadata=response_metadata,
         )
         return crud.create_response(self.db, response_create)
 
@@ -674,16 +729,32 @@ class ChatService:
     def get_user_history(self, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
         """
         Return sessions for user (exclude deleted), sorted latest first.
-        Each item: session_id, title, updated_at, created_at. Title from chat_sessions.history.title.
+        Each item: session_id, title, category, updated_at, created_at.
+        Title from chat_sessions.history.title.
+        Category (session badge) is the dominant category among user_queries in that session,
+        with ties broken by the first question's category; GENERAL as final fallback.
         """
         sessions = crud.get_chat_sessions_by_user(self.db, user_id, limit=limit)
+        try:
+            from src.chat_service.application.session_badge_service import calculate_session_badge
+        except Exception:
+            calculate_session_badge = None
+
         out = []
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
             title = hist.get("title") or "New chat"
+            if calculate_session_badge:
+                try:
+                    category = calculate_session_badge(self.db, s.session_id)
+                except Exception:
+                    category = "GENERAL"
+            else:
+                category = "GENERAL"
             out.append({
                 "session_id": s.session_id,
                 "title": title,
+                "category": category,
                 "updated_at": s.updated_at.isoformat() if s.updated_at else None,
                 "created_at": s.created_at.isoformat() if s.created_at else None,
             })
@@ -727,13 +798,13 @@ class ChatService:
             f"First question: {first_question.strip()[:500]}"
         )
         try:
-            if not settings.MISTRAL_ENABLED or not settings.OPENROUTER_API_KEY:
+            if not settings.MISTRAL_ENABLED or not settings.MISTRAL_API_KEY:
                 words = first_question.strip().split()[:4]
                 return " ".join(words) or "New chat"
-            response = call_openrouter_chat(
+            response = call_mistral_chat(
                 prompt,
-                settings.OPENROUTER_API_KEY,
-                settings.OPENROUTER_MODEL,
+                settings.MISTRAL_API_KEY,
+                settings.MISTRAL_MODEL,
                 timeout=15,
             )
             raw = (response.get("content") or "").strip()

@@ -145,14 +145,14 @@ class RerankingService:
     def _init_llm(self):
         """Initialize LLM-based reranking."""
         try:
-            # Check if OpenRouter API is available (for LLM-based reranking)
-            openrouter_key = settings.OPENROUTER_API_KEY
-            if openrouter_key:
+            # Check if MISTRAL API is available (for LLM-based reranking)
+            mistral_key = settings.MISTRAL_API_KEY
+            if mistral_key:
                 self._llm_reranker_available = True
                 self._available_types.add(RerankerType.LLM)
-                logger.info("✅ LLM-based reranking available (using OpenRouter)")
+                logger.info("✅ LLM-based reranking available (using MISTRAL)")
             else:
-                logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM-based reranking unavailable.")
+                logger.warning("⚠️ MISTRAL_API_KEY not set. LLM-based reranking unavailable.")
         except Exception as e:
             logger.error(f"❌ LLM reranker initialization failed: {e}", exc_info=True)
     
@@ -381,7 +381,7 @@ class RerankingService:
             return chunks[:top_k]
         
         try:
-            from .openrouter import call_openrouter_chat
+            from .mistral import call_mistral_chat
             
             # Create a prompt for LLM to rank chunks
             chunk_texts = []
@@ -401,10 +401,10 @@ Example: 3,1,5,2,4
 
 Ranking:"""
             
-            api_key = settings.OPENROUTER_API_KEY
-            model = settings.OPENROUTER_MODEL
+            api_key = settings.MISTRAL_API_KEY
+            model = settings.MISTRAL_MODEL
             
-            result = call_openrouter_chat(prompt, api_key, model)
+            result = call_mistral_chat(prompt, api_key, model)
             ranking_text = result.get("content", "").strip()
             
             # Parse ranking

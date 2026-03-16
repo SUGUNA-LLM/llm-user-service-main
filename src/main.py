@@ -26,6 +26,8 @@ from src.chat_service.api import routes as chat_routes
 from src.ingestion_service.api import routes as ingestion_routes
 from src.auth_service.api import routes as auth_routes
 from src.user_service.api import routes as user_routes
+from src.category_service.api import routes as category_routes
+from src.history_search_service.api import routes as history_search_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 
 from src.shared.logging import setup_logging, logger
@@ -107,25 +109,25 @@ def init_app_state(app: FastAPI):
         app.state.HYBRID_RETRIEVAL_AVAILABLE = False
     
     # LLM configuration via Settings
-    app.state.OPENROUTER_API_KEY = settings.OPENROUTER_API_KEY
-    app.state.OPENROUTER_MODEL = settings.OPENROUTER_MODEL
+    app.state.MISTRAL_API_KEY = settings.MISTRAL_API_KEY
+    app.state.MISTRAL_MODEL = settings.MISTRAL_MODEL
     
     # LLM availability config (no strict startup test; rely on runtime + background monitor)
     app.state.LLM_AVAILABLE = False
     app.state.LLM_STATUS = "Unknown"
-    app.state.LLM_MODEL_NAME = settings.OPENROUTER_MODEL
+    app.state.LLM_MODEL_NAME = settings.MISTRAL_MODEL
 
-    if settings.OPENROUTER_API_KEY:
+    if settings.MISTRAL_API_KEY:
         # Treat LLM as configured and tentatively available; actual calls handle retries/errors.
         app.state.LLM_AVAILABLE = True
         app.state.LLM_STATUS = "Configured (startup test skipped)"
         logger.info(
-            f"🔧 LLM configured with model '{settings.OPENROUTER_MODEL}'. "
+            f"🔧 LLM configured with model '{settings.MISTRAL_MODEL}'. "
             f"Startup connectivity test is skipped; availability will be verified at runtime."
         )
     else:
         app.state.LLM_STATUS = "API Key Missing"
-        logger.warning("⚠️ OPENROUTER_API_KEY not set. LLM features will be disabled.")
+        logger.warning("⚠️ MISTRAL_API_KEY not set. LLM features will be disabled.")
     
     # Response cache (simple dict-based cache)
     class SimpleCache:
@@ -174,7 +176,7 @@ async def lifespan(app: FastAPI):
     # Log with clean message - ensure single line output
     logger.info(f"  • LLM Model: {llm_status_display}")
     
-    if not llm_available and app.state.OPENROUTER_API_KEY:
+    if not llm_available and app.state.MISTRAL_API_KEY:
         logger.info("  ℹ️  Note: LLM startup test failed, but service will still attempt LLM calls with retries on actual requests")
     logger.info("=" * 60)
     
@@ -344,6 +346,8 @@ app.mount("/auth/static", StaticFiles(directory=AUTH_STATIC_DIR), name="auth_sta
 # treat "history" as session_id and return 404).
 # Only include with prefix to avoid duplicate Operation IDs (same route at /api/user/* and at root).
 app.include_router(chat_routes.router, prefix="/api/user")
+app.include_router(category_routes.router, prefix="/api/user")
+app.include_router(history_search_routes.router, prefix="/api/user")
 
 # Include main/admin routes (prefix only; root /health and /.well-known are in main.py below)
 app.include_router(admin_routes.router, prefix="/api/user")
@@ -445,9 +449,9 @@ def health(request: Request):
         "reranker_types": getattr(state, "RERANKER_TYPES", []),
         "hybrid_retrieval_available": getattr(state, "HYBRID_RETRIEVAL_AVAILABLE", False),
         "database_connected": database_connected,
-        "llm_configured": bool(settings.OPENROUTER_API_KEY),
+        "llm_configured": bool(settings.MISTRAL_API_KEY),
         "llm_available": getattr(state, "LLM_AVAILABLE", False),
-        "llm_model": getattr(state, "LLM_MODEL_NAME", settings.OPENROUTER_MODEL),
+        "llm_model": getattr(state, "LLM_MODEL_NAME", settings.MISTRAL_MODEL),
         "llm_status": getattr(state, "LLM_STATUS", "Unknown")
     }
 

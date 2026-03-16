@@ -26,17 +26,20 @@ class Settings(BaseSettings):
     SECRET_KEY: str = Field("secret", description="JWT Secret Key")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8  # 8 days
     DEBUG: bool = False
+    LOG_LLM_USAGE: bool = True
     
     # Database
     DATABASE_URL: str = Field(..., description="PostgreSQL Connection String")
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
     DB_POOL_PRE_PING: bool = True
-    
     # LLM (OpenRouter)
     OPENROUTER_API_KEY: str = Field("", description="OpenRouter API Key")
     OPENROUTER_MODEL: str = "mistralai/ministral-8b-2512"
-    MISTRAL_ENABLED: bool = True
+    
+    # LLM (MISTRAL)
+    MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
+    MISTRAL_MODEL: str = "ministral-8b-2512"
     REWRITE_MODEL: str = Field("mistralai/ministral-8b-2512", description="Model for rewriting follow-up questions")
     
     # Cohere
@@ -45,7 +48,7 @@ class Settings(BaseSettings):
     # Search / Retrieval
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"
     EXPECTED_EMBEDDING_DIM: int = 384
-    MAX_CONTEXT_CHARS: int = 6000
+    MAX_CONTEXT_CHARS: int = 5000
     QUERY_EXPANSION_STRATEGY: str = "hybrid"
     
     # Reranking

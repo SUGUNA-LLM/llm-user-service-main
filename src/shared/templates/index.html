@@ -91,6 +91,73 @@
             border-radius: 4px;
         }
 
+        /* Category filter panel (history by topic) */
+        .category-filter-panel {
+            padding: 8px 16px 4px 16px;
+            border-top: 1px solid #444654;
+            border-bottom: 1px solid #444654;
+            background: #343541;
+        }
+
+        .category-filter-panel h3 {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #9ca3af;
+            margin-bottom: 6px;
+        }
+
+        .category-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .category-buttons button {
+            padding: 3px 10px;
+            border-radius: 999px;
+            border: 1px solid #4b5563;
+            background: #1f2933;
+            color: #e5e7eb;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+
+        .category-buttons button:hover {
+            background: #374151;
+        }
+
+        .category-results {
+            max-height: 180px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .category-results-item {
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            border-radius: 6px;
+            background: #2b2938;
+        }
+
+        .category-results-item .question {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #e5e7eb;
+            margin-bottom: 2px;
+        }
+
+        .category-results-item .answer {
+            font-size: 0.75rem;
+            color: #d1d5db;
+        }
+
+        .category-results-item .meta {
+            font-size: 0.7rem;
+            color: #9ca3af;
+            margin-top: 2px;
+        }
+
         /* Message Bubbles - 70% window width for readable display size */
         .message {
             display: flex;
@@ -120,6 +187,39 @@
         .message.assistant .message-content {
             background: #444654;
             color: #ececf1;
+        }
+
+        /* Category badge for user questions */
+        .category-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            margin-right: 6px;
+            margin-bottom: 4px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .category-gst {
+            background-color: #16a34a; /* Green */
+        }
+
+        .category-income_tax {
+            background-color: #2563eb; /* Blue */
+        }
+
+        .category-tds {
+            background-color: #f97316; /* Orange */
+        }
+
+        .category-roc {
+            background-color: #7e22ce; /* Purple */
+        }
+
+        .category-general {
+            background-color: #6b7280; /* Gray */
         }
 
         .message-content pre {
@@ -659,6 +759,62 @@
             border-bottom: 1px solid #4d4d4f;
         }
 
+        .sidebar-search-input {
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #565869;
+            border-radius: 6px;
+            background: #40414f;
+            color: #ececf1;
+            font-size: 0.9em;
+        }
+        .sidebar-search-input::placeholder {
+            color: #8e8ea0;
+        }
+        .sidebar-search-input:focus {
+            outline: none;
+            border-color: #19c37d;
+        }
+
+        .sidebar-search-suggestions {
+            margin-top: 8px;
+            max-height: 280px;
+            overflow-y: auto;
+            border-radius: 6px;
+            background: #40414f;
+            border: 1px solid #565869;
+        }
+        .sidebar-search-suggestion-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            color: #ececf1;
+            font-size: 0.9em;
+            border-bottom: 1px solid #4d4d4f;
+            transition: background 0.15s;
+        }
+        .sidebar-search-suggestion-item:last-child {
+            border-bottom: none;
+        }
+        .sidebar-search-suggestion-item:hover {
+            background: #565869;
+        }
+        .sidebar-search-suggestion-title {
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sidebar-search-suggestion-preview {
+            font-size: 0.85em;
+            color: #8e8ea0;
+            margin-top: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         .sidebar-list {
             flex: 1;
             overflow-y: auto;
@@ -887,6 +1043,8 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
+                <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..." autocomplete="off" oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
+                <div id="historySearchSuggestions" class="sidebar-search-suggestions" style="display: none;"></div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
                 <li class="sidebar-empty">Loading…</li>
@@ -917,6 +1075,21 @@
                         📊 What are the GST rates in India?
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <!-- Category Filter Panel (read-only history by topic; does not affect current chat) -->
+        <div class="category-filter-panel">
+            <h3>Browse past questions by category</h3>
+            <div class="category-buttons">
+                <button type="button" onclick="filterCategory('ALL')">All</button>
+                <button type="button" onclick="filterCategory('GST')">GST</button>
+                <button type="button" onclick="filterCategory('INCOME_TAX')">Income Tax</button>
+                <button type="button" onclick="filterCategory('TDS')">TDS</button>
+                <button type="button" onclick="filterCategory('ROC')">ROC</button>
+            </div>
+            <div id="categoryResults" class="category-results">
+                <!-- Filtered Q&A items will be rendered here -->
             </div>
         </div>
 
@@ -984,7 +1157,17 @@
         // Session history: store session_id in frontend state only (no local DB)
         const SESSIONS_HISTORY_URL = '/api/user/sessions/history';
         const SESSION_MESSAGES_URL = (sid) => `/api/user/sessions/${encodeURIComponent(sid)}/messages`;
+        const HISTORY_SEARCH_URL = '/api/user/history/search';
         const UPLOAD_URL = '/api/user/upload';
+
+        /** Debounce helper for history search (300ms). */
+        let historySearchDebounceTimer = null;
+        function debounceHistorySearch(fn, ms) {
+            return function () {
+                if (historySearchDebounceTimer) clearTimeout(historySearchDebounceTimer);
+                historySearchDebounceTimer = setTimeout(fn, ms);
+            };
+        }
 
         // Save user ID to localStorage if not exists
         if (!localStorage.getItem('userId')) {
@@ -1045,8 +1228,13 @@
                     const rawTitle = (s.title || 'New chat');
                     const safeTitle = rawTitle.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/&/g, '&amp;');
                     const displayTitle = escapeHtml(rawTitle);
+                    const category = (s.category || 'GENERAL');
+                    const normalized = String(category).toUpperCase();
+                    const cssClass = `category-${normalized.toLowerCase()}`;
+                    const label = normalized.replace('_', ' ');
                     /* if session_id === active_session (currentSessionId), item gets active-chat class after setSidebarActive() below */
                     return `<li class="sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${safeTitle}" onclick="if (!event.target.closest('.sidebar-item-menu') && !event.target.closest('.sidebar-item-rename-input') && !event.target.closest('.sidebar-item-save')) { loadSessionMessages(this.getAttribute('data-session-id')); setSidebarActive(this.getAttribute('data-session-id')); }">
+                        <span class="category-badge ${cssClass}">${label}</span>
                         <span class="sidebar-item-title">${displayTitle}</span>
                         <div class="sidebar-item-menu">
                             <button type="button" class="sidebar-item-menu-btn" title="Options" onclick="event.stopPropagation(); toggleSessionMenu(this)" aria-label="Options"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/></svg></button>
@@ -1060,6 +1248,95 @@
             } catch (e) {
                 console.error('Load sessions history error:', e);
                 listEl.innerHTML = '<li class="sidebar-empty">Could not load history</li>';
+            }
+        }
+
+        /**
+         * ChatGPT-style history search: show suggestions while typing; hide when empty.
+         * Debounced 300ms; clicking a suggestion loads that conversation (no page reload).
+         */
+        function doHistorySearch() {
+            const input = document.getElementById('historySearchInput');
+            const suggestionsEl = document.getElementById('historySearchSuggestions');
+            if (!input || !suggestionsEl) return;
+            const q = (input.value || '').trim();
+            if (q === '') {
+                suggestionsEl.innerHTML = '';
+                suggestionsEl.style.display = 'none';
+                return;
+            }
+            fetch(`${HISTORY_SEARCH_URL}?q=${encodeURIComponent(q)}&limit=10`, { credentials: 'include' })
+                .then(function (res) { return res.ok ? res.json() : []; })
+                .then(function (data) {
+                    suggestionsEl.innerHTML = '';
+                    if (!data || data.length === 0) {
+                        suggestionsEl.innerHTML = '<div class="sidebar-search-suggestion-item" style="cursor:default;color:#8e8ea0;">No matches</div>';
+                    } else {
+                        data.forEach(function (item) {
+                            const div = document.createElement('div');
+                            div.className = 'sidebar-search-suggestion-item';
+                            div.setAttribute('data-session-id', item.session_id || '');
+                            div.innerHTML = '<div class="sidebar-search-suggestion-title">' + escapeHtml(item.title || 'New chat') + '</div>' +
+                                (item.preview ? '<div class="sidebar-search-suggestion-preview">' + escapeHtml(item.preview) + '</div>' : '');
+                            div.onclick = function () {
+                                const sessionId = this.getAttribute('data-session-id');
+                                if (!sessionId) return;
+                                loadSessionMessages(sessionId);
+                                setSidebarActive(sessionId);
+                                input.value = '';
+                                suggestionsEl.innerHTML = '';
+                                suggestionsEl.style.display = 'none';
+                                if (window.innerWidth <= 768) setSidebarOpen(false);
+                            };
+                            suggestionsEl.appendChild(div);
+                        });
+                    }
+                    suggestionsEl.style.display = 'block';
+                })
+                .catch(function () {
+                    suggestionsEl.innerHTML = '<div class="sidebar-search-suggestion-item" style="cursor:default;color:#8e8ea0;">Search failed</div>';
+                    suggestionsEl.style.display = 'block';
+                });
+        }
+        const runHistorySearch = debounceHistorySearch(doHistorySearch, 300);
+
+        /**
+         * Filter historical Q&A by category and render into the categoryResults panel.
+         * This is read-only and does NOT touch the current chat conversation.
+         */
+        async function filterCategory(category) {
+            try {
+                const normalized = (category || 'ALL').toUpperCase();
+                const url = `/api/user/queries/category/${encodeURIComponent(normalized)}`;
+                const res = await fetch(url, { credentials: 'include' });
+                if (!res.ok) {
+                    console.error('Category fetch failed:', res.status);
+                    return;
+                }
+                const data = await res.json();
+                const container = document.getElementById('categoryResults');
+                if (!container) return;
+
+                container.innerHTML = '';
+
+                if (!data || data.length === 0) {
+                    container.innerHTML = '<div class="category-results-item">No results for this category.</div>';
+                    return;
+                }
+
+                data.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'category-results-item';
+                    const createdAt = item.created_at ? new Date(item.created_at).toLocaleString() : '';
+                    div.innerHTML = `
+                        <div class="question">${item.query_text || ''}</div>
+                        <div class="answer">${item.response_text || ''}</div>
+                        <div class="meta">${createdAt}</div>
+                    `;
+                    container.appendChild(div);
+                });
+            } catch (e) {
+                console.error('filterCategory error:', e);
             }
         }
 
@@ -1258,7 +1535,8 @@
 
                 (messages || []).forEach(m => {
                     const isEdited = !!(m.query_metadata && m.query_metadata.edited);
-                    const opts = { queryId: m.query_id, responseId: m.response_id, isEdited };
+                    const category = (m.category || 'GENERAL');
+                    const opts = { queryId: m.query_id, responseId: m.response_id, isEdited, category };
                     addMessage('user', m.query_text || '', [], null, 'no_react', opts);
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
                     addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
@@ -1283,7 +1561,7 @@
          * Patch the last user message in the thread with query_id/response_id and edit+copy controls.
          * Used after sendMessage() when we get query_id/response_id from the backend (no full reload).
          */
-        function patchLastUserMessageWithIds(queryId, responseId, content) {
+        function patchLastUserMessageWithIds(queryId, responseId, content, categoryOverride = null) {
             const messagesArea = document.getElementById('messagesArea');
             if (!messagesArea) return;
             const userMessages = messagesArea.querySelectorAll('.message.user');
@@ -1293,13 +1571,23 @@
             lastUser.setAttribute('data-response-id', responseId);
             const contentEl = lastUser.querySelector('.message-content');
             if (!contentEl) return;
-            if (contentEl.querySelector('.message-content-wrap')) return;
             const bodyContent = formatMessageContent(content);
+            const category = (categoryOverride || '').trim()
+                || lastUser.getAttribute('data-category')
+                || detectCategory(content || '');
+            if (category) lastUser.setAttribute('data-category', String(category));
+            let categoryBadge = '';
+            if (category) {
+                const normalized = String(category).toUpperCase();
+                const cssClass = `category-${normalized.toLowerCase()}`;
+                const label = normalized.replace('_', ' ');
+                categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
+            }
             const controlsHtml = `<div class="message-controls">
                 <button type="button" class="btn-msg" title="Edit" onclick="startEditMessage(${queryId}, this)">✏️</button>
                 <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
             </div>`;
-            const wrap = `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}</div>`;
+            const wrap = `<div class="message-content-wrap"><div class="message-body">${categoryBadge}${bodyContent}</div>${controlsHtml}</div>`;
             const filesBlock = contentEl.querySelector('.message-files');
             contentEl.innerHTML = wrap + (filesBlock ? filesBlock.outerHTML : '');
             const idx = messageHistory.length - 2;
@@ -1557,12 +1845,33 @@
             sendMessage();
         }
 
+        function detectCategory(question) {
+            const q = (question || '').toLowerCase();
+            const trimmed = q.trim();
+            if (q.includes('gst') || q.includes('gst return') || q.includes('gst penalty')) {
+                return 'GST';
+            }
+            // TDS should win over Income Tax for salary-related TDS questions.
+            if (q.includes('tds') || q.includes('tax deducted at source') || q.includes('section 192') || q.includes('withholding tax')) {
+                return 'TDS';
+            }
+            if (q.includes('income tax') || q.includes('itr') || q.includes('tax rebate')) {
+                return 'INCOME_TAX';
+            }
+            if (q.includes('tds deduction') || q.includes('tds filing')) return 'TDS';
+            if (q.includes('roc') || q.includes('company filing') || q.includes('roc annual filing')) {
+                return 'ROC';
+            }
+            return 'GENERAL';
+        }
+
         function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react', options = {}) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
             const queryId = options.queryId != null ? options.queryId : null;
             const responseId = options.responseId != null ? options.responseId : null;
             const isEdited = !!options.isEdited;
+            const category = options.category || null;
 
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
@@ -1573,6 +1882,7 @@
             if (messageId) messageDiv.setAttribute('data-message-id', messageId);
             if (queryId != null) messageDiv.setAttribute('data-query-id', queryId);
             if (responseId != null) messageDiv.setAttribute('data-response-id', responseId);
+            if (role === 'user' && category) messageDiv.setAttribute('data-category', String(category));
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -1599,8 +1909,27 @@
 
             const editedLabel = (role === 'user' && isEdited) ? '<span class="message-edited-label">(edited)</span>' : '';
             const bodyContent = formatMessageContent(content);
-            const wrapContent = (queryId != null)
-                ? `<div class="message-content-wrap"><div class="message-body">${bodyContent}</div>${controlsHtml}${editedLabel}</div>`
+
+            // Category badge for user messages
+            let categoryBadge = '';
+            if (role === 'user' && category) {
+                const normalized = String(category).toUpperCase();
+                const cssClass = `category-${normalized.toLowerCase()}`;
+                const label = normalized.replace('_', ' ');
+                categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
+            }
+
+            // Always wrap user messages so category badge shows immediately,
+            // even before query_id is returned from the backend.
+            const shouldWrap = (role === 'user') || (queryId != null);
+            const wrapContent = shouldWrap
+                ? `<div class="message-content-wrap">
+                        <div class="message-body">
+                            ${categoryBadge}
+                            ${bodyContent}
+                        </div>
+                        ${controlsHtml}${editedLabel}
+                   </div>`
                 : bodyContent;
 
             // Emoji picker below each bot message; one active emoji per message
@@ -1761,8 +2090,9 @@
                 return;
             }
 
-            // Add user message no backend implementation
-            addMessage('user', question, files);
+            // Add user message with local category detection for immediate UI badge
+            const localCategory = question ? detectCategory(question) : null;
+            addMessage('user', question, files, null, 'no_react', { category: localCategory });
 
             // Clear input and files
             chatInput.value = '';
@@ -1877,7 +2207,7 @@
                 // Add assistant message with query_id/response_id for regenerate + copy controls
                 addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
                 // Patch the user message we added earlier (no query_id yet) with ids and controls
-                patchLastUserMessageWithIds(data.query_id, data.response_id, question);
+                patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null);
 
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();
