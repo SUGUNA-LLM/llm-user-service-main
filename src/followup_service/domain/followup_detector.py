@@ -1,5 +1,5 @@
-# src/followup_service/domain/followup_detector.py
 import re
+from typing import Optional, List
 
 import spacy
 
@@ -26,7 +26,8 @@ class FollowupDetector:
         "he", "she", "his", "her",
         "types", "benefits", "examples",
         "advantages", "disadvantages",
-        "difference"
+        "difference", "limit", "exemption", "penalty",
+        "requirement", "rule", "section"
     }
 
     PHRASE_MARKERS = [
@@ -46,7 +47,7 @@ class FollowupDetector:
     ]
 
     @classmethod
-    def is_followup(cls, question: str, previous_query: str = None) -> bool:
+    def is_followup(cls, question: str, previous_query: Optional[str] = None) -> bool:
         if not question:
             return False
 
@@ -62,7 +63,7 @@ class FollowupDetector:
                     return True
                     
             # The query shares named entities with the previous query
-            if previous_query:
+            if previous_query is not None:
                 prev_doc = nlp(previous_query.lower())
                 prev_ents = {ent.text for ent in prev_doc.ents if ent.text.strip()}
                 curr_ents = {ent.text for ent in doc.ents if ent.text.strip()}

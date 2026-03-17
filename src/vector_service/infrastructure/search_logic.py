@@ -44,12 +44,12 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     """
     logger.info(f"🔍 Running sparse search (FTS) with k={k}")
     
-    # query_str needs to be cleaned for SQL if needed, but plainto_tsquery handles most cases
+    # query_str needs to be cleaned for SQL if needed, but websearch_to_tsquery handles most cases
     sql = text("""
         SELECT id, chunk_text, metadata as chunk_metadata,
-               ts_rank_cd(search_vector, plainto_tsquery('english', :query)) AS score
+               ts_rank_cd(search_vector, websearch_to_tsquery('english', :query)) AS score
         FROM document_chunks
-        WHERE search_vector @@ plainto_tsquery('english', :query)
+        WHERE search_vector @@ websearch_to_tsquery('english', :query)
         ORDER BY score DESC
         LIMIT :k
     """)

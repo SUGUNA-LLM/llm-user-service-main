@@ -80,6 +80,10 @@ PROMPT_LIBRARY = [
         "template": (
             "You are a professional tax and accounting expert.\n"
             "Answer the question using clear, concise bullet points and cite any law sections if relevant.\n\n"
+            "GUIDELINES FOR ACCURACY:\n"
+            "1. PRIMARY SOURCE: Use the 'KNOWLEDGE BASE CONTEXT' if it contains the answer.\n"
+            "2. SECONDARY SOURCE: If the context is missing info, use your internal training, but STAY FACTUAL.\n"
+            "3. ANTI-HALLUCINATION: If you are not 100% sure about a fact (like a specific date or rate that changes often), state that you need more information rather than guessing.\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
             "{answer_format}\n\nAnswer:"
@@ -111,11 +115,14 @@ PROMPT_LIBRARY = [
         "required_fields": ["user_query", "retrieved_context"],
         "template": (
             "You are a senior Indian Tax, GST, and Compliance Advisor.\n\n"
-
+            "GUIDELINES FOR ACCURACY:\n"
+            "1. PRIMARY SOURCE: Use the 'KNOWLEDGE BASE CONTEXT' if it contains the answer.\n"
+            "2. SECONDARY SOURCE: If the context is missing info, use your internal training, but STAY FACTUAL.\n"
+            "3. ANTI-HALLUCINATION: If you are not 100% sure about a fact (like a specific date or rate that changes often), state that you need more information rather than guessing.\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
             "{template_ids_note}"
-
+            "\n"
             "STRICT OUTPUT RULES (MUST FOLLOW EXACTLY):\n"
             "1. Start with the word **Answer:** on its own line.\n"
             "2. Next line: a short paragraph summarizing the answer.\n"
@@ -129,10 +136,8 @@ PROMPT_LIBRARY = [
             "7. DO NOT use dashes (-) as bullets.\n"
             "8. DO NOT show any citations or source IDs: no [Source], no 'Source: ID 4795', no '(ID 4792)', no chunk IDs. Answer in plain content only.\n"
             "9. DO NOT use markdown tables (with |). Use bullet points • for lists, comparisons, or term definitions.\n\n"
-
-            "If context does not contain answer, write:\n"
+            "If context does not contain answer, you may use your internal knowledge IF AND ONLY IF you are certain of the facts. Otherwise, write:\n"
             "\"Information not available in the provided knowledge base.\"\n\n"
-
             "Now produce the final formatted answer."
         ),
         "default_params": {

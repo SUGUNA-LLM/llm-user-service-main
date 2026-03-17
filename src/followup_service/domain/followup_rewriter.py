@@ -55,6 +55,21 @@ Step 1: Identify the main subject discussed in the previous question and answer.
 Step 2: Replace any reference words in the current question with the identified subject.
 Step 3: Rewrite the follow-up question into a standalone question.
 
+EXAMPLES:
+---
+History: User: What is GSTR-3B? Assistant: GSTR-3B is a monthly self-declaration return...
+Current: How to file it?
+Rewritten: How to file GSTR-3B return?
+---
+History: User: Tell me about Section 80C. Assistant: Section 80C allows deductions for investments...
+Current: What are the limits?
+Rewritten: What are the investment limits under Section 80C?
+---
+History: User: Define Input Tax Credit. Assistant: ITC is the credit a taxable person takes for tax paid...
+Current: Can I claim it for personal use?
+Rewritten: Can Input Tax Credit (ITC) be claimed for personal use expenditures?
+---
+
 OUTPUT REQUIREMENTS:
 * Provide a clear, accurate, and context-aware standalone question. 
 * Return ONLY the rewritten question.
