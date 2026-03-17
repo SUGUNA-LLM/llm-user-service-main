@@ -3,7 +3,7 @@ import time
 import uuid
 import asyncio
 from datetime import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Union
 
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
@@ -802,6 +802,21 @@ class ChatService:
             updated["first_question"] = existing["first_question"]
         crud.update_chat_session_history(self.db, session_id, updated)
         return True
+
+    def delete_session(self, session_id: str, user_id: str) -> Union[bool, str]:
+        """
+        Delete a chat session. Verifies ownership first.
+        Returns True on success, "not_found", "not_owned", or False on error.
+        """
+        session_id = (session_id or "").strip()
+        session = crud.get_chat_session_by_session_id(self.db, session_id)
+        if not session:
+            return "not_found"
+        if session.user_id.strip() != user_id.strip():
+            logger.warning(f"User {user_id} tried to delete session {session_id} owned by {session.user_id}")
+            return "not_owned"
+        
+        return crud.delete_chat_session(self.db, session_id)
 
     def generate_chat_title(self, first_question: str) -> Optional[str]:
         """

@@ -306,12 +306,36 @@ def update_chat_session_history(db: Session, session_id: str, history: dict) -> 
 
 
 def delete_chat_session(db: Session, session_id: str) -> bool:
+    """
+    Delete a chat session and all its associated messages and queries.
+    Ensures no orphaned data remains in the database.
+    """
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
         return False
-    db.delete(chat)
-    db.commit()
-    return True
+    
+    try:
+        # 1. Get all UserQuery IDs for this session
+        query_ids = [q[0] for q in db.query(models.UserQuery.id).filter(models.UserQuery.session_id == session_id).all()]
+        
+        # 2. Delete associated ChatMessages first (they point to both queries and responses)
+        db.query(models.ChatMessage).filter(models.ChatMessage.session_id == session_id).delete(synchronize_session=False)
+        
+        # 3. Delete associated QueryResponses (linked to UserQueries)
+        if query_ids:
+            db.query(models.QueryResponse).filter(models.QueryResponse.query_id.in_(query_ids)).delete(synchronize_session=False)
+        
+        # 4. Delete associated UserQueries
+        db.query(models.UserQuery).filter(models.UserQuery.session_id == session_id).delete(synchronize_session=False)
+        
+        # 5. Delete the ChatSession itself
+        db.delete(chat)
+        db.commit()
+        return True
+    except Exception as e:
+        db.rollback()
+        logger.error(f"❌ Failed to delete session {session_id}: {e}", exc_info=True)
+        return False
 
 
 # =============================================================================

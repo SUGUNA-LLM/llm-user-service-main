@@ -216,6 +216,34 @@ def get_sessions_history(
     return service.get_user_history(user_id, limit=limit)
 
 
+@router.delete("/sessions/{session_id}")
+def delete_session(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
+):
+    """
+    Delete a chat session and all its messages.
+    Verifies session belongs to current user.
+    """
+    if not current_user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required.",
+        )
+    
+    service = ChatService(db, embedding_model)
+    result = service.delete_session(session_id, current_user_id)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Session not found in database")
+    if result == "not_owned":
+        raise HTTPException(status_code=403, detail="You do not have permission to delete this session")
+    if not result:
+        raise HTTPException(status_code=500, detail="Database error occurred during deletion")
+    
+    return {"status": "success", "message": "Session deleted successfully"}
+
+
 @router.patch("/sessions/{session_id}/history")
 def update_session_history_title(
     session_id: str,
