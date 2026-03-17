@@ -16,12 +16,7 @@ except ImportError:
     NUMPY_AVAILABLE = False
     logger.warning("numpy not available. Hybrid retrieval normalization will be limited.")
 
-try:
-    from rank_bm25 import BM25Okapi
-    BM25_AVAILABLE = True
-except ImportError:
-    BM25_AVAILABLE = False
-    logger.warning("BM25 not installed. Sparse retrieval disabled.")
+# rank_bm25 removed as we now use PostgreSQL FTS
 
 
 # ---------------------------
@@ -40,61 +35,47 @@ class SearchResult(TypedDict):
 
 
 # --------------------------------------------------
-# 🔹 BM25 Sparse Retriever
+# 🔹 Sparse Search (PostgreSQL FTS)
 # --------------------------------------------------
-class BM25SparseRetriever:
-    def __init__(self, documents: List[Dict[str, Any]]):
-        if not BM25_AVAILABLE:
-            raise ImportError("rank-bm25 required")
+def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchResult]:
+    """
+    Run keyword search using PostgreSQL Full Text Search.
+    Uses 'plainto_tsquery' for simple natural language queries.
+    """
+    logger.info(f"🔍 Running sparse search (FTS) with k={k}")
+    
+    # query_str needs to be cleaned for SQL if needed, but plainto_tsquery handles most cases
+    sql = text("""
+        SELECT id, chunk_text, metadata as chunk_metadata,
+               ts_rank_cd(search_vector, plainto_tsquery('english', :query)) AS score
+        FROM document_chunks
+        WHERE search_vector @@ plainto_tsquery('english', :query)
+        ORDER BY score DESC
+        LIMIT :k
+    """)
 
-        self.docs: List[Dict[str, Any]] = []
-        self.corpus: List[List[str]] = []
+    try:
+        rows = db.execute(sql, {"query": query, "k": k}).fetchall()
+    except Exception as e:
+        logger.error(f"❌ Sparse search error: {e}", exc_info=True)
+        db.rollback()
+        raise
 
-        for d in documents:
-            text_content = str(d.get("content") or d.get("text") or "").strip()
-            if len(text_content.split()) >= 3:
-                self.docs.append(d)
-                self.corpus.append(text_content.lower().split())
+    logger.info(f"📊 Sparse search returned {len(rows)} rows")
 
-        if not self.corpus:
-            raise ValueError("No valid documents for BM25")
-
-        self.bm25 = BM25Okapi(self.corpus)
-
-    def search(self, query: str, k: int = 5) -> List[SearchResult]:
-        tokens = query.lower().split()
-        if not tokens:
-            return []
-        scores = self.bm25.get_scores(tokens)
-        
-        idx: List[int] = []
-        if not NUMPY_AVAILABLE:
-            # Explicitly type indices as int
-            full_idx = sorted(range(len(scores)), key=lambda i: float(scores[i]), reverse=True)
-            # Manual slicing to appease linter
-            idx = [full_idx[i] for i in range(min(len(full_idx), k))]
-        else:
-            # Numpy argsort returns numpy array, convert to simple list of ints
-            # Manual slicing on list
-            full_idx_np = cast(List[int], np.argsort(scores)[::-1].tolist())
-            idx = [full_idx_np[i] for i in range(min(len(full_idx_np), k))]
-            
-        results: List[SearchResult] = []
-        for i in idx:
-            doc_data = self.docs[i]
-            # Ensure doc conforms to SearchDoc structure
-            search_doc: SearchDoc = {
-                "id": doc_data.get("id"),
-                "content": str(doc_data.get("content") or doc_data.get("text") or ""),
-                "text": str(doc_data.get("text") or doc_data.get("content") or ""),
-                "metadata": doc_data.get("metadata", {})
-            }
-            results.append({
-                "doc": search_doc,
-                "score": float(scores[i]),
-                "type": "sparse"
-            })
-        return results
+    results: List[SearchResult] = []
+    for r in rows:
+        results.append({
+            "doc": {
+                "id": r.id,
+                "content": str(r.chunk_text or ""),
+                "text": str(r.chunk_text or ""),
+                "metadata": dict(r.chunk_metadata) if r.chunk_metadata else {},
+            },
+            "score": float(r.score),
+            "type": "sparse",
+        })
+    return results
 
 
 # --------------------------------------------------
@@ -167,7 +148,7 @@ def hybrid_retrieve(
     db: Session,
     query: str,
     query_embedding: List[float],
-    sparse_retriever: Optional[BM25SparseRetriever] = None,
+    sparse_retriever: Any = None, # Kept for backward compatibility but ignored
     k: int = 5,
     weight_dense: float = 0.6,
     weight_sparse: float = 0.4,
@@ -176,16 +157,15 @@ def hybrid_retrieve(
     dense = dense_search_pgvector(db, query_embedding, k * 2)
 
     sparse: List[SearchResult] = []
-    if sparse_retriever:
-        try:
-            sparse = sparse_retriever.search(query, k * 2)
-            logger.info(f"🔍 Sparse search returned {len(sparse)}")
-        except Exception as e:
-            logger.warning(f"Sparse retrieval failed: {e}")
+    try:
+        sparse = sparse_search_postgres(db, query, k * 2)
+        logger.info(f"🔍 Sparse search returned {len(sparse)}")
+    except Exception as e:
+        logger.warning(f"Sparse retrieval failed: {e}")
 
     if not sparse:
         logger.info("⚠️ Using dense-only fallback")
-        # Manual slicing
+        # Use manual slicing to satisfy some linter versions
         return [dense[i] for i in range(min(len(dense), k))]
 
     d_scores = _normalize([r["score"] for r in dense])
@@ -196,7 +176,6 @@ def hybrid_retrieve(
     
     # Map dense results
     for i, r in enumerate(dense):
-        # Create a new dict to avoid modifying the original
         new_res = r.copy()
         new_res["score"] = d_scores[i] * weight_dense
         combined.append(new_res)
@@ -216,9 +195,6 @@ def hybrid_retrieve(
     
     for item in combined:
         doc_id = item["doc"].get("id")
-        # If no ID, we can't dedup reliably, so keep it? Or skip?
-        # Assuming we want to keep at least one if ID is missing.
-        # But for valid DB records, ID should exist.
         if doc_id is not None:
              if doc_id in seen_ids:
                  continue
@@ -229,27 +205,3 @@ def hybrid_retrieve(
     # Slice the result safely for linter
     return [unique_combined[i] for i in range(min(len(unique_combined), k))]
 
-
-# --------------------------------------------------
-# 🔹 Load Documents from Database
-# --------------------------------------------------
-def load_documents_from_db(db: Session) -> List[Dict[str, Any]]:
-    """Load all document chunks from database for sparse retrieval."""
-    try:
-        rows = db.execute(
-            text("SELECT id, chunk_text, metadata FROM document_chunks WHERE chunk_text IS NOT NULL ORDER BY id")
-        ).fetchall()
-        logger.info(f"📚 Loaded {len(rows)} documents from database")
-        return [
-            {
-                "id": r.id,
-                "content": str(r.chunk_text or ""),
-                "text": str(r.chunk_text or ""),
-                "chunk_text": str(r.chunk_text or ""),
-                "metadata": (getattr(r, "metadata", None) or getattr(r, "chunk_metadata", None) or {}),
-            }
-            for r in rows
-        ]
-    except Exception as e:
-        logger.error(f"❌ Error loading documents from database: {e}", exc_info=True)
-        return []

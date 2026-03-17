@@ -19,6 +19,9 @@ class DocumentChunk(Base):
     folder_assignment = Column(String(50), nullable=True, index=True)  # GST, IT, ETC - Phase 2
     ingested_at = Column(TIMESTAMP, server_default=func.now())
     chunk_metadata = Column(JSON, name="metadata")  # may include "tags" array
+    search_vector = Column(Text, info={"skip_autogenerate": True}) # Handled by PostgreSQL Generated Column
+    # Alternatively use NullType or a custom type if needed, but for row mapping, Text is often sufficient if we don't query it via ORM but via text().
+
 
 
 # ============================================================================

@@ -53,11 +53,8 @@ class RetrievalResponse(BaseModel):
 # 🔹 Import Core Logic
 # --------------------------------------------------
 from .search_logic import (
-    BM25SparseRetriever,
     dense_search_pgvector,
-    hybrid_retrieve,
-    load_documents_from_db,
-    BM25_AVAILABLE
+    hybrid_retrieve
 )
 
 
@@ -93,21 +90,10 @@ def search_endpoint(payload: RetrievalRequest, db: Session = Depends(get_db)):
             query_embedding = embedding_model.encode(payload.query).tolist()
             logger.info(f"✅ Generated {len(query_embedding)}-dimensional embedding")
         
-        sparse_retriever = None
-
-        if payload.use_sparse and BM25_AVAILABLE:
-            from src.vector_service.infrastructure.search_service import get_search_service
-            sparse_retriever = get_search_service().get_retriever()
-            if sparse_retriever:
-                logger.info("✅ Using cached BM25 index")
-            else:
-                 logger.warning("⚠️ Cached BM25 index not available")
-
         results = hybrid_retrieve(
             db=db,
             query=payload.query,
             query_embedding=query_embedding,
-            sparse_retriever=sparse_retriever,
             k=payload.k,
         )
         
