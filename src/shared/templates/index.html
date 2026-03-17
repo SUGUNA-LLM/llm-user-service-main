@@ -143,11 +143,72 @@
             background: #343541;
         }
 
+        .category-filter-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
         .category-filter-panel h3 {
             font-size: 0.8rem;
             font-weight: 600;
             color: #9ca3af;
-            margin-bottom: 6px;
+            margin: 0;
+        }
+
+        .category-filter-close {
+            background: transparent;
+            border: none;
+            color: #9ca3af;
+            cursor: pointer;
+            font-size: 14px;
+            line-height: 1;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        .category-filter-close:hover {
+            background: #4b4b57;
+            color: #ececf1;
+        }
+
+        /* Open bar: shown when category panel is closed; click to open panel */
+        .category-filter-open-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 16px;
+            border-top: 1px solid #444654;
+            border-bottom: 1px solid #444654;
+            background: #343541;
+            cursor: pointer;
+        }
+
+        .category-filter-open-bar:hover {
+            background: #3d3e4a;
+        }
+
+        .category-filter-open-bar span {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #9ca3af;
+        }
+
+        .category-filter-open-bar .category-filter-open-icon {
+            background: transparent;
+            border: none;
+            color: #9ca3af;
+            font-size: 14px;
+            line-height: 1;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        .category-filter-open-bar:hover .category-filter-open-icon {
+            color: #ececf1;
         }
 
         .category-buttons {
@@ -845,16 +906,38 @@
             border-bottom: 1px solid #4d4d4f;
         }
 
+        .sidebar-search-wrapper {
+            position: relative;
+        }
+
         .sidebar-search-input {
             width: 100%;
             box-sizing: border-box;
             margin-top: 8px;
-            padding: 8px 10px;
+            padding: 8px 28px 8px 10px;
             border: 1px solid #565869;
             border-radius: 6px;
             background: #40414f;
             color: #ececf1;
             font-size: 0.9em;
+        }
+
+        .sidebar-search-clear {
+            position: absolute;
+            right: 6px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: transparent;
+            border: none;
+            color: #8e8ea0;
+            cursor: pointer;
+            font-size: 12px;
+            padding: 0 4px;
+            line-height: 1;
+        }
+
+        .sidebar-search-clear:hover {
+            color: #ececf1;
         }
 
         .sidebar-search-input::placeholder {
@@ -1148,9 +1231,12 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <span style="color: #8e8ea0; font-size: 0.85em;">Chat history</span>
-                <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..."
-                    autocomplete="off"
-                    oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
+                <div class="sidebar-search-wrapper">
+                    <input type="text" id="historySearchInput" class="sidebar-search-input" placeholder="Search chats..."
+                        autocomplete="off"
+                        oninput="if ((this.value||'').trim()==='') { doHistorySearch(); } else { runHistorySearch(); }" />
+                    <button type="button" class="sidebar-search-clear" onclick="clearHistorySearch()" title="Clear search">✕</button>
+                </div>
                 <div id="historySearchSuggestions" class="sidebar-search-suggestions" style="display: none;"></div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
@@ -1186,9 +1272,18 @@
                 </div>
             </div>
 
+            <!-- Open bar: visible when category panel is closed; click to open panel -->
+            <div id="categoryFilterOpenBar" class="category-filter-open-bar" style="display: none;" onclick="openCategoryPanel()" title="Browse past questions by category">
+                <span>Browse past questions by category</span>
+                <span class="category-filter-open-icon" aria-hidden="true">▼</span>
+            </div>
+
             <!-- Category Filter Panel (read-only history by topic; does not affect current chat) -->
-            <div class="category-filter-panel">
-                <h3>Browse past questions by category</h3>
+            <div id="categoryFilterPanel" class="category-filter-panel">
+                <div class="category-filter-header">
+                    <h3>Browse past questions by category</h3>
+                    <button type="button" class="category-filter-close" onclick="closeCategoryPanel()" title="Close category panel">✕</button>
+                </div>
                 <div class="category-buttons">
                     <button type="button" onclick="filterCategory('ALL')">All</button>
                     <button type="button" onclick="filterCategory('GST')">GST</button>
@@ -1480,6 +1575,16 @@
         }
         const runHistorySearch = debounceHistorySearch(doHistorySearch, 300);
 
+        function clearHistorySearch() {
+            const input = document.getElementById('historySearchInput');
+            const suggestionsEl = document.getElementById('historySearchSuggestions');
+            if (input) input.value = '';
+            if (suggestionsEl) {
+                suggestionsEl.innerHTML = '';
+                suggestionsEl.style.display = 'none';
+            }
+        }
+
         /**
          * Filter historical Q&A by category and render into the categoryResults panel.
          * This is read-only and does NOT touch the current chat conversation.
@@ -1518,6 +1623,22 @@
             } catch (e) {
                 console.error('filterCategory error:', e);
             }
+        }
+
+        function closeCategoryPanel() {
+            const panel = document.getElementById('categoryFilterPanel');
+            const openBar = document.getElementById('categoryFilterOpenBar');
+            const results = document.getElementById('categoryResults');
+            if (panel) panel.style.display = 'none';
+            if (openBar) openBar.style.display = 'flex';
+            if (results) results.innerHTML = '';
+        }
+
+        function openCategoryPanel() {
+            const panel = document.getElementById('categoryFilterPanel');
+            const openBar = document.getElementById('categoryFilterOpenBar');
+            if (panel) panel.style.display = '';
+            if (openBar) openBar.style.display = 'none';
         }
 
         /**

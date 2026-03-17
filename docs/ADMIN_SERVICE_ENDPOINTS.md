@@ -15,7 +15,7 @@ The **Admin Service** provides operational APIs for:
 - Monitoring (metrics, response logs, “memory” history, KB resource counts)
 - Session tracking/visibility
 - Cross-service endpoint status checks (User + Cleaning + Ingestion)
-- Admin CRUD for persisted entities (chat sessions/messages, subscriptions, file-upload metadata)
+- Admin CRUD for persisted entities (chat sessions/messages, file-upload metadata)
 
 All endpoints below are served under the same prefix: **`/api/user`**.
 
@@ -93,20 +93,7 @@ These endpoints manage **persisted chat messages** (DB records), which link a se
 
 ---
 
-## 7. Subscriptions CRUD (Admin) — `/api/user/subscriptions*`
-
-These endpoints manage a user’s subscription/plan record (entitlements, usage limits).
-
-| Method | Path | Purpose | When it comes into picture |
-|--------|------|---------|----------------------------|
-| POST | `/api/user/subscriptions` | Create subscription (fails if already exists). | Provisioning users, plan assignment. |
-| GET | `/api/user/subscriptions/{user_id}` | Get subscription by user_id. | Checking entitlements; UI account plan view. |
-| PATCH | `/api/user/subscriptions/{user_id}` | Update subscription (plan/features/limits/expires). | Upgrades/downgrades, admin adjustments. |
-| DELETE | `/api/user/subscriptions/{user_id}` | Delete subscription. | Deprovisioning, reset. |
-
----
-
-## 8. File Upload Records CRUD (Admin) — `/api/user/files*`
+## 7. File Upload Records CRUD (Admin) — `/api/user/files*`
 
 These endpoints manage **upload metadata records** (not the physical file deletion).
 
@@ -120,11 +107,10 @@ These endpoints manage **upload metadata records** (not the physical file deleti
 
 ---
 
-## 9. Placeholders / Static Info — `/api/user/*`
+## 8. Placeholders / Static Info — `/api/user/*`
 
 | Method | Path | Purpose | When it comes into picture |
 |--------|------|---------|----------------------------|
-| GET | `/api/user/subscription/plans` | Static plan definitions (free/pro/enterprise). | UI can show plan options without billing integration. |
 | GET | `/api/user/privacy/info` | Static privacy info (placeholder). | UI privacy/compliance page display. |
 
 ---

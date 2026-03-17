@@ -340,30 +340,6 @@ Update message (favourite, tags, feedback).
 #### `DELETE /api/chat-messages/{message_id}`
 Delete a chat message.
 
-### Subscription Management
-
-#### `POST /api/subscriptions`
-Create a subscription for a user.
-
-**Request**:
-```json
-{
-  "user_id": "user_123",
-  "plan_type": "premium",
-  "start_date": "2026-02-13",
-  "end_date": "2027-02-13"
-}
-```
-
-#### `GET /api/subscriptions/{user_id}`
-Get subscription for a user.
-
-#### `PATCH /api/subscriptions/{user_id}`
-Update subscription.
-
-#### `DELETE /api/subscriptions/{user_id}`
-Delete subscription.
-
 ### File Upload Management
 
 #### `POST /api/file-uploads`

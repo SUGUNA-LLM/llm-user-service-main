@@ -79,20 +79,6 @@ class ChatMessage(Base):
 # MessageReaction table removed: single emoji stored in chat_messages.react (VARCHAR), default "no_react"
 
 
-class Subscription(Base):
-    
-    __tablename__ = "subscriptions"
-
-    id = Column(Integer, primary_key=True, index=True)
-    # user_id = authenticated email (unique identifier). String(100) for consistency with JWT subject.
-    user_id = Column(String(100), nullable=False, index=True)
-    plan_type = Column(String(20), nullable=False, default="Free")  # Plan type: Free, Pro, Enterprise
-    features = Column(JSON, nullable=True)  # JSON object for plan features
-    usage_limits = Column(JSON, nullable=True)  # JSON object for usage limits
-    created_at = Column(TIMESTAMP, server_default=func.now(), nullable=False)  # Auto-set on creation
-    expires_at = Column(TIMESTAMP, nullable=True)  # Expiration date (null for lifetime plans)
-
-
 class FileUpload(Base):
     
     __tablename__ = "file_uploads"

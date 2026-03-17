@@ -19,7 +19,7 @@
     -   **Database Connection**:
         -   Connects to PostgreSQL.
         -   Verifies required tables (`user_queries`, `query_responses`, `document_chunks`, etc.).
-        -   **Log**: `✅ Table connected: chat_messages`, `sessions`, `subscriptions`, `file_uploads`.
+        -   **Log**: `✅ Table connected: chat_messages`, `sessions`, `file_uploads`.
     -   **Search Service Initialization**:
         -   `src.vector_service.infrastructure.search_service.initialize`
         -   Loads documents from DB for BM25.

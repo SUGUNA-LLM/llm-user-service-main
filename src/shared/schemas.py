@@ -168,38 +168,6 @@ class ChatMessageUpdate(BaseModel):
 
 
 # =============================================================================
-# PHASE 2: Subscription
-# =============================================================================
-
-class SubscriptionCreate(BaseModel):
-    user_id: str
-    plan_type: str = "Free"  # Free, Pro, Enterprise
-    features: Optional[Dict[str, Any]] = None
-    usage_limits: Optional[Dict[str, Any]] = None
-    expires_at: Optional[datetime] = None
-
-
-class SubscriptionOut(BaseModel):
-    id: int
-    user_id: str
-    plan_type: str
-    features: Optional[Dict[str, Any]] = None
-    usage_limits: Optional[Dict[str, Any]] = None
-    created_at: datetime
-    expires_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
-
-
-class SubscriptionUpdate(BaseModel):
-    plan_type: Optional[str] = None
-    features: Optional[Dict[str, Any]] = None
-    usage_limits: Optional[Dict[str, Any]] = None
-    expires_at: Optional[datetime] = None
-
-
-# =============================================================================
 # PHASE 2: FileUpload
 # =============================================================================
 

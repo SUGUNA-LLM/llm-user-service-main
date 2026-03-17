@@ -577,7 +577,7 @@ def get_endpoints_status(request: Request):
 
 
 # =============================================================================
-# ChatSession, ChatMessage, Subscription, FileUpload
+# ChatSession, ChatMessage, FileUpload
 # =============================================================================
 
 @router.post("/sessions", response_model=schemas.ChatSessionOut)
@@ -700,41 +700,6 @@ def delete_message(message_id: int, db: Session = Depends(get_db)):
     return None
 
 
-@router.post("/subscriptions", response_model=schemas.SubscriptionOut)
-def create_subscription(data: schemas.SubscriptionCreate, db: Session = Depends(get_db)):
-    """Create a subscription for a user. Fails if user already has a subscription."""
-    existing = crud.get_subscription_by_user(db, data.user_id)
-    if existing:
-        raise HTTPException(status_code=409, detail="User already has a subscription")
-    return crud.create_subscription(db, data)
-
-
-@router.get("/subscriptions/{user_id}", response_model=schemas.SubscriptionOut)
-def get_subscription(user_id: str, db: Session = Depends(get_db)):
-    """Get subscription by user_id."""
-    sub = crud.get_subscription_by_user(db, user_id)
-    if not sub:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    return sub
-
-
-@router.patch("/subscriptions/{user_id}", response_model=schemas.SubscriptionOut)
-def update_subscription(user_id: str, data: schemas.SubscriptionUpdate, db: Session = Depends(get_db)):
-    """Update subscription (plan_type, features, usage_limits, expires_at)."""
-    sub = crud.update_subscription(db, user_id, data)
-    if not sub:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    return sub
-
-
-@router.delete("/subscriptions/{user_id}", status_code=204)
-def delete_subscription(user_id: str, db: Session = Depends(get_db)):
-    """Delete subscription for a user."""
-    if not crud.delete_subscription(db, user_id):
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    return None
-
-
 @router.post("/files", response_model=schemas.FileUploadOut)
 def create_file_upload(data: schemas.FileUploadCreate, db: Session = Depends(get_db)):
     """Record a file upload. Optionally link to a chat session."""
@@ -784,41 +749,8 @@ def delete_file_upload(file_id: int, db: Session = Depends(get_db)):
 
 
 # =============================================================================
-# Phase 2: Subscription plans (placeholder) & Privacy info
+# Phase 2: Privacy info
 # =============================================================================
-
-@router.get("/subscription/plans")
-def get_subscription_plans():
-    """Get subscription plans (placeholder). Returns static plan definitions."""
-    return {
-        "plans": [
-            {
-                "id": "free",
-                "name": "Free",
-                "description": "Basic access with limited queries per day",
-                "features": ["Up to 10 queries/day", "Basic support"],
-                "usage_limits": {"queries_per_day": 10},
-                "price": 0,
-            },
-            {
-                "id": "pro",
-                "name": "Pro",
-                "description": "Extended usage for professionals",
-                "features": ["Up to 100 queries/day", "Priority support", "Export history"],
-                "usage_limits": {"queries_per_day": 100},
-                "price": 29,
-            },
-            {
-                "id": "enterprise",
-                "name": "Enterprise",
-                "description": "Unlimited usage and dedicated support",
-                "features": ["Unlimited queries", "Dedicated support", "SSO", "Custom integrations"],
-                "usage_limits": {},
-                "price": None,
-            },
-        ]
-    }
-
 
 @router.get("/privacy/info")
 def get_privacy_info():

@@ -1,5 +1,5 @@
 """
-Migration: create chat_sessions, chat_messages, subscriptions, file_uploads, message_reactions if they do not exist.
+Migration: create core chat tables if they do not exist.
 Safe to run multiple times (checkfirst=True).
 """
 import logging
@@ -9,7 +9,7 @@ logger = logging.getLogger("fintax")
 
 
 def run_tables_migration(engine):
-    """Create chat_sessions, user_queries, query_responses, chat_messages, subscriptions, file_uploads if missing.
+    """Create chat_sessions, user_queries, query_responses, chat_messages, file_uploads if missing.
     Order matters: ChatSession first (UserQuery FK), then UserQuery, then QueryResponse (ChatMessage FKs)."""
     from src.db_service.database import Base
     from .. import models
@@ -17,7 +17,6 @@ def run_tables_migration(engine):
     # Dependency order: chat_sessions -> user_queries -> query_responses -> chat_messages
     table_models = [
         models.ChatSession,
-        models.Subscription,
         models.FileUpload,
         models.UserQuery,
         models.QueryResponse,

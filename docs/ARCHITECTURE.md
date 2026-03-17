@@ -254,7 +254,6 @@ chat_service/
 - `DocumentChunk` - Vector embeddings
 - `ChatSession` - Chat sessions
 - `ChatMessage` - Chat messages
-- `Subscription` - User subscriptions
 - `FileUpload` - Uploaded files
 
 ---

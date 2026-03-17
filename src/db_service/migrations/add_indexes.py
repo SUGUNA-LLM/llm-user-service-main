@@ -24,8 +24,6 @@ INDEXES = [
     ("file_uploads", "ix_file_uploads_user_id", "CREATE INDEX IF NOT EXISTS ix_file_uploads_user_id ON file_uploads (user_id)"),
     ("file_uploads", "ix_file_uploads_session_id", "CREATE INDEX IF NOT EXISTS ix_file_uploads_session_id ON file_uploads (session_id)"),
     ("file_uploads", "ix_file_uploads_tags", "CREATE INDEX IF NOT EXISTS ix_file_uploads_tags ON file_uploads (tags)"),
-    # subscriptions
-    ("subscriptions", "ix_subscriptions_user_id", "CREATE INDEX IF NOT EXISTS ix_subscriptions_user_id ON subscriptions (user_id)"),
     # document_chunks (folder_assignment already in model)
     ("document_chunks", "ix_document_chunks_folder_assignment", "CREATE INDEX IF NOT EXISTS ix_document_chunks_folder_assignment ON document_chunks (folder_assignment)"),
 ]

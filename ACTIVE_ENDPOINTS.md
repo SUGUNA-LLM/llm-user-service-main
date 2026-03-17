@@ -70,16 +70,11 @@ based on the current source.
 | 753 | GET | `/messages/{message_id}` | `get_message()` |
 | 772 | PATCH | `/messages/{message_id}` | `update_message()` |
 | 793 | DELETE | `/messages/{message_id}` | `delete_message()` |
-| 816 | POST | `/subscriptions` | `create_subscription()` |
-| 830 | GET | `/subscriptions/{user_id}` | `get_subscription()` |
-| 842 | PATCH | `/subscriptions/{user_id}` | `update_subscription()` |
-| 860 | DELETE | `/subscriptions/{user_id}` | `delete_subscription()` |
 | 875 | POST | `/files` | `create_file_upload()` |
 | 893 | GET | `/files` | `list_file_uploads()` |
 | 923 | GET | `/files/{file_id}` | `get_file_upload()` |
 | 938 | PATCH | `/files/{file_id}` | `update_file_upload()` |
 | 955 | DELETE | `/files/{file_id}` | `delete_file_upload()` |
-| 969 | GET | `/subscription/plans` | `get_subscription_plans()` |
 | 804 | GET | `/privacy/info` | `get_privacy_info()` |
 
 

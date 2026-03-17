@@ -544,54 +544,6 @@ def delete_chat_message(db: Session, message_id: int) -> bool:
 
 
 # =============================================================================
-# Subscription (Phase 2)
-# =============================================================================
-
-def create_subscription(db: Session, data: schemas.SubscriptionCreate) -> models.Subscription:
-    sub = models.Subscription(
-        user_id=data.user_id,
-        plan_type=data.plan_type,
-        features=data.features,
-        usage_limits=data.usage_limits,
-        expires_at=data.expires_at,
-    )
-    db.add(sub)
-    db.commit()
-    db.refresh(sub)
-    return sub
-
-
-def get_subscription_by_user(db: Session, user_id: str) -> Optional[models.Subscription]:
-    return db.query(models.Subscription).filter(models.Subscription.user_id == user_id).first()
-
-
-def update_subscription(db: Session, user_id: str, data: schemas.SubscriptionUpdate) -> Optional[models.Subscription]:
-    sub = get_subscription_by_user(db, user_id)
-    if not sub:
-        return None
-    if data.plan_type is not None:
-        sub.plan_type = data.plan_type
-    if data.features is not None:
-        sub.features = data.features
-    if data.usage_limits is not None:
-        sub.usage_limits = data.usage_limits
-    if data.expires_at is not None:
-        sub.expires_at = data.expires_at
-    db.commit()
-    db.refresh(sub)
-    return sub
-
-
-def delete_subscription(db: Session, user_id: str) -> bool:
-    sub = get_subscription_by_user(db, user_id)
-    if not sub:
-        return False
-    db.delete(sub)
-    db.commit()
-    return True
-
-
-# =============================================================================
 # FileUpload (Phase 2)
 # =============================================================================
 

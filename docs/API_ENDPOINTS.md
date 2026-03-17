@@ -117,15 +117,6 @@
 | PATCH | `/api/user/messages/{message_id}` | Update message (react, tags, feedback) |
 | DELETE | `/api/user/messages/{message_id}` | Delete message |
 
-### Subscriptions CRUD
-
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/user/subscriptions` | Create subscription |
-| GET | `/api/user/subscriptions/{user_id}` | Get subscription |
-| PATCH | `/api/user/subscriptions/{user_id}` | Update subscription |
-| DELETE | `/api/user/subscriptions/{user_id}` | Delete subscription |
-
 ### File uploads CRUD
 
 | Method | Path | Description |
@@ -140,7 +131,6 @@
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/user/subscription/plans` | Subscription plans (static) |
 | GET | `/api/user/privacy/info` | Privacy info (static) |
 
 ---

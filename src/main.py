@@ -240,8 +240,15 @@ async def lifespan(app: FastAPI):
             except Exception as hist_e:
                 logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
 
+            # Cleanup: subscriptions feature removed; drop legacy table if present
+            try:
+                from src.db_service.migrations.drop_subscriptions_table import run_drop_subscriptions_table
+                run_drop_subscriptions_table(engine)
+            except Exception as drop_e:
+                logger.warning("⚠️ Drop subscriptions migration skipped: %s", drop_e, exc_info=True)
+
             # Check extra tables and display connected or not in terminal
-            extra_tables = ["chat_sessions", "chat_messages", "subscriptions", "file_uploads"]
+            extra_tables = ["chat_sessions", "chat_messages", "file_uploads"]
             logger.info("📋 Tables status:")
             for table in extra_tables:
                 result = conn.execute(

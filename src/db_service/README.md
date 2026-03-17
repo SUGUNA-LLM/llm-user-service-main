@@ -174,7 +174,7 @@ def delete_user_query(db: Session, query_id: int):
 Database schema migrations:
 
 #### tables_migration.py
-Creates core tables (chat_sessions, chat_messages, subscriptions, file_uploads)
+Creates core tables (chat_sessions, chat_messages, file_uploads)
 
 #### add_indexes.py
 Adds performance indexes on frequently queried columns
