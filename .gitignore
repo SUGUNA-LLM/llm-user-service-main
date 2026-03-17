@@ -20,3 +20,15 @@ __pycache__/
 .cursor/
 src/.cursor/
 
+
+venv/
+__pycache__/
+*.pyc
+.vscode/
+.env
+debug.log
+.cursor/debug.log
+.cursor/
+src/.cursor/
+src/.cursor/debug.log
+src/.cursor/
