@@ -29,6 +29,7 @@ from src.user_service.api import routes as user_routes
 from src.category_service.api import routes as category_routes
 from src.history_search_service.api import routes as history_search_routes
 from src.vector_service.infrastructure.search_service import get_search_service
+from src.user_onboarding_service.api.routes import router as onboarding_router
 
 from src.shared.logging import setup_logging, logger
 from src.shared.exceptions import (
@@ -360,6 +361,9 @@ app.include_router(ingestion_routes.router, prefix="/api")
 # Include auth and user routes
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(user_routes.router, prefix="/api/user", tags=["User"])
+
+# Onboarding routes at /onboarding/*
+app.include_router(onboarding_router)
 
 # Include followup handling routes
 from src.followup_service.api import followup_routes

@@ -19,3 +19,4 @@ class UserOut(UserBase):
 class Token(BaseModel):
     access_token: str
     token_type: str
+    redirect_to: str | None = None

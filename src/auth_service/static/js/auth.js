@@ -45,7 +45,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         });
 
                         if (loginResp.ok) {
-                            window.location.href = '/chat';
+                            // New user flow: after register + auto-login, always show welcome/consent page
+                            await loginResp.json().catch(() => null);
+                            window.location.href = '/onboarding/welcome';
                         } else {
                             // Fallback if auto-login fails
                             setTimeout(() => {
@@ -88,8 +90,8 @@ document.addEventListener('DOMContentLoaded', function () {
                         localStorage.setItem('token', data.access_token);
                     }
 
-                    // alert('Logged in successfully!'); // Removed alert for smoother flow
-                    window.location.href = '/chat';
+                    // Send user to consent page if not completed yet
+                    window.location.href = data.redirect_to || '/chat';
                 } else {
                     showMessage(data.detail || 'Login failed', 'error');
                 }

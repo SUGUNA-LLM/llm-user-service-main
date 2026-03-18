@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>FinTax AI - Welcome</title>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: white;
+        }
+
+        .container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 40px;
+            border-radius: 16px;
+            width: 500px;
+            text-align: center;
+            box-shadow: 0 0 40px rgba(0,0,0,0.5);
+        }
+
+        h1 {
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #94a3b8;
+            margin-bottom: 20px;
+        }
+
+        .info {
+            background: #020617;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: left;
+            margin-bottom: 20px;
+        }
+
+        .buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 12px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .yes {
+            background: #22c55e;
+        }
+
+        .no {
+            background: #ef4444;
+        }
+
+        .btn:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+
+<body data-user-id="{{ user_id }}">
+
+<div class="container">
+    <div class="card">
+        <h1>💼 FinTax AI Assistant</h1>
+
+        <p class="subtitle">
+            Helping you with GST, ITR, compliance & audits
+        </p>
+
+        <div class="info">
+            <p>We use your chats to:</p>
+            <ul>
+                <li>✔ Improve tax accuracy</li>
+                <li>✔ Train smarter AI</li>
+                <li>✔ Provide better financial insights</li>
+            </ul>
+
+            <p>🔒 Your data is secure and never shared externally.</p>
+        </div>
+
+        <h3>Do you allow us to use your chats to improve our system?</h3>
+
+        <div class="buttons">
+            <button class="btn yes" onclick="submitConsent(true)">
+                ✔ Yes, improve FinTax
+            </button>
+
+            <button class="btn no" onclick="submitConsent(false)">
+                ✖ No, keep my data private
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    async function submitConsent(consent) {
+        const userId = document.body.dataset.userId;
+
+        try {
+            await fetch("/onboarding/consent", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    user_id: Number(userId),
+                    consent: consent
+                })
+            });
+
+            window.location.href = "/onboarding/user-details";
+
+        } catch (error) {
+            console.error("Error:", error);
+        }
+    }
+</script>
+
+</body>
+</html>
