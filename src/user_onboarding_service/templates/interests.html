@@ -98,7 +98,7 @@ async function submitInterests() {
         return;
     }
 
-    await fetch("/onboarding/interests", {
+    const res = await fetch("/onboarding/interests", {
         method: "POST",
         headers: {
             "Content-Type": "application/json"
@@ -108,7 +108,11 @@ async function submitInterests() {
         })
     });
 
-    window.location.href = "/chat";
+    if (res.ok) {
+        window.location.href = "/onboarding/profession";
+    } else {
+        alert("Something went wrong");
+    }
 }
 </script>
 

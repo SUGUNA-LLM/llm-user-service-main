@@ -1,132 +1,148 @@
 <!DOCTYPE html>
+
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>FinTax AI - Welcome</title>
+    <title>Welcome</title>
 
-    <style>
-        body {
-            margin: 0;
-            font-family: Arial, sans-serif;
-            background: #0f172a;
-            color: white;
-        }
+```
+<style>
+    body {
+        margin: 0;
+        background: #0b1020;
+        color: white;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+    }
 
-        .container {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-        }
+    .container {
+        width: 600px;
+        max-width: calc(100vw - 40px);
+        text-align: center;
+    }
 
-        .card {
-            background: #1e293b;
-            padding: 40px;
-            border-radius: 16px;
-            width: 500px;
-            text-align: center;
-            box-shadow: 0 0 40px rgba(0,0,0,0.5);
-        }
+    h1 {
+        font-weight: 500;
+        margin-bottom: 10px;
+    }
 
-        h1 {
-            margin-bottom: 10px;
-        }
+    .subtitle {
+        color: #94a3b8;
+        margin-bottom: 30px;
+    }
 
-        .subtitle {
-            color: #94a3b8;
-            margin-bottom: 20px;
-        }
+    .info {
+        text-align: left;
+        border: 1px solid #334155;
+        padding: 16px;
+        border-radius: 10px;
+        margin-bottom: 30px;
+        background: #0f172a;
+    }
 
-        .info {
-            background: #020617;
-            padding: 15px;
-            border-radius: 10px;
-            text-align: left;
-            margin-bottom: 20px;
-        }
+    .info p {
+        margin: 0 0 10px 0;
+    }
 
-        .buttons {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
+    .info ul {
+        padding-left: 18px;
+        margin: 10px 0;
+    }
 
-        .btn {
-            padding: 12px;
-            border-radius: 10px;
-            border: none;
-            cursor: pointer;
-            font-weight: bold;
-        }
+    .info li {
+        margin-bottom: 6px;
+    }
 
-        .yes {
-            background: #22c55e;
-        }
+    .buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
 
-        .no {
-            background: #ef4444;
-        }
+    .btn {
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid #334155;
+        background: transparent;
+        color: white;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
 
-        .btn:hover {
-            transform: scale(1.05);
-        }
-    </style>
+    .btn:hover {
+        background: #1e293b;
+        border-color: #3b82f6;
+    }
+
+    .primary {
+        border-color: #3b82f6;
+    }
+</style>
+```
+
 </head>
 
 <body>
 
 <div class="container">
-    <div class="card">
-        <h1>💼 FinTax AI Assistant</h1>
 
-        <p class="subtitle">
-            Helping you with GST, ITR, compliance & audits
-        </p>
+```
+<h1>Welcome to FinTax AI</h1>
 
-        <div class="info">
-            <p>We use your chats to:</p>
-            <ul>
-                <li>✔ Improve tax accuracy</li>
-                <li>✔ Train smarter AI</li>
-                <li>✔ Provide better financial insights</li>
-            </ul>
+<p class="subtitle">
+    Helping you with GST, ITR, compliance & audits
+</p>
 
-            <p>🔒 Your data is secure and never shared externally.</p>
-        </div>
+<div class="info">
+    <p><strong>We use your chats to:</strong></p>
+    <ul>
+        <li>Improve tax accuracy</li>
+        <li>Train smarter AI</li>
+        <li>Provide better financial insights</li>
+    </ul>
 
-        <h3>Do you allow us to use your chats to improve our system?</h3>
+    <p>🔒 Your data is secure and never shared externally.</p>
+</div>
 
-        <div class="buttons">
-            <button class="btn yes" onclick="submitConsent(true)">
-                ✔ Yes, improve FinTax
-            </button>
+<h3>Can we use your chats to improve the system?</h3>
 
-            <button class="btn no" onclick="submitConsent(false)">
-                ✖ No, keep my data private
-            </button>
-        </div>
-    </div>
+<div class="buttons">
+    <button class="btn primary" onclick="submitConsent(true)">
+        Yes, improve FinTax
+    </button>
+
+    <button class="btn" onclick="submitConsent(false)">
+        No, keep my data private
+    </button>
+</div>
+```
+
 </div>
 
 <script>
-    async function submitConsent(consent) {
-        try {
-            await fetch("/onboarding/consent", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    consent: consent
-                })
-            });
+async function submitConsent(consent) {
+    try {
+        const res = await fetch("/onboarding/consent", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ consent })
+        });
 
+        if (res.ok) {
             window.location.href = "/onboarding/user-details";
-
-        } catch (error) {
-            console.error("Error:", error);
+        } else {
+            alert("Something went wrong");
         }
+
+    } catch (error) {
+        console.error("Error:", error);
     }
+}
 </script>
 
 </body>

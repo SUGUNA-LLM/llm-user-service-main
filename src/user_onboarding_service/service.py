@@ -43,3 +43,16 @@ def save_user_interests(db: Session, user_email: str, interests):
 
     return user
 
+
+def save_user_profession(db: Session, user_email: str, profession: str):
+    user = db.query(UserModel).filter(UserModel.email == user_email).first()
+
+    if not user:
+        raise ValueError("User not found")
+
+    user.profession = profession
+    db.commit()
+    db.refresh(user)
+
+    return user
+

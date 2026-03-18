@@ -8,3 +8,10 @@ class ConsentRequest(BaseModel):
 class ConsentResponse(BaseModel):
     message: str
 
+
+class ProfessionRequest(BaseModel):
+    profession: str
+
+
+class ProfessionRequest(BaseModel):
+    profession: str
