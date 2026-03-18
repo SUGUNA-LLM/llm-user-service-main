@@ -5,14 +5,29 @@ from src.db_service.database import get_db
 from src.shared.security import get_current_user_from_cookie
 from src.auth_service.infrastructure.models import UserModel
 from src.user_onboarding_service.schemas import ConsentRequest, ConsentResponse
-from src.user_onboarding_service.service import save_user_consent
+from src.user_onboarding_service.service import (
+    save_user_consent,
+    save_user_details,
+    save_user_interests,
+)
 
 router = APIRouter(prefix="/onboarding", tags=["Onboarding"])
 
 
 @router.post("/consent", response_model=ConsentResponse)
-def save_consent(request: ConsentRequest, db: Session = Depends(get_db)):
-    user = save_user_consent(db, request.user_id, request.consent)
+def save_consent(
+    request: ConsentRequest,
+    db: Session = Depends(get_db),
+    user_email: str | None = Depends(get_current_user_from_cookie),
+):
+    if not user_email:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    user = db.query(UserModel).filter(UserModel.email == user_email).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    user = save_user_consent(db, user.id, request.consent)
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -51,9 +66,81 @@ def get_welcome_page(
 @router.get("/user-details", response_class=HTMLResponse)
 def get_user_details_page(
     request: Request,
+    db: Session = Depends(get_db),
     user_email: str | None = Depends(get_current_user_from_cookie),
 ):
     if not user_email:
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
-    return templates.TemplateResponse("user_details.html", {"request": request})
+    user = db.query(UserModel).filter(UserModel.email == user_email).first()
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+
+    return templates.TemplateResponse(
+        "user_details.html",
+        {"request": request, "user_id": user.id, "full_name": getattr(user, "full_name", "") or ""},
+    )
+
+@router.get("/interests", response_class=HTMLResponse)
+def get_interests_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user_email: str | None = Depends(get_current_user_from_cookie),
+):
+    if not user_email:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+
+    user_data = db.query(UserModel).filter(UserModel.email == user_email).first()
+    name = getattr(user_data, "full_name", "") or "User"
+
+    return templates.TemplateResponse(
+        "interests.html",
+        {
+            "request": request,
+            "user_name": name,
+        },
+    )
+
+
+@router.post("/interests")
+def save_interests(
+    request: dict,
+    db: Session = Depends(get_db),
+    user_email: str | None = Depends(get_current_user_from_cookie),
+):
+    if not user_email:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    interests = request.get("interests")
+
+    if not interests or len(interests) != 3:
+        raise HTTPException(status_code=400, detail="Select exactly 3 topics")
+
+    user = save_user_interests(db, user_email, interests)
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    return {"message": "Interests saved"}
+
+
+@router.post("/user-details")
+def save_details(
+    request: dict,
+    db: Session = Depends(get_db),
+    user_email: str | None = Depends(get_current_user_from_cookie),
+):
+    if not user_email:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    user = db.query(UserModel).filter(UserModel.email == user_email).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    full_name = request.get("full_name")
+    user = save_user_details(db, user.id, full_name)
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    return {"message": "User details saved"}

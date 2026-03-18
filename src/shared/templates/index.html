@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="app-user-name" content="{{ (user_name or 'User') | e }}">
     <title>Tax Assistant - AI Chat</title>
     <style>
         * {
@@ -1170,8 +1171,8 @@
             <div class="messages-area" id="messagesArea">
                 <!-- Welcome screen shown when no messages -->
                 <div class="welcome-screen" id="welcomeScreen">
-                    <h2 id="welcomeTitle">Welcome to Tax Assistant</h2>
-                    <p id="welcomeSubtitle">AI-powered GST and Tax Consultation</p>
+                    <h2 id="welcomeTitle">Hi {{ user_name }} 👋</h2>
+                    <p id="welcomeSubtitle">💼 What would you like help with today?</p>
                     <div class="example-questions">
                         <div class="example-question" onclick="askQuestion('What is GST?')">
                             💡 What is GST?
@@ -1306,6 +1307,11 @@
             "Temporary chat active — ask your tax query."
         ];
 
+        const __USER_NAME__ = (
+            document.querySelector('meta[name="app-user-name"]')?.getAttribute("content") ||
+            "User"
+        );
+
         function setWelcomePhrase() {
             const titleEl = document.getElementById("welcomeTitle");
             const subtitleEl = document.getElementById("welcomeSubtitle");
@@ -1316,7 +1322,7 @@
                 const randomPhrase = tempPhrases[Math.floor(Math.random() * tempPhrases.length)];
                 subtitleEl.textContent = randomPhrase;
             } else {
-                titleEl.textContent = "Welcome to Tax Assistant";
+                titleEl.textContent = `Hi ${__USER_NAME__} 👋`;
                 const randomPhrase = normalPhrases[Math.floor(Math.random() * normalPhrases.length)];
                 subtitleEl.textContent = randomPhrase;
             }

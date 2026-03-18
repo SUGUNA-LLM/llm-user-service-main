@@ -393,14 +393,23 @@ def root_redirect(request: Request, user: Optional[str] = Depends(get_current_us
 
 
 @app.get("/chat", response_class=HTMLResponse)
-def home(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+def home(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Optional[str] = Depends(get_current_user_from_cookie),
+):
     """Serve the main dashboard UI. Requires login."""
     if not user:
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
+    from src.auth_service.infrastructure.models import UserModel
+
+    user_data = db.query(UserModel).filter(UserModel.email == user).first()
+    name = user_data.full_name if (user_data and getattr(user_data, "full_name", None)) else "User"
+
     return templates.TemplateResponse(
         "index.html",
-        {"request": request}
+        {"request": request, "user_name": name}
     )
 
 # -------------------------------------------------

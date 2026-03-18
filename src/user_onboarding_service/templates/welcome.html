@@ -73,7 +73,7 @@
     </style>
 </head>
 
-<body data-user-id="{{ user_id }}">
+<body>
 
 <div class="container">
     <div class="card">
@@ -110,8 +110,6 @@
 
 <script>
     async function submitConsent(consent) {
-        const userId = document.body.dataset.userId;
-
         try {
             await fetch("/onboarding/consent", {
                 method: "POST",
@@ -119,7 +117,6 @@
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    user_id: Number(userId),
                     consent: consent
                 })
             });
