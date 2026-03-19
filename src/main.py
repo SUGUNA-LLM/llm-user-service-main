@@ -8,6 +8,7 @@ import os
 import logging
 import sys
 import importlib 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from fastapi import FastAPI, Request, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -28,6 +29,7 @@ from src.auth_service.api import routes as auth_routes
 from src.user_service.api import routes as user_routes
 from src.category_service.api import routes as category_routes
 from src.history_search_service.api import routes as history_search_routes
+from src.subscription_service.api import routes as subscription_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 
 from src.shared.logging import setup_logging, logger
@@ -240,6 +242,13 @@ async def lifespan(app: FastAPI):
             except Exception as hist_e:
                 logger.error("❌ History column migration failed: %s", hist_e, exc_info=True)
 
+            # Migration: ensure subscription columns/tables exist (safe IF NOT EXISTS)
+            try:
+                from src.db_service.migrations.add_subscription_tables import run_add_subscription_tables
+                run_add_subscription_tables(engine)
+            except Exception as sub_e:
+                logger.error("❌ Subscription schema migration failed: %s", sub_e, exc_info=True)
+
             # Cleanup: subscriptions feature removed; drop legacy table if present
             try:
                 from src.db_service.migrations.drop_subscriptions_table import run_drop_subscriptions_table
@@ -289,10 +298,60 @@ async def lifespan(app: FastAPI):
     app.state._startup_complete = True
     
     # Startup complete
+    # -------------------------------------------------
+    # APScheduler cron jobs (daily/monthly resets + history cleanup)
+    # -------------------------------------------------
+    scheduler = AsyncIOScheduler(timezone="UTC")
+
+    async def _run_daily_reset() -> None:
+        """Daily midnight job: reset req_used_today for all users."""
+        from src.db_service.database import AsyncSessionLocal
+        from src.subscription_service.application.token_service import TokenService
+        async with AsyncSessionLocal() as session:
+            await TokenService(session).reset_daily_all_users()
+
+    async def _run_monthly_reset() -> None:
+        """Monthly 1st job: reset token_used_month for all users."""
+        from src.db_service.database import AsyncSessionLocal
+        from src.subscription_service.application.token_service import TokenService
+        async with AsyncSessionLocal() as session:
+            await TokenService(session).reset_monthly_all_users()
+
+    async def _cleanup_free_history() -> None:
+        """Daily 2 AM job: delete Free user history older than 30 days."""
+        from src.db_service.database import AsyncSessionLocal
+        from sqlalchemy import text
+        async with AsyncSessionLocal() as session:
+            # user_id in chat_sessions is email string; join via users.email.
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM chat_sessions cs
+                    USING users u
+                    WHERE cs.user_id = u.email
+                      AND u.subscription = 'free'
+                      AND cs.updated_at < (NOW() - INTERVAL '30 days')
+                    """
+                )
+            )
+            await session.commit()
+
+    # Schedule jobs
+    scheduler.add_job(_run_daily_reset, "cron", hour=0, minute=0)
+    scheduler.add_job(_run_monthly_reset, "cron", day=1, hour=0, minute=5)
+    scheduler.add_job(_cleanup_free_history, "cron", hour=2, minute=0)
+    scheduler.start()
+    app.state.scheduler = scheduler
+
     yield
     
     # Shutdown
     logger.info("🛑 LLM User Service shutting down")
+    try:
+        if hasattr(app.state, "scheduler"):
+            app.state.scheduler.shutdown(wait=False)
+    except Exception:
+        pass
 
 
 # -------------------------------------------------
@@ -362,11 +421,23 @@ app.include_router(admin_routes.router, prefix="/api/user")
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")
-app.include_router(ingestion_routes.router, prefix="/api")
+#
+# Backward-compatible alias routes under `/api/*`.
+# We intentionally avoid including the same router twice (duplicate OpenAPI ops + harder debugging).
+# Use 307 to preserve HTTP method/body for POST.
+@app.post("/api/upload", include_in_schema=False)
+def upload_alias():
+    return RedirectResponse(url="/api/user/upload", status_code=307)
+
+
+@app.post("/api/upload/metadata", include_in_schema=False)
+def upload_metadata_alias():
+    return RedirectResponse(url="/api/user/upload/metadata", status_code=307)
 
 # Include auth and user routes
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(user_routes.router, prefix="/api/user", tags=["User"])
+app.include_router(subscription_routes.router, prefix="/api/user", tags=["Subscription"])
 
 # Include followup handling routes
 from src.followup_service.api import followup_routes
@@ -376,7 +447,7 @@ app.include_router(followup_routes.router, prefix="/api", tags=["Follow-up"])
 try:
     from src.vector_service.infrastructure.hybrid_retrieval import router as hybrid_retrieval_router
     app.include_router(hybrid_retrieval_router, prefix="/api")
-    logger.info("✅ Hybrid retrieval router included")
+    logger.info("Hybrid retrieval router included")
 except (ImportError, AttributeError) as e:
     logger.debug(f"Hybrid retrieval router not available: {e}")
 
@@ -405,6 +476,30 @@ def home(request: Request, user: Optional[str] = Depends(get_current_user_from_c
         "index.html",
         {"request": request}
     )
+
+
+@app.get("/pricing", response_class=HTMLResponse)
+def pricing_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+    """Serve pricing page (dark theme). Requires login."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+    return templates.TemplateResponse("pricing.html", {"request": request})
+
+
+@app.get("/subscription", response_class=HTMLResponse)
+def subscription_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+    """Serve subscription status page (dark theme). Requires login."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+    return templates.TemplateResponse("subscription.html", {"request": request})
+
+
+@app.get("/payment", response_class=HTMLResponse)
+def payment_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+    """Serve dummy payment page for local testing. Requires login."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+    return templates.TemplateResponse("payment.html", {"request": request})
 
 # -------------------------------------------------
 # HEALTH (Detailed Status for UI - at root level)

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fintax — Subscription</title>
+    <link rel="stylesheet" href="./css/main.css" />
+    <link rel="stylesheet" href="./css/subscription.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="brand">
+            <div class="brand-badge" aria-hidden="true">F</div>
+            <div>
+              <div style="line-height:1.1">Fintax</div>
+              <div class="muted" style="font-size:12px">Subscription & usage</div>
+            </div>
+          </div>
+          <nav class="nav" aria-label="Primary navigation">
+            <a href="./index.html">Chat</a>
+            <a href="./subscription.html" aria-current="page">Subscription</a>
+            <a href="./pricing.html">Pricing</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="sub-layout">
+        <div class="container stack" style="gap:16px">
+          <!-- Current plan card -->
+          <section class="card card-pad">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div class="stack" style="gap:6px">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  <span id="subPlanPill" class="pill free">FREE</span>
+                  <div id="planTitle" class="h2">Your Plan: FREE</div>
+                </div>
+                <div id="activeSince" class="muted">Active since: —</div>
+                <div id="renewsOn" class="muted">Renews on: —</div>
+              </div>
+              <div class="plan-actions">
+                <a id="upgradeBtn" class="btn btn-pro" href="./pricing.html" aria-label="Upgrade plan">Upgrade</a>
+                <button id="cancelBtn" class="btn" type="button" aria-label="Cancel subscription">Cancel</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Usage metrics -->
+          <section class="metrics" aria-label="Usage metrics">
+            <div class="card metric">
+              <div class="metric-title">Today</div>
+              <div class="metric-value"><span id="mToday">—</span></div>
+              <div class="muted" style="font-size:12px;margin-top:4px">questions</div>
+            </div>
+            <div class="card metric">
+              <div class="metric-title">This Month</div>
+              <div class="metric-value"><span id="mMonthReq">—</span></div>
+              <div class="muted" style="font-size:12px;margin-top:4px">requests used</div>
+            </div>
+            <div class="card metric">
+              <div class="metric-title">Tokens Used</div>
+              <div class="metric-value"><span id="mTokUsed">—</span></div>
+              <div class="muted" style="font-size:12px;margin-top:4px">progress</div>
+            </div>
+            <div class="card metric">
+              <div class="metric-title">Tokens Left</div>
+              <div class="metric-value"><span id="mTokLeft">—</span></div>
+              <div class="muted" style="font-size:12px;margin-top:4px">remaining</div>
+            </div>
+          </section>
+
+          <!-- Progress bars -->
+          <section class="bars grid grid-2" aria-label="Progress bars">
+            <div class="card bar-block">
+              <div class="bar-title">
+                <span>Daily requests</span>
+                <span class="muted" id="dailySub">—</span>
+              </div>
+              <div id="dailyBar" class="progress" role="progressbar" aria-label="Daily requests progress">
+                <div id="dailyFill"></div>
+              </div>
+              <div class="bar-sub">Unused daily questions expire at midnight — no carry over.</div>
+            </div>
+            <div class="card bar-block">
+              <div class="bar-title">
+                <span>Monthly tokens</span>
+                <span class="muted" id="tokenSub">—</span>
+              </div>
+              <div id="tokenBar" class="progress" role="progressbar" aria-label="Monthly tokens progress">
+                <div id="tokenFill"></div>
+              </div>
+              <div id="tokenWarn" class="bar-sub sr-only" style="color:var(--warning)">
+                ⚠️ Warning: token usage above 80%
+              </div>
+            </div>
+          </section>
+
+          <!-- History -->
+          <section class="card">
+            <div class="card-pad" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div>
+                <div class="h2">Subscription history</div>
+                <div class="muted" style="font-size:13px;margin-top:4px">Past upgrades and cancellations.</div>
+              </div>
+              <a class="btn" href="./pricing.html" aria-label="View pricing">See pricing</a>
+            </div>
+            <div class="table-wrap">
+              <table class="table" aria-label="Subscription history table">
+                <thead>
+                  <tr>
+                    <th>Plan</th>
+                    <th>Started</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Payment ID</th>
+                  </tr>
+                </thead>
+                <tbody id="historyBody">
+                  <tr><td colspan="5" class="muted">Loading history…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Features allowed -->
+          <section class="card">
+            <div class="card-pad">
+              <div class="h2">What you can do on your plan</div>
+              <div class="muted" style="font-size:13px;margin-top:4px">Feature access is enforced automatically.</div>
+            </div>
+            <div id="featuresList" class="checklist" aria-label="Plan features checklist"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script type="module">
+      import { initSubscriptionPage } from "./js/subscription.js";
+      initSubscriptionPage();
+    </script>
+  </body>
+</html>
+

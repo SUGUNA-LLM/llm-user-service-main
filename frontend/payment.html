@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fintax — Payment</title>
+    <link rel="stylesheet" href="./css/main.css" />
+    <link rel="stylesheet" href="./css/payment.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="brand">
+            <div class="brand-badge" aria-hidden="true">F</div>
+            <div>
+              <div style="line-height:1.1">Fintax</div>
+              <div class="muted" style="font-size:12px">Demo payment gateway</div>
+            </div>
+          </div>
+          <nav class="nav" aria-label="Primary navigation">
+            <a href="./index.html">Chat</a>
+            <a href="./subscription.html">Subscription</a>
+            <a href="./pricing.html">Pricing</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="payment-layout">
+        <div class="container">
+          <h1 class="h1">Complete your payment</h1>
+          <div class="muted" style="margin-top:6px">Test mode — no real charge.</div>
+
+          <div class="payment-grid" style="margin-top:14px">
+            <!-- Order Summary -->
+            <section class="card card-pad">
+              <div class="h2">Order Summary</div>
+              <div class="divider"></div>
+              <div class="summary-line"><span>Plan:</span> <strong id="sumPlan">Pro</strong></div>
+              <div class="summary-line"><span>Duration:</span> <strong id="sumDuration">1 month</strong></div>
+              <div class="summary-line"><span>Amount:</span> <strong id="sumAmount">Rs.499</strong></div>
+              <div class="summary-line"><span>GST (18%):</span> <strong id="sumGst">Rs.89.82</strong></div>
+              <div class="divider"></div>
+              <div class="summary-line"><span>Total:</span> <strong id="sumTotal">Rs.588.82</strong></div>
+              <div class="divider"></div>
+              <div class="summary-line"><span>Order ID:</span> <strong class="mono" id="sumOrderId">order_ABC123</strong></div>
+
+              <div class="demo-cards" style="margin-top:14px">
+                <div style="font-weight:600">Demo Card Numbers</div>
+                <div class="mono" style="margin-top:8px">
+                  Success: 4242 4242 4242 4242<br />
+                  Decline: 4000 0000 0000 0002<br />
+                  Expiry: Any future date<br />
+                  CVV: Any 3 digits
+                </div>
+              </div>
+            </section>
+
+            <!-- Payment Form / States -->
+            <section>
+              <div id="paymentFormCard" class="card card-pad">
+                <div class="h2">Pay with Card</div>
+                <div class="muted" style="margin-top:6px">Secured by Demo Gateway</div>
+                <div class="divider"></div>
+
+                <form class="form" aria-label="Payment form">
+                  <div class="field">
+                    <label for="cardNumber">Card Number</label>
+                    <input id="cardNumber" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242" aria-label="Card number" />
+                    <div id="cardNumberError" class="field-error" aria-live="polite"></div>
+                  </div>
+
+                  <div class="row">
+                    <div class="field">
+                      <label for="cardExpiry">Expiry</label>
+                      <input id="cardExpiry" inputmode="numeric" autocomplete="cc-exp" placeholder="12/28" aria-label="Expiry MM/YY" />
+                      <div id="cardExpiryError" class="field-error" aria-live="polite"></div>
+                    </div>
+                    <div class="field">
+                      <label for="cardCvv">CVV</label>
+                      <input id="cardCvv" inputmode="numeric" autocomplete="cc-csc" placeholder="123" aria-label="CVV" />
+                      <div id="cardCvvError" class="field-error" aria-live="polite"></div>
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label for="cardName">Name on Card</label>
+                    <input id="cardName" autocomplete="cc-name" placeholder="Test User" aria-label="Name on card" />
+                    <div id="cardNameError" class="field-error" aria-live="polite"></div>
+                  </div>
+
+                  <div class="divider"></div>
+
+                  <button id="demoFill" class="btn" type="button" aria-label="Auto fill demo card">
+                    💳 Demo: Auto-fill card
+                  </button>
+
+                  <button id="payBtn" class="btn btn-primary" type="button" aria-label="Pay">
+                    <span class="spinner sr-only" aria-hidden="true"></span>
+                    <span data-label>Pay Rs.588.82 →</span>
+                  </button>
+
+                  <div class="gateway-note">🔒 Test mode — no real charge</div>
+                </form>
+              </div>
+
+              <div id="processingCard" class="card state-card sr-only" aria-label="Processing state">
+                <div class="state-title">Processing…</div>
+                <div class="state-meta">Please wait while we confirm your payment.</div>
+                <div style="display:flex;align-items:center;gap:10px">
+                  <span class="spinner dark" aria-hidden="true"></span>
+                  <span class="muted">Contacting gateway</span>
+                </div>
+              </div>
+
+              <div id="successCard" class="card state-card sr-only" aria-label="Success state">
+                <div class="state-title">✅ Payment Successful!</div>
+                <div class="state-meta">Welcome to Fintax Pro! Your plan is now active.</div>
+                <div class="divider"></div>
+                <div class="summary-line"><span>Plan:</span> <strong id="okPlan">PRO</strong></div>
+                <div class="summary-line"><span>Valid until:</span> <strong id="okExpiry">April 18, 2026</strong></div>
+                <div class="summary-line"><span>Payment ID:</span> <strong class="mono" id="okPaymentId">pay_xxxxx</strong></div>
+                <div class="divider"></div>
+                <a class="btn btn-pro" href="./index.html" aria-label="Start asking questions">Start Asking Questions →</a>
+              </div>
+
+              <div id="failedCard" class="card state-card sr-only" aria-label="Failed state">
+                <div class="state-title">❌ Payment Failed</div>
+                <div class="state-meta" id="failMsg">Something went wrong. Please try again.</div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                  <button id="tryAgain" class="btn btn-primary" type="button" aria-label="Try again">Try Again</button>
+                  <a class="btn" href="mailto:support@fintax.ai?subject=Payment%20help" aria-label="Contact us">Contact Us</a>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module">
+      import { initPaymentPage } from "./js/payment.js";
+      initPaymentPage();
+    </script>
+  </body>
+</html>
+

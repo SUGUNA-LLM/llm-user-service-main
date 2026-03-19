@@ -19,11 +19,11 @@ try:
     from sentence_transformers import SentenceTransformer
     embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
     EMBEDDING_MODEL_AVAILABLE = True
-    logger.info(f"✅ Embedding model loaded: all-MiniLM-L6-v2 (dimension: {EXPECTED_EMBEDDING_DIM})")
+    logger.info("Embedding model loaded: all-MiniLM-L6-v2 (dimension: %s)", EXPECTED_EMBEDDING_DIM)
 except Exception as e:
     EMBEDDING_MODEL_AVAILABLE = False
     embedding_model = None
-    logger.warning(f"⚠️ Embedding model not available: {e}")
+    logger.warning("Embedding model not available: %s", e)
 
 # ---------------------------
 # DB Dependency

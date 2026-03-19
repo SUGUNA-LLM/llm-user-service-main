@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tax Assistant — Subscription</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+      background:#343541; color:#ececf1; min-height:100vh;
+    }
+    .header {
+      background:#202123; padding:12px 20px; border-bottom:1px solid #4d4d4f;
+      display:flex; justify-content:space-between; align-items:center; color:white;
+      position:sticky; top:0; z-index:100;
+    }
+    .header h1 { font-size:1.2em; font-weight:600; }
+    .header-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .btn-header {
+      background:transparent; border:1px solid #565869; color:white;
+      padding:6px 12px; border-radius:6px; cursor:pointer; font-size:0.9em;
+      text-decoration:none;
+    }
+    .btn-header:hover { background:#40414f; }
+    .container { width:min(1100px, calc(100% - 32px)); margin:0 auto; padding:20px 0 40px; }
+    .grid { display:grid; gap:14px; }
+    .grid-4 { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 980px) { .grid-4 { grid-template-columns:repeat(2, minmax(0,1fr)); } .grid-2 { grid-template-columns:1fr; } }
+    @media (max-width: 520px) { .grid-4 { grid-template-columns:1fr; } }
+
+    .card { background:#202123; border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:16px; }
+    .h2 { font-size:18px; font-weight:800; }
+    .muted { color:#9ca3af; }
+    .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,0.1); font-weight:800; font-size:12px; }
+    .pill.free { background:rgba(37,99,235,0.2); border-color:#2563eb; color:#93c5fd; }
+    .pill.pro { background:rgba(124,58,237,0.2); border-color:#7c3aed; color:#c4b5fd; }
+    .pill.ent { background:rgba(157,23,77,0.2); border-color:#9d174d; color:#fda4af; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04); color:#ececf1; cursor:pointer; text-decoration:none; font-weight:800; }
+    .btn:hover { background:#40414f; }
+    .btn-green { background:rgba(34,197,94,0.12); border-color:rgba(34,197,94,0.35); color:#d1fae5; }
+    .btn[disabled] { opacity:0.6; cursor:not-allowed; }
+
+    .metric-title { font-size:12px; color:#9ca3af; }
+    .metric-val { margin-top:6px; font-weight:900; font-size:18px; letter-spacing:-0.02em; }
+
+    .progress { width:100%; height:10px; border-radius:999px; background:rgba(255,255,255,0.08); overflow:hidden; }
+    .progress > div { height:100%; width:0%; background:#22c55e; transition: width 0.25s ease; }
+    .progress.warn > div { background:#f59e0b; }
+    .progress.danger > div { background:#ef4444; }
+
+    table { width:100%; border-collapse:collapse; }
+    th, td { padding:12px; border-bottom:1px solid rgba(255,255,255,0.08); text-align:left; font-size:13px; }
+    th { background:#1f2023; color:#9ca3af; font-weight:800; }
+    tr:last-child td { border-bottom:none; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🧾 Tax Assistant</h1>
+    <div class="header-actions">
+      <a class="btn-header" href="/chat">💬 Chat</a>
+      <a class="btn-header" href="/pricing">⬆️ Pricing</a>
+      <a class="btn-header" href="/subscription">📊 My Plan</a>
+    </div>
+  </div>
+
+  <main class="container grid" style="gap:14px">
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+        <div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <span id="planPill" class="pill free">FREE</span>
+            <div class="h2" id="planTitle">Free Plan — Active</div>
+          </div>
+          <div class="muted" style="margin-top:6px" id="startedLine">Started: —</div>
+          <div class="muted" style="margin-top:4px" id="renewsLine">Renews: —</div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn" id="cancelBtn" type="button">Cancel Plan</button>
+          <a class="btn btn-green" id="upgradeBtn" href="/pricing">Upgrade</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid grid-4">
+      <div class="card">
+        <div class="metric-title">Today</div>
+        <div class="metric-val" id="mToday">—</div>
+        <div class="muted" style="margin-top:4px;font-size:12px">questions</div>
+      </div>
+      <div class="card">
+        <div class="metric-title">This Month</div>
+        <div class="metric-val" id="mMonthReq">—</div>
+        <div class="muted" style="margin-top:4px;font-size:12px">requests used</div>
+      </div>
+      <div class="card">
+        <div class="metric-title">Tokens Used</div>
+        <div class="metric-val" id="mTokensUsed">—</div>
+        <div class="muted" style="margin-top:4px;font-size:12px">progress</div>
+      </div>
+      <div class="card">
+        <div class="metric-title">Tokens Left</div>
+        <div class="metric-val" id="mTokensLeft">—</div>
+        <div class="muted" style="margin-top:4px;font-size:12px">remaining</div>
+      </div>
+    </section>
+
+    <section class="grid grid-2">
+      <div class="card">
+        <div class="h2" style="font-size:14px">Daily requests</div>
+        <div class="muted" style="margin-top:6px;font-size:13px" id="dailySub">—</div>
+        <div class="progress" id="dailyBar" style="margin-top:10px"><div id="dailyFill"></div></div>
+      </div>
+      <div class="card">
+        <div class="h2" style="font-size:14px">Monthly tokens</div>
+        <div class="muted" style="margin-top:6px;font-size:13px" id="tokenSub">—</div>
+        <div class="progress" id="tokenBar" style="margin-top:10px"><div id="tokenFill"></div></div>
+        <div class="muted" style="margin-top:8px;font-size:12px;color:#f59e0b;display:none" id="tokWarn">⚠️ Warning: token usage above 80%</div>
+      </div>
+    </section>
+
+    <section class="card" id="billing">
+      <div class="h2">Billing history</div>
+      <div class="muted" style="margin-top:6px;font-size:13px">Past upgrades and cancellations.</div>
+      <div style="margin-top:12px;overflow:auto;border-radius:12px;border:1px solid rgba(255,255,255,0.1)">
+        <table aria-label="Billing history table">
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>Date</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Pay ID</th>
+            </tr>
+          </thead>
+          <tbody id="histBody">
+            <tr><td colspan="5" class="muted">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+    function fmtCompact(n) {
+      const num = Number(n||0);
+      if (!Number.isFinite(num)) return "0";
+      if (Math.abs(num) >= 1e6) return (num/1e6).toFixed(1).replace(/\\.0$/,"")+"M";
+      if (Math.abs(num) >= 1e3) return (num/1e3).toFixed(1).replace(/\\.0$/,"")+"K";
+      return String(Math.trunc(num));
+    }
+    function paiseToRs(p) {
+      const n = Number(p||0)/100;
+      return "Rs."+n.toFixed(2).replace(/\\.00$/,"");
+    }
+    function setPill(plan) {
+      const p = String(plan||"free").toLowerCase();
+      const el = document.getElementById("planPill");
+      const title = document.getElementById("planTitle");
+      el.classList.remove("free","pro","ent");
+      if (p === "pro") { el.classList.add("pro"); el.textContent="PRO"; title.textContent="⭐ Pro Plan — Active"; }
+      else if (p === "enterprise") { el.classList.add("ent"); el.textContent="ENTERPRISE"; title.textContent="👑 Enterprise Plan — Active"; }
+      else { el.classList.add("free"); el.textContent="FREE"; title.textContent="🔵 Free Plan — Active"; }
+      document.getElementById("cancelBtn").style.display = (p === "free") ? "none" : "inline-flex";
+      document.getElementById("upgradeBtn").style.display = (p === "enterprise") ? "none" : "inline-flex";
+    }
+    function setProgress(wrapId, fillId, pct) {
+      const wrap = document.getElementById(wrapId);
+      const fill = document.getElementById(fillId);
+      if (!wrap || !fill) return;
+      const p = clamp(pct, 0, 100);
+      fill.style.width = p.toFixed(2)+"%";
+      wrap.classList.remove("warn","danger");
+      if (p >= 90) wrap.classList.add("danger");
+      else if (p >= 80) wrap.classList.add("warn");
+    }
+    async function load() {
+      try {
+        const stRes = await fetch("/api/user/subscription/status", { credentials:"include" });
+        if (!stRes.ok) throw new Error("status");
+        const st = await stRes.json();
+        setPill(st.plan);
+        const reqUsed = Number(st.req_used_today||0);
+        const reqLim = Number(st.req_limit_day||0);
+        const tokUsed = Number(st.tokens_used_month||0);
+        const tokLim = Number(st.tokens_limit_month||0);
+        const tokLeft = Number(st.tokens_remaining||0);
+        const pctTok = Number(st.pct_tokens_used||0);
+        document.getElementById("mToday").textContent = `${reqUsed}/${reqLim===-1?"∞":reqLim}`;
+        document.getElementById("mMonthReq").textContent = `${fmtCompact(reqUsed)} req`;
+        document.getElementById("mTokensUsed").textContent = `${fmtCompact(tokUsed)}/${tokLim===-1?"∞":fmtCompact(tokLim)} (${pctTok.toFixed(0)}%)`;
+        document.getElementById("mTokensLeft").textContent = `${fmtCompact(tokLeft)} remain`;
+        const dailyPct = (reqLim>0 && reqLim!==-1) ? (reqUsed/reqLim)*100 : 0;
+        setProgress("dailyBar","dailyFill",dailyPct);
+        setProgress("tokenBar","tokenFill",pctTok);
+        document.getElementById("dailySub").textContent = `${reqUsed}/${reqLim===-1?"∞":reqLim} (${dailyPct.toFixed(0)}%)`;
+        document.getElementById("tokenSub").textContent = `${fmtCompact(tokUsed)}/${tokLim===-1?"∞":fmtCompact(tokLim)} (${pctTok.toFixed(0)}%)`;
+        document.getElementById("tokWarn").style.display = (pctTok >= 80 && tokLim !== -1) ? "block" : "none";
+        const exp = st.plan_expires_at ? new Date(st.plan_expires_at) : null;
+        const now = new Date();
+        document.getElementById("startedLine").textContent = "Started: " + now.toLocaleDateString("en-IN", { year:"numeric", month:"long", day:"numeric" });
+        document.getElementById("renewsLine").textContent = "Renews: " + (exp ? exp.toLocaleDateString("en-IN", { year:"numeric", month:"long", day:"numeric" }) : "—");
+      } catch (_) {}
+
+      try {
+        const hRes = await fetch("/api/user/subscription/history", { credentials:"include" });
+        const rows = hRes.ok ? await hRes.json() : [];
+        const body = document.getElementById("histBody");
+        if (!rows || !rows.length) {
+          body.innerHTML = `<tr><td colspan="5" class="muted">No history yet.</td></tr>`;
+        } else {
+          body.innerHTML = rows.map(r => {
+            const d = r.started_at ? new Date(r.started_at).toLocaleDateString("en-IN",{month:"short",day:"numeric",year:"numeric"}) : "-";
+            const plan = String(r.plan||"free").toUpperCase();
+            const amt = plan === "FREE" ? "Rs.0" : paiseToRs(r.amount||0);
+            const st = String(r.status||"").toUpperCase();
+            const pid = r.payment_id || "-";
+            return `<tr><td><strong>${plan}</strong></td><td>${d}</td><td>${amt}</td><td>${st}</td><td style="font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;">${pid}</td></tr>`;
+          }).join("");
+        }
+      } catch (_) {}
+    }
+    document.getElementById("cancelBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("cancelBtn");
+      btn.disabled = true;
+      try {
+        await fetch("/api/user/subscription/cancel", { method:"POST", credentials:"include" });
+        await load();
+      } catch (_) {}
+      btn.disabled = false;
+    });
+    load();
+  </script>
+</body>
+</html>
+

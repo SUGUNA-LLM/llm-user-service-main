@@ -1200,6 +1200,84 @@
                 transform: translateX(-100%);
             }
         }
+
+        /* ==========================================================
+           Subscription UI additions (do not change existing layout)
+           ========================================================== */
+        .plan-badge-wrapper { position: relative; display: inline-flex; align-items: center; }
+        .plan-badge-btn {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 6px 10px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.1);
+            cursor: pointer; user-select: none;
+            font-size: 0.9em; font-weight: 600;
+            background: rgba(255,255,255,0.04);
+            color: #ececf1;
+        }
+        .plan-badge-free { background: rgba(37,99,235,0.2); border-color: #2563eb; color: #93c5fd; }
+        .plan-badge-pro { background: rgba(124,58,237,0.2); border-color: #7c3aed; color: #c4b5fd; }
+        .plan-badge-ent { background: rgba(157,23,77,0.2); border-color: #9d174d; color: #fda4af; }
+        .plan-menu {
+            position: absolute; right: 0; top: calc(100% + 8px);
+            min-width: 210px; background: #202123;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 10px; box-shadow: 0 10px 20px rgba(0,0,0,0.35);
+            padding: 8px; display: none; z-index: 300;
+        }
+        .plan-menu.open { display: block; }
+        .plan-menu .menu-row {
+            padding: 10px 10px; border-radius: 8px; color: #ececf1;
+            font-size: 0.92em; display: flex; align-items: center; gap: 10px; cursor: pointer;
+        }
+        .plan-menu .menu-row:hover { background: #40414f; }
+        .plan-menu .menu-sep { height: 1px; background: rgba(255,255,255,0.1); margin: 6px 0; }
+
+        .sub-usage-block {
+            margin-top: 10px; padding: 10px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.1); background: #202123;
+        }
+        .sub-usage-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 0.9em; margin-bottom: 8px; color: #ececf1; }
+        .sub-usage-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.82em; color: #9ca3af; margin-top: 6px; }
+        .sub-progress { flex: 1; height: 8px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; margin-left: 10px; margin-right: 10px; }
+        .sub-progress > div { height: 100%; width: 0%; background: #22c55e; transition: width 0.25s ease; }
+        .sub-upgrade-btn {
+            margin-top: 10px; width: 100%;
+            background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.35);
+            color: #d1fae5; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-weight: 700;
+        }
+        .sub-upgrade-btn:hover { background: rgba(34,197,94,0.18); }
+
+        .limit-banners { position: sticky; top: 0; z-index: 120; display: flex; flex-direction: column; gap: 8px; padding: 10px 20px 0 20px; }
+        .limit-banner {
+            height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1);
+            background: rgba(0,0,0,0.18); color: #ececf1; font-size: 0.9em;
+        }
+        .limit-banner.amber { border-color: rgba(217,119,6,0.45); background: rgba(217,119,6,0.18); color: #fcd34d; }
+        .limit-banner.red { border-color: rgba(220,38,38,0.45); background: rgba(220,38,38,0.18); color: #fecaca; }
+        .limit-banner-actions { display: inline-flex; align-items: center; gap: 10px; }
+        .limit-banner a { color: #d1fae5; font-weight: 700; text-decoration: none; }
+        .limit-banner-close { background: transparent; border: none; color: #ececf1; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
+        .limit-banner-close:hover { background: rgba(255,255,255,0.08); }
+
+        .locked-tab { position: relative; opacity: 0.95; }
+        .locked-tooltip {
+            position: absolute; top: calc(100% + 8px); left: 0;
+            background: #202123; border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 10px; padding: 10px; min-width: 220px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.35); color: #ececf1;
+            display: none; z-index: 250;
+        }
+        .locked-tooltip.open { display: block; }
+        .locked-tooltip .tt-title { font-weight: 700; margin-bottom: 8px; }
+        .locked-tooltip .tt-action {
+            display: inline-block; margin-top: 10px; padding: 8px 10px;
+            border-radius: 10px; background: rgba(34,197,94,0.12);
+            border: 1px solid rgba(34,197,94,0.35); color: #d1fae5; font-weight: 700; text-decoration: none;
+        }
+
+        .input-sub-hint { margin-top: 6px; color: #9ca3af; font-size: 0.82em; display: none; }
+        .input-sub-hint.show { display: block; }
     </style>
 </head>
 
@@ -1217,6 +1295,23 @@
             <button class="btn-header" onclick="newChat()">➕ New Chat</button>
             <a href="/history" class="btn-header" style="text-decoration: none;">📜 History</a>
             <a href="/monitor" target="_blank" class="btn-header" style="text-decoration: none;">📊 Monitor</a>
+            <!-- Subscription Plan Badge + Menu (added) -->
+            <div class="plan-badge-wrapper" id="planBadgeWrapper">
+                <button type="button" id="planBadgeBtn" class="plan-badge-btn plan-badge-free" aria-label="Plan menu">
+                    <span id="planBadgeIcon" aria-hidden="true">🔵</span>
+                    <span id="planBadgeText">FREE</span>
+                    <span aria-hidden="true">▼</span>
+                </button>
+                <div id="planMenu" class="plan-menu" role="menu" aria-label="Plan menu">
+                    <div class="menu-row" id="planMenuEmail" style="cursor: default; opacity: 0.9;">👤 <span id="planEmailText">Account</span></div>
+                    <div class="menu-sep"></div>
+                    <div class="menu-row" onclick="window.location.href='/subscription'">📊 My Plan</div>
+                    <div class="menu-row" onclick="window.location.href='/pricing'">⬆️ Upgrade Plan</div>
+                    <div class="menu-row" onclick="window.location.href='/subscription#billing'">📜 Billing</div>
+                    <div class="menu-sep"></div>
+                    <div class="menu-row" onclick="window.location.href='/api/auth/login'">🚪 Logout</div>
+                </div>
+            </div>
             <!-- Temporary Chat Toggle -->
             <div class="toggle-wrapper" id="tempToggleWrapper" title="Turn on temporary chat">
                 <div class="toggle-switch" id="tempToggle">
@@ -1238,6 +1333,24 @@
                     <button type="button" class="sidebar-search-clear" onclick="clearHistorySearch()" title="Clear search">✕</button>
                 </div>
                 <div id="historySearchSuggestions" class="sidebar-search-suggestions" style="display: none;"></div>
+                <!-- Subscription usage block (added) -->
+                <div class="sub-usage-block" id="subUsageBlock" aria-label="Subscription usage">
+                    <div class="sub-usage-title">
+                        <span id="subUsagePlanLabel">🔵 Free Plan</span>
+                        <span id="subUsagePlanPill" style="font-size: 0.75em; color: #9ca3af;">Limits</span>
+                    </div>
+                    <div class="sub-usage-line">
+                        <span id="subReqText">Today:</span>
+                        <div class="sub-progress" aria-hidden="true"><div id="subReqBar"></div></div>
+                        <span id="subReqNum">0/20</span>
+                    </div>
+                    <div class="sub-usage-line">
+                        <span id="subTokText">Tokens:</span>
+                        <div class="sub-progress" aria-hidden="true"><div id="subTokBar"></div></div>
+                        <span id="subTokNum">0/3M</span>
+                    </div>
+                    <button type="button" class="sub-upgrade-btn" id="subUpgradeBtn" onclick="window.location.href='/pricing'">⬆ Upgrade to Pro</button>
+                </div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
                 <li class="sidebar-empty">Loading…</li>
@@ -1248,6 +1361,8 @@
 
         <!-- Main Chat Container -->
         <div class="chat-container">
+            <!-- Slim warning banners (added) -->
+            <div class="limit-banners" id="limitBanners" aria-label="Usage warning banners"></div>
             <!-- Messages Area -->
             <div class="messages-area" id="messagesArea">
                 <!-- Welcome screen shown when no messages -->
@@ -1313,6 +1428,7 @@
                     </div>
                     <button class="btn-send" id="sendBtn" onclick="sendMessage()">Send</button>
                 </div>
+                <div class="input-sub-hint" id="inputSubHint"></div>
             </div>
         </div>
     </div>
@@ -1341,7 +1457,289 @@
     </div>
 
     <script>
+        // Some older UI helpers referenced a global `options` object.
+        // Ensure it's defined to avoid runtime ReferenceError.
+        window.options = window.options || {};
+
         let selectedFiles = [];
+        // ===============================
+        // Subscription UI (added)
+        // ===============================
+        let subscriptionStatus = null;
+        let currentPlanName = "free";
+
+        function fmtCompact(n) {
+            const num = Number(n || 0);
+            if (!Number.isFinite(num)) return "0";
+            if (Math.abs(num) >= 1e6) return (num / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+            if (Math.abs(num) >= 1e3) return (num / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+            return String(Math.trunc(num));
+        }
+
+        function secondsUntilMidnightIST() {
+            const now = new Date();
+            const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+            const istNow = new Date(utc + (5.5 * 3600000));
+            const midnight = new Date(istNow);
+            midnight.setHours(24, 0, 0, 0);
+            return Math.max(0, Math.floor((midnight.getTime() - istNow.getTime()) / 1000));
+        }
+
+        function fmtCountdown(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const h = String(Math.floor(s / 3600)).padStart(2, "0");
+            const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+            const ss = String(s % 60).padStart(2, "0");
+            return `${h}:${m}:${ss}`;
+        }
+
+        function setPlanBadge(plan) {
+            const p = String(plan || "free").toLowerCase();
+            currentPlanName = p;
+            const btn = document.getElementById("planBadgeBtn");
+            const icon = document.getElementById("planBadgeIcon");
+            const text = document.getElementById("planBadgeText");
+            if (!btn || !icon || !text) return;
+            btn.classList.remove("plan-badge-free", "plan-badge-pro", "plan-badge-ent");
+            if (p === "pro") {
+                btn.classList.add("plan-badge-pro");
+                icon.textContent = "⭐";
+                text.textContent = "PRO";
+            } else if (p === "enterprise") {
+                btn.classList.add("plan-badge-ent");
+                icon.textContent = "👑";
+                text.textContent = "ENT";
+            } else {
+                btn.classList.add("plan-badge-free");
+                icon.textContent = "🔵";
+                text.textContent = "FREE";
+            }
+        }
+
+        function updateSidebarUsage(st) {
+            const plan = String(st.plan || "free").toLowerCase();
+            const title = document.getElementById("subUsagePlanLabel");
+            const reqNum = document.getElementById("subReqNum");
+            const tokNum = document.getElementById("subTokNum");
+            const reqBar = document.getElementById("subReqBar");
+            const tokBar = document.getElementById("subTokBar");
+            const upBtn = document.getElementById("subUpgradeBtn");
+
+            const reqUsed = Number(st.req_used_today || 0);
+            const reqLim = Number(st.req_limit_day || 0);
+            const tokUsed = Number(st.tokens_used_month || 0);
+            const tokLim = Number(st.tokens_limit_month || 0);
+
+            if (title) {
+                if (plan === "pro") title.textContent = "⭐ Pro Plan";
+                else if (plan === "enterprise") title.textContent = "👑 Enterprise Plan";
+                else title.textContent = "🔵 Free Plan";
+            }
+
+            if (reqNum) reqNum.textContent = reqLim === -1 ? "Unlimited ∞" : `${reqUsed}/${reqLim}`;
+            if (tokNum) tokNum.textContent = tokLim === -1 ? `${fmtCompact(tokUsed)}/∞` : `${fmtCompact(tokUsed)}/${fmtCompact(tokLim)}`;
+
+            if (reqBar) {
+                const pct = (reqLim > 0 && reqLim !== -1) ? Math.min(100, (reqUsed / reqLim) * 100) : 0;
+                reqBar.style.width = pct.toFixed(2) + "%";
+            }
+            if (tokBar) {
+                const pct = (tokLim > 0 && tokLim !== -1) ? Math.min(100, (tokUsed / tokLim) * 100) : 0;
+                tokBar.style.width = pct.toFixed(2) + "%";
+            }
+
+            if (upBtn) upBtn.style.display = plan === "free" ? "block" : "none";
+        }
+
+        function clearBanners() {
+            const root = document.getElementById("limitBanners");
+            if (root) root.innerHTML = "";
+        }
+
+        function showBanner(kind, text, actionHref) {
+            const root = document.getElementById("limitBanners");
+            if (!root) return;
+            const div = document.createElement("div");
+            div.className = "limit-banner " + (kind === "red" ? "red" : "amber");
+            div.innerHTML = `
+              <div>${text}</div>
+              <div class="limit-banner-actions">
+                ${actionHref ? `<a href="${actionHref}">Upgrade →</a>` : ""}
+                <button type="button" class="limit-banner-close" aria-label="Dismiss">×</button>
+              </div>
+            `;
+            div.querySelector(".limit-banner-close").addEventListener("click", () => div.remove());
+            root.appendChild(div);
+        }
+
+        function showSystemLimitCard(type, category) {
+            let title = "";
+            let body = "";
+            let cta = "";
+
+            if (type === "daily_limit") {
+                title = "🚫 Daily Limit Reached";
+                body = `You've used all your questions for today.<br><br>Like Claude Free and ChatGPT Free, daily limits reset at midnight.<br><br>⏰ Resets in: <strong>${fmtCountdown(secondsUntilMidnightIST())}</strong>`;
+                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro — Rs.499/mo</a>`;
+            } else if (type === "budget") {
+                title = "📊 Token Budget Finished";
+                body = `Monthly budget reached. Like Claude and ChatGPT, Fintax manages usage through monthly budgets.<br><br>Resets on: <strong>1st of next month</strong>`;
+                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade for 5× more tokens</a>`;
+            } else if (type === "cutoff") {
+                title = "✂️ Answer cut short (Free output limit)";
+                body = `Free plan has a 2,048 token output limit. Pro gives 8,192 tokens (4× longer answers).`;
+                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">Upgrade for complete answers →</a>`;
+            } else if (type === "blocked") {
+                title = "🔒 Pro Plan Required";
+                if (String(category || "").toUpperCase() === "LANGUAGE") {
+                    body = `Tamil/Hindi queries need Pro plan.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 Tamil + Hindi 🔓 TDS 🔓 ROC`;
+                } else {
+                    const c = String(category || "TDS").toUpperCase();
+                    body = `${c} questions need Pro plan.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 TDS 🔓 ROC 🔓 Tamil + Hindi`;
+                }
+                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro →</a>`;
+            } else {
+                return;
+            }
+
+            const cardHtml = `
+              <div style="max-width:680px;margin:10px auto;padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:#202123;text-align:center;">
+                <div style="font-weight:800;color:#ececf1;margin-bottom:10px;">${title}</div>
+                <div style="color:#9ca3af;line-height:1.5;">${body}</div>
+                ${cta}
+              </div>
+            `;
+            addMessage("assistant", cardHtml, [], null, "no_react", { rawHtml: true });
+        }
+
+        function closeAllTooltips() {
+            document.querySelectorAll(".locked-tooltip.open").forEach((el) => el.classList.remove("open"));
+        }
+
+        function setCategoryLocks(plan) {
+            const p = String(plan || "free").toLowerCase();
+            const buttons = document.querySelectorAll(".category-buttons button");
+            buttons.forEach((b) => {
+                const label = (b.textContent || "").replace("🔒", "").trim().toUpperCase();
+                const isTds = label === "TDS";
+                const isRoc = label === "ROC";
+                if (!isTds && !isRoc) return;
+
+                if (p === "free") {
+                    b.classList.add("locked-tab");
+                    if (!b.dataset.lockText) b.dataset.lockText = b.textContent;
+                    b.textContent = `🔒${label}`;
+
+                    let tt = b.querySelector(".locked-tooltip");
+                    if (!tt) {
+                        tt = document.createElement("div");
+                        tt.className = "locked-tooltip";
+                        tt.innerHTML = `
+                          <div class="tt-title">🔒 ${label} requires Pro plan</div>
+                          <div style="color:#9ca3af;font-size:0.85em;">Upgrade to unlock ${label} + ROC + Tamil/Hindi.</div>
+                          <a class="tt-action" href="/pricing">Upgrade to Pro →</a>
+                        `;
+                        b.appendChild(tt);
+                    }
+                    b.onclick = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeAllTooltips();
+                        tt.classList.toggle("open");
+                        return false;
+                    };
+                } else {
+                    b.classList.remove("locked-tab");
+                    if (b.dataset.lockText) b.textContent = b.dataset.lockText;
+                    const tt = b.querySelector(".locked-tooltip");
+                    if (tt) tt.remove();
+                }
+            });
+        }
+
+        function lockInputForLimit(kind) {
+            const input = document.getElementById("chatInput");
+            const sendBtn = document.getElementById("sendBtn");
+            const hint = document.getElementById("inputSubHint");
+            if (!input || !sendBtn || !hint) return;
+
+            input.disabled = true;
+            sendBtn.disabled = true;
+            sendBtn.textContent = "🔒";
+
+            if (kind === "daily") {
+                const tick = () => {
+                    const sec = secondsUntilMidnightIST();
+                    input.placeholder = `Daily limit reached. Resets in ${fmtCountdown(sec)}`;
+                    hint.textContent = `Resets in ${fmtCountdown(sec)}  |  Upgrade for more →`;
+                    hint.classList.add("show");
+                    if (sec <= 0) {
+                        input.disabled = false;
+                        sendBtn.disabled = false;
+                        sendBtn.textContent = "Send";
+                        input.placeholder = "Ask any GST or tax-related question...";
+                        hint.classList.remove("show");
+                        clearInterval(timer);
+                        loadAndUpdateStatus();
+                        showBanner("amber", "⚡ Daily questions refreshed!", null);
+                    }
+                };
+                tick();
+                const timer = setInterval(tick, 1000);
+            } else {
+                input.placeholder = "Monthly token budget exhausted. Resets on the 1st.";
+                hint.textContent = "Monthly token budget exhausted  |  Upgrade for more →";
+                hint.classList.add("show");
+            }
+        }
+
+        async function loadAndUpdateStatus() {
+            try {
+                const res = await fetch("/api/user/subscription/status", { credentials: "include" });
+                if (!res.ok) return;
+                const st = await res.json();
+                subscriptionStatus = st;
+                setPlanBadge(st.plan);
+                updateSidebarUsage(st);
+                setCategoryLocks(st.plan);
+                clearBanners();
+
+                const reqLim = Number(st.req_limit_day || 0);
+                const reqUsed = Number(st.req_used_today || 0);
+                if (reqLim > 0 && reqLim !== -1) {
+                    const pct = (reqUsed / reqLim) * 100;
+                    if (pct >= 100) showBanner("red", `🚫 Daily limit reached. Resets in ${fmtCountdown(secondsUntilMidnightIST())}`, null);
+                    else if (pct >= 80) showBanner("amber", `⚡ ${reqUsed}/${reqLim} questions used today`, "/pricing");
+                }
+
+                const tokLim = Number(st.tokens_limit_month || 0);
+                const tokUsed = Number(st.tokens_used_month || 0);
+                const tokRemaining = Number(st.tokens_remaining || 0);
+                if (tokLim > 0 && tokLim !== -1) {
+                    const pctT = (tokUsed / tokLim) * 100;
+                    if (pctT >= 90 && tokRemaining > 0) {
+                        const approxQ = Math.max(0, Math.round(tokRemaining / 5200));
+                        showBanner("amber", `⚠️ Token budget 90% used. ~${approxQ} questions left`, null);
+                    }
+                }
+            } catch (_) {}
+        }
+
+        // Plan menu toggle wiring (added)
+        (function initPlanMenu() {
+            const btn = document.getElementById("planBadgeBtn");
+            const menu = document.getElementById("planMenu");
+            if (!btn || !menu) return;
+            btn.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                menu.classList.toggle("open");
+            });
+            document.addEventListener("click", () => {
+                menu.classList.remove("open");
+                closeAllTooltips();
+            });
+        })();
 
         // ===============================
         // Temporary Chat Mode (ChatGPT-style)
@@ -2480,6 +2878,38 @@
                 isGenerating = false;
                 removeLoading();
 
+                // Subscription/limits error handling (added)
+                if (!response.ok) {
+                    const errCode = (data && data.error) ? String(data.error) : "";
+                    const detail = (data && data.detail) ? data.detail : {};
+                    if (response.status === 403 && errCode === "category_blocked") {
+                        showSystemLimitCard("blocked", detail && detail.category ? detail.category : "TDS");
+                        await loadAndUpdateStatus();
+                        return;
+                    }
+                    if (response.status === 403 && errCode === "language_blocked") {
+                        showSystemLimitCard("blocked", "LANGUAGE");
+                        await loadAndUpdateStatus();
+                        return;
+                    }
+                    if (response.status === 429 && errCode === "daily_limit_exceeded") {
+                        showSystemLimitCard("daily_limit");
+                        lockInputForLimit("daily");
+                        await loadAndUpdateStatus();
+                        return;
+                    }
+                    if (response.status === 429 && errCode === "token_budget_exhausted") {
+                        showSystemLimitCard("budget");
+                        lockInputForLimit("budget");
+                        await loadAndUpdateStatus();
+                        return;
+                    }
+                    // fallback
+                    addMessage('assistant', `Error: ${data.message || data.detail || 'Request blocked'}`);
+                    await loadAndUpdateStatus();
+                    return;
+                }
+
                 if (data.status === "error") {
                     addMessage('assistant', `Error: ${data.message}`);
                     return;
@@ -2529,6 +2959,9 @@
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();
                 if (sessionId) setSidebarActive(sessionId);
+
+                // Refresh subscription UI after each answer (added)
+                await loadAndUpdateStatus();
 
             } catch (error) {
                 isGenerating = false;
@@ -2781,6 +3214,8 @@
 
         initializeToggle();
         setWelcomePhrase();
+        // Load subscription status and update UI (added)
+        loadAndUpdateStatus();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

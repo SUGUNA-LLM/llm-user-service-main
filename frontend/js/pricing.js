@@ -1,0 +1,196 @@
+import { apiGetPlans } from "./api.js";
+import { ensureAuthOrRedirect, isLoggedIn } from "./auth.js";
+import { formatCompact, formatRupeesFromPaise, qs, toast } from "./utils.js";
+
+function planToButton(plan) {
+  if (plan === "pro") return { cls: "btn btn-pro", label: "Upgrade to Pro →", href: "./payment.html?plan=pro" };
+  if (plan === "enterprise")
+    return { cls: "btn btn-enterprise", label: "Contact Sales →", href: "mailto:sales@fintax.ai?subject=Fintax%20Enterprise" };
+  return { cls: "btn btn-primary", label: "Get Started Free", href: "./index.html" };
+}
+
+function buildComparison(plans) {
+  const free = plans.find((p) => p.plan === "free")?.features || {};
+  const pro = plans.find((p) => p.plan === "pro")?.features || {};
+  const ent = plans.find((p) => p.plan === "enterprise")?.features || {};
+
+  const rows = [
+    ["Questions / day", v(free.requests_per_day), v(pro.requests_per_day), v(ent.requests_per_day)],
+    ["Tokens / month", v(free.tokens_per_month), v(pro.tokens_per_month), v(ent.tokens_per_month)],
+    ["Max chunks", v(free.max_chunks), v(pro.max_chunks), v(ent.max_chunks)],
+    ["Max output tokens", v(free.max_output_tokens), v(pro.max_output_tokens), v(ent.max_output_tokens)],
+    ["History days", v(free.history_days), v(pro.history_days), v(ent.history_days)],
+    ["Continue old chat", b(free.can_continue_chat), b(pro.can_continue_chat), b(ent.can_continue_chat)],
+    ["TDS questions", b(listAllows(pro.categories_allowed, "TDS") || pro.categories_allowed === "all"), b(listAllows(pro.categories_allowed, "TDS") || pro.categories_allowed === "all"), b(true)],
+    ["ROC questions", b(listAllows(pro.categories_allowed, "ROC") || pro.categories_allowed === "all"), b(true), b(true)],
+    ["Languages", lang(free.languages), lang(pro.languages), lang(ent.languages)],
+    ["Free edits", b(!free.edit_costs_request), b(!pro.edit_costs_request), b(!ent.edit_costs_request)],
+  ];
+
+  return rows
+    .map(
+      ([feat, a, b1, c]) => `
+    <tr>
+      <td><strong>${feat}</strong></td>
+      <td>${a}</td>
+      <td>${b1}</td>
+      <td>${c}</td>
+    </tr>
+  `
+    )
+    .join("");
+}
+
+function v(x) {
+  if (x === -1) return "∞";
+  if (typeof x === "number") return formatCompact(x);
+  return String(x ?? "-");
+}
+
+function b(ok) {
+  return ok ? "✅" : "❌";
+}
+
+function lang(l) {
+  if (l === "all") return "All";
+  if (Array.isArray(l)) return l.join(", ");
+  return "-";
+}
+
+function listAllows(listOrAll, item) {
+  if (listOrAll === "all") return true;
+  if (!Array.isArray(listOrAll)) return false;
+  return listOrAll.includes(item);
+}
+
+function renderPlans(plans) {
+  const root = qs("#plansGrid");
+  if (!root) return;
+  const byPlan = Object.fromEntries(plans.map((p) => [p.plan, p]));
+
+  const free = byPlan.free;
+  const pro = byPlan.pro;
+  const ent = byPlan.enterprise;
+
+  root.innerHTML = [
+    card("free", "🆓 Free", "Perfect for learning", 0, free?.features, planToButton("free")),
+    card("pro", "🚀 Pro", "For tax professionals", pro?.amount ?? 49900, pro?.features, planToButton("pro"), true),
+    card("enterprise", "🏢 Enterprise", "For CA firms", ent?.amount ?? 199900, ent?.features, planToButton("enterprise")),
+  ].join("");
+
+  const compBody = qs("#comparisonBody");
+  if (compBody) compBody.innerHTML = buildComparison(plans);
+}
+
+function card(theme, title, subtitle, amountPaise, features = {}, btn, popular = false) {
+  const price = theme === "enterprise" ? "Custom pricing" : `${formatRupeesFromPaise(amountPaise)} / month`;
+  const feat = buildFeatureList(theme, features);
+  const badge = popular ? `<div class="most-popular">⭐ MOST POPULAR</div>` : "";
+
+  const href = btn.href;
+  const btnHtml = href.startsWith("mailto:")
+    ? `<a class="${btn.cls}" href="${href}" aria-label="${btn.label}">${btn.label}</a>`
+    : `<a class="${btn.cls}" href="${href}" aria-label="${btn.label}">${btn.label}</a>`;
+
+  return `
+    <div class="card plan-card plan-theme ${theme}">
+      ${badge}
+      <div class="plan-head">
+        <div class="plan-name">
+          <div class="h2">${title}</div>
+          <span class="pill ${theme}">${theme.toUpperCase()}</span>
+        </div>
+        <div class="plan-price">${price}</div>
+        <div class="plan-tagline">${subtitle}</div>
+      </div>
+      <div class="plan-body">
+        <ul class="features">
+          ${feat}
+        </ul>
+        ${btnHtml}
+      </div>
+    </div>
+  `;
+}
+
+function buildFeatureList(theme, f) {
+  const req = f?.requests_per_day ?? (theme === "free" ? 20 : theme === "pro" ? 200 : -1);
+  const tok = f?.tokens_per_month ?? (theme === "free" ? 3_000_000 : theme === "pro" ? 15_000_000 : 50_000_000);
+  const maxOut = f?.max_output_tokens ?? (theme === "free" ? 2048 : theme === "pro" ? 8192 : 16000);
+  const history = f?.history_days ?? (theme === "free" ? 30 : theme === "pro" ? 365 : -1);
+  const cats = f?.categories_allowed ?? (theme === "free" ? ["GST", "INCOME_TAX", "GENERAL"] : "all");
+  const langs = f?.languages ?? (theme === "free" ? ["en"] : "all");
+
+  const hasTds = cats === "all" ? true : Array.isArray(cats) && cats.includes("TDS");
+  const hasRoc = cats === "all" ? true : Array.isArray(cats) && cats.includes("ROC");
+  const hasTamilHindi = langs === "all" ? true : Array.isArray(langs) && (langs.includes("ta") || langs.includes("hi"));
+  const canContinue = Boolean(f?.can_continue_chat ?? (theme !== "free"));
+
+  const list = [
+    `✅ ${req === -1 ? "Unlimited" : req} questions/day`,
+    `✅ ${formatCompact(tok)} tokens/month`,
+    `✅ Detailed answers (${formatCompact(maxOut)} output tokens)`,
+    `✅ ${history === -1 ? "Permanent" : `${history} days`} history`,
+    `✅ ${canContinue ? "Continue old chat" : "New chat only"}`,
+    theme === "free" ? `❌ TDS questions` : `✅ TDS questions`,
+    theme === "free" ? `❌ ROC questions` : `✅ ROC questions`,
+    theme === "free" ? `❌ Tamil / Hindi` : `✅ Tamil + Hindi`,
+  ];
+
+  // Ensure exact requested messaging for Free
+  if (theme === "free") {
+    return [
+      `✅ 20 questions/day`,
+      `✅ GST questions`,
+      `✅ Income Tax questions`,
+      `✅ Auto-save history`,
+      `✅ 30 days history`,
+      `❌ TDS questions`,
+      `❌ ROC questions`,
+      `❌ Tamil / Hindi`,
+      `❌ Continue old chat`,
+    ]
+      .map((x) => `<li>${x}</li>`)
+      .join("");
+  }
+
+  if (theme === "pro") {
+    return [
+      `✅ 200 questions/day`,
+      `✅ All tax categories`,
+      `✅ TDS questions`,
+      `✅ ROC questions`,
+      `✅ Tamil + Hindi`,
+      `✅ 1 year history`,
+      `✅ Continue old chat`,
+      `✅ Detailed answers (8,192 tokens)`,
+    ]
+      .map((x) => `<li>${x}</li>`)
+      .join("");
+  }
+
+  return [
+    `✅ Unlimited queries`,
+    `✅ All categories`,
+    `✅ All languages`,
+    `✅ Permanent history`,
+    `✅ Expert answers (16,000 tokens)`,
+    `✅ Free edits`,
+    `✅ Priority support`,
+  ]
+    .map((x) => `<li>${x}</li>`)
+    .join("");
+}
+
+export async function initPricingPage() {
+  const loginCta = qs("#loginCta");
+  if (loginCta) loginCta.classList.toggle("sr-only", isLoggedIn());
+
+  try {
+    const resp = await apiGetPlans();
+    renderPlans(resp?.plans || []);
+  } catch (err) {
+    toast({ type: "error", title: "Failed to load plans", message: "Please refresh the page.", timeoutMs: 5000 });
+  }
+}
+

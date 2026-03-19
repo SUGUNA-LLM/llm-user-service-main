@@ -28,7 +28,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 const response = await fetch('/api/auth/register', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, password })
+                    body: JSON.stringify({ email, password }),
+                    credentials: 'include'
                 });
 
                 const data = await response.json();
@@ -41,7 +42,8 @@ document.addEventListener('DOMContentLoaded', function () {
                         const loginResp = await fetch('/api/auth/login', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ email, password })
+                            body: JSON.stringify({ email, password }),
+                            credentials: 'include'
                         });
 
                         if (loginResp.ok) {
@@ -76,7 +78,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 const response = await fetch('/api/auth/login', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, password })
+                    body: JSON.stringify({ email, password }),
+                    credentials: 'include'
                 });
 
                 const data = await response.json();

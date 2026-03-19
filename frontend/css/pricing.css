@@ -1,0 +1,135 @@
+.pricing-hero {
+  padding: 22px 0 10px;
+}
+
+.pricing-subtitle {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.plan-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.plan-head {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+
+.plan-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.plan-price {
+  font-weight: 600;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.plan-tagline {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.plan-body {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.features {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text);
+}
+
+.feature-muted {
+  color: var(--muted);
+}
+
+.most-popular {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-weight: 600;
+  font-size: 12px;
+  background: var(--pro-bg);
+  color: var(--pro);
+  border: 1px solid rgba(124, 58, 237, 0.2);
+}
+
+.plan-theme.free .plan-head {
+  background: var(--free-bg);
+  border-bottom-color: rgba(37, 99, 235, 0.15);
+}
+.plan-theme.pro .plan-head {
+  background: var(--pro-bg);
+  border-bottom-color: rgba(124, 58, 237, 0.15);
+}
+.plan-theme.enterprise .plan-head {
+  background: var(--ent-bg);
+  border-bottom-color: rgba(157, 23, 77, 0.15);
+}
+
+.comparison {
+  margin-top: 18px;
+}
+
+.table-wrap {
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 720px;
+}
+
+th,
+td {
+  padding: 12px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 13px;
+}
+
+th {
+  background: #f1f5f9;
+  font-weight: 600;
+}
+
+tr:last-child td {
+  border-bottom: none;
+}
+
+.faq {
+  margin: 18px 0 40px;
+}
+
+.faq-item {
+  padding: 14px 16px;
+}
+
+.faq-q {
+  font-weight: 600;
+}
+
+.faq-a {
+  color: var(--muted);
+  margin-top: 6px;
+}
+

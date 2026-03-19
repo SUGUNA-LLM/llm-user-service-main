@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fintax — Pricing</title>
+    <link rel="stylesheet" href="./css/main.css" />
+    <link rel="stylesheet" href="./css/pricing.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="brand">
+            <div class="brand-badge" aria-hidden="true">F</div>
+            <div>
+              <div style="line-height:1.1">Fintax</div>
+              <div class="muted" style="font-size:12px">Tax & GST AI Assistant</div>
+            </div>
+          </div>
+          <nav class="nav" aria-label="Primary navigation">
+            <a href="./index.html">Chat</a>
+            <a href="./subscription.html">Subscription</a>
+            <a href="./pricing.html" aria-current="page">Pricing</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="container">
+        <section class="pricing-hero">
+          <h1 class="h1">Simple, transparent pricing</h1>
+          <div class="pricing-subtitle">
+            Same model as Claude and ChatGPT — pay for what you use.
+          </div>
+          <div id="loginCta" class="card card-pad" style="margin-top:14px">
+            <div class="stack" style="gap:8px">
+              <div><strong>Login required</strong></div>
+              <div class="muted">To upgrade your plan, please login first (JWT stored in localStorage as <span class="mono">fintax_token</span>).</div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <a class="btn btn-primary" href="./index.html" aria-label="Go to chat">Go to chat →</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="grid grid-3" id="plansGrid" aria-label="Plans" style="margin-top:14px">
+          <div class="card card-pad muted">Loading plans…</div>
+        </section>
+
+        <section class="comparison">
+          <h2 class="h2">Compare plans</h2>
+          <div class="muted" style="margin-top:6px">All limits reset — daily at midnight, monthly on the 1st.</div>
+          <div class="table-wrap" style="margin-top:12px">
+            <table aria-label="Plan comparison table">
+              <thead>
+                <tr>
+                  <th>Feature</th>
+                  <th>Free</th>
+                  <th>Pro</th>
+                  <th>Enterprise</th>
+                </tr>
+              </thead>
+              <tbody id="comparisonBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="faq">
+          <h2 class="h2">FAQ</h2>
+          <div class="grid" style="margin-top:12px">
+            <div class="card faq-item">
+              <div class="faq-q">Will my unused questions carry over to tomorrow?</div>
+              <div class="faq-a">No. Like Claude Free and ChatGPT Free, unused daily questions expire at midnight. Fresh limit next day.</div>
+            </div>
+            <div class="card faq-item">
+              <div class="faq-q">What happens when my token budget runs out?</div>
+              <div class="faq-a">Your next question will be blocked until the 1st of next month when it resets. Your current answer always completes — we never cut it mid-way.</div>
+            </div>
+            <div class="card faq-item">
+              <div class="faq-q">Can I downgrade from Pro to Free?</div>
+              <div class="faq-a">Yes, anytime. Your history will be retained for 30 days after downgrade.</div>
+            </div>
+            <div class="card faq-item">
+              <div class="faq-q">Is payment secure?</div>
+              <div class="faq-a">Yes. We use Razorpay (same as Swiggy, Zomato). We never store your card details.</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module">
+      import { initPricingPage } from "./js/pricing.js";
+      initPricingPage();
+    </script>
+  </body>
+</html>
+

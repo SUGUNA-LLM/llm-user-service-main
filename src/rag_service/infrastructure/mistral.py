@@ -71,7 +71,13 @@ def _compute_backoff_delay(attempt: int, resp: requests.Response | None) -> floa
     return min(delay + jitter, float(MAX_RETRY_DELAY))
 
 
-def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int = 120) -> Dict[str, Any]:
+def call_mistral_chat(
+    prompt_text: str,
+    api_key: str,
+    model: str,
+    timeout: int = 120,
+    max_output_tokens: int | None = None,
+) -> Dict[str, Any]:
     """Call MISTRAL API with the given prompt."""
     if not api_key:
         raise HTTPException(
@@ -214,9 +220,13 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # KEY FIX: compute with MAX_MODEL_TOKENS=32,000 so available_tokens doesn't collapse to near-zero.
     approx_prompt_tokens = len(prompt_text) // 4
     available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
+    effective_max_output_tokens = int(max_output_tokens) if max_output_tokens else MAX_OUTPUT_TOKENS
+    if effective_max_output_tokens < 0:
+        effective_max_output_tokens = MAX_OUTPUT_TOKENS
+
     max_tokens = max(
         MIN_OUTPUT_TOKENS,
-        min(MAX_OUTPUT_TOKENS, available_tokens, MODEL_MAX_OUTPUT_TOKENS),
+        min(effective_max_output_tokens, available_tokens, MODEL_MAX_OUTPUT_TOKENS),
     )
     if max_tokens <= 0:
         max_tokens = MIN_OUTPUT_TOKENS

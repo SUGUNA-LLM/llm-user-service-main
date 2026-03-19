@@ -22,10 +22,10 @@ from src.rag_service.infrastructure.prompt_templates import (
 )
 logger = logging.getLogger("fintax")
 
-# Context limits (enterprise-safe defaults)
-MAX_CONTEXT_CHARS = 5000
-MAX_CHUNKS_FOR_CONTEXT = 5
-MAX_CHUNK_CHARS = 1000
+# Context limits (defaults; may be overridden per tier at runtime)
+DEFAULT_MAX_CONTEXT_CHARS = 5000
+DEFAULT_MAX_CHUNKS_FOR_CONTEXT = 5
+DEFAULT_MAX_CHUNK_CHARS = 1000
 
 
 def _detect_category_safe(question: str) -> str:
@@ -65,9 +65,10 @@ def _is_truncation_suspected(text: str) -> bool:
     return False
 
 class ChatService:
-    def __init__(self, db: Session, embedding_model=None):
+    def __init__(self, db: Session, embedding_model=None, tier_config: Optional[Dict[str, Any]] = None):
         self.db = db
         self.embedding_model = embedding_model
+        self.tier_config = tier_config or {}
 
     async def process_chat(
         self,
@@ -215,6 +216,11 @@ class ChatService:
             # ChatMessage creation failure should not break the main chat flow
             logger.warning(f"ChatMessage creation failed: {e}", exc_info=True)
 
+        usage = (answer_data.get("usage") or {}) if isinstance(answer_data, dict) else {}
+        total_tokens = int(usage.get("total_tokens") or 0) if isinstance(usage, dict) else 0
+        prompt_tokens = int(usage.get("prompt_tokens") or 0) if isinstance(usage, dict) else 0
+        completion_tokens = int(usage.get("completion_tokens") or 0) if isinstance(usage, dict) else 0
+
         return {
             "answer": answer_data["answer"],
             "reply": answer_data["answer"],  # Frontend compatibility
@@ -227,6 +233,10 @@ class ChatService:
             "session_id": payload.session_id,
             # Return the detected category so UI can show correct badge immediately
             "category": payload.category,
+            # Subscription usage tracking (used by API layer for atomic counters)
+            "tokens_used": total_tokens,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
@@ -409,18 +419,26 @@ class ChatService:
 
         context_parts = []
         current_len = 0
-        max_chars = MAX_CONTEXT_CHARS
+        max_chars = int(self.tier_config.get("max_context_chars") or DEFAULT_MAX_CONTEXT_CHARS)
+        max_chunks_for_context = int(self.tier_config.get("max_chunks") or DEFAULT_MAX_CHUNKS_FOR_CONTEXT)
+        max_chunk_chars = int(self.tier_config.get("max_chunk_chars") or DEFAULT_MAX_CHUNK_CHARS)
+        if max_chars <= 0:
+            max_chars = DEFAULT_MAX_CONTEXT_CHARS
+        if max_chunks_for_context <= 0:
+            max_chunks_for_context = DEFAULT_MAX_CHUNKS_FOR_CONTEXT
+        if max_chunk_chars <= 0:
+            max_chunk_chars = DEFAULT_MAX_CHUNK_CHARS
 
         for idx, c in enumerate(chunks):
-            if idx >= MAX_CHUNKS_FOR_CONTEXT:
+            if idx >= max_chunks_for_context:
                 break
 
             text = (c.get("text") or "").strip()
             if not text:
                 continue
 
-            if len(text) > MAX_CHUNK_CHARS:
-                text = text[:MAX_CHUNK_CHARS]
+            if len(text) > max_chunk_chars:
+                text = text[:max_chunk_chars]
 
             meta = c.get("metadata", {}) or {}
             source = meta.get("source", "unknown")
@@ -456,12 +474,20 @@ class ChatService:
         llm_model = settings.MISTRAL_MODEL
         usage = {}
         
+        max_output_tokens = None
+        try:
+            mot = self.tier_config.get("max_output_tokens")
+            max_output_tokens = int(mot) if mot else None
+        except Exception:
+            max_output_tokens = None
+
         if settings.MISTRAL_ENABLED:
             try:
                 response = call_mistral_chat(
                     prompt, 
                     settings.MISTRAL_API_KEY, 
-                    llm_model
+                    llm_model,
+                    max_output_tokens=max_output_tokens,
                 )
                 raw = response.get("content", "")
                 answer = clean_markdown_formatting(raw)
@@ -477,6 +503,7 @@ class ChatService:
                             continue_prompt,
                             settings.MISTRAL_API_KEY,
                             llm_model,
+                            max_output_tokens=max_output_tokens,
                         )
                         cont_raw = cont_response.get("content", "")
                         cont_answer = clean_markdown_formatting(cont_raw)

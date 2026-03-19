@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from sentence_transformers import SentenceTransformer
 from typing import Optional
 
@@ -16,6 +17,7 @@ from src.db_service import crud, models
 from src.shared import schemas
 from src.shared.security import get_current_user_email
 from src.chat_service.application.chat_service import ChatService
+from src.subscription_service.constants import TIER_CONFIG
 
 logger = logging.getLogger("fintax")
 
@@ -67,6 +69,20 @@ async def chat(
         user_id = current_user_id
         session_id_from_frontend = payload.get("session_id") or None
 
+        # Subscription tier config (used for enterprise-only features like larger context/chunks/output tokens).
+        # Safe fallback to free if DB value is missing/invalid.
+        tier_cfg = TIER_CONFIG["free"]
+        try:
+            plan_row = db.execute(
+                text("SELECT subscription FROM users WHERE email = :email LIMIT 1"),
+                {"email": current_user_id},
+            ).fetchone()
+            plan = (plan_row[0] if plan_row else None) or "free"
+            plan = str(plan).strip().lower()
+            tier_cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+        except Exception as _e:
+            tier_cfg = TIER_CONFIG["free"]
+
         query_create = schemas.QueryCreate(
             query_text=question,
             language=payload.get("language"),
@@ -75,7 +91,7 @@ async def chat(
             user_id=user_id,
         )
         
-        service = ChatService(db, embedding_model)
+        service = ChatService(db, embedding_model, tier_config=dict(tier_cfg))
         result = await service.process_chat(
             payload=query_create,
             reranking_enabled=reranking_enabled,
@@ -84,6 +100,60 @@ async def chat(
             hybrid_retrieval_enabled=hybrid_retrieval_enabled,
             query_expansion_enabled=True # Default for chat endpoint
         )
+
+        # -------------------------------------------------------------
+        # Subscription usage tracking (atomic SQL update, no race)
+        # -------------------------------------------------------------
+        try:
+            # Map authenticated email -> users.id
+            user_row = db.execute(
+                text("SELECT id FROM users WHERE email = :email LIMIT 1"),
+                {"email": current_user_id},
+            ).fetchone()
+            if user_row and user_row[0] is not None:
+                user_db_id = int(user_row[0])
+                tokens_used = int(result.get("tokens_used") or 0)
+                prompt_tokens = int(result.get("prompt_tokens") or 0)
+                completion_tokens = int(result.get("completion_tokens") or 0)
+
+                # 1) Always commit the atomic counters increment (so Today updates even if token_usage fails).
+                db.execute(
+                    text(
+                        """
+                        UPDATE users
+                        SET
+                          req_used_today = req_used_today + 1,
+                          token_used_month = token_used_month + :tokens_used
+                        WHERE id = :user_id
+                        """
+                    ),
+                    {"user_id": user_db_id, "tokens_used": tokens_used},
+                )
+                db.commit()
+
+                # 2) Best-effort token_usage upsert (may fail if UNIQUE(user_id,date) missing).
+                try:
+                    db.execute(
+                        text(
+                            """
+                            INSERT INTO token_usage (user_id, date, requests, tokens_in, tokens_out, cost_paise)
+                            VALUES (:user_id, CURRENT_DATE, 1, :tokens_in, :tokens_out, 0)
+                            ON CONFLICT (user_id, date) DO UPDATE SET
+                              requests   = token_usage.requests + 1,
+                              tokens_in  = token_usage.tokens_in + EXCLUDED.tokens_in,
+                              tokens_out = token_usage.tokens_out + EXCLUDED.tokens_out
+                            """
+                        ),
+                        {"user_id": user_db_id, "tokens_in": prompt_tokens, "tokens_out": completion_tokens},
+                    )
+                    db.commit()
+                except Exception as ledger_e:
+                    db.rollback()
+                    logger.warning("Token usage ledger upsert failed: %s", ledger_e, exc_info=True)
+        except Exception as track_e:
+            db.rollback()
+            # Never block the chat response if tracking fails; log and continue.
+            logger.warning("Subscription usage tracking failed: %s", track_e, exc_info=True)
         
         # Return format expected by frontend (session_id from active session)
         return {
@@ -98,6 +168,8 @@ async def chat(
             "message_id": result.get("message_id"),
             "session_id": result.get("session_id"),
             "category": result.get("category"),
+            # Pass through usage fields for UI if needed
+            "tokens_used": result.get("tokens_used", 0),
         }
 
     except HTTPException:

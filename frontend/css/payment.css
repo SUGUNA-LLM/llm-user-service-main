@@ -1,0 +1,115 @@
+.payment-layout {
+  padding: 20px 0 40px;
+}
+
+.payment-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 1024px) {
+  .payment-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.summary-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.summary-line strong {
+  color: var(--text);
+}
+
+.divider {
+  height: 1px;
+  background: var(--border);
+  margin: 12px 0;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+input {
+  width: 100%;
+  padding: 12px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  outline: none;
+  font-family: inherit;
+  transition: all 0.2s ease;
+}
+
+input:focus {
+  box-shadow: var(--focus);
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.gateway-note {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.state-card {
+  padding: 18px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.state-title {
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.state-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.demo-cards {
+  margin-top: 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(100, 116, 139, 0.45);
+  padding: 12px;
+  background: #fbfdff;
+}
+
+.demo-cards .mono {
+  font-size: 12px;
+}
+
