@@ -385,10 +385,23 @@ from typing import Optional
 # ROOT UI — login first, then chat
 # -------------------------------------------------
 @app.get("/")
-def root_redirect(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
-    """Root URL: send to login if not authenticated, else to /chat."""
+def root_redirect(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Optional[str] = Depends(get_current_user_from_cookie)
+):
+    """Root URL: send to login if not authenticated, else to onboarding or chat."""
     if not user:
         return RedirectResponse(url="/api/auth/login", status_code=302)
+    
+    # Check onboarding status
+    from src.auth_service.infrastructure.models import UserModel
+    user_data = db.query(UserModel).filter(UserModel.email == user).first()
+    
+    if user_data and not user_data.profession:
+        # New user -> Onboarding
+        return RedirectResponse(url="/onboarding/welcome", status_code=302)
+        
     return RedirectResponse(url="/chat", status_code=302)
 
 
@@ -398,14 +411,21 @@ def home(
     db: Session = Depends(get_db),
     user: Optional[str] = Depends(get_current_user_from_cookie),
 ):
-    """Serve the main dashboard UI. Requires login."""
+    """Serve the main dashboard UI. Requires login and onboarding."""
     if not user:
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
     from src.auth_service.infrastructure.models import UserModel
-
     user_data = db.query(UserModel).filter(UserModel.email == user).first()
-    name = user_data.full_name if (user_data and getattr(user_data, "full_name", None)) else "User"
+    
+    if not user_data:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+        
+    # Force onboarding if incomplete
+    if not user_data.profession:
+        return RedirectResponse(url="/onboarding/welcome", status_code=302)
+
+    name = user_data.full_name if getattr(user_data, "full_name", None) else "User"
 
     return templates.TemplateResponse(
         "index.html",

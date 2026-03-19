@@ -61,6 +61,10 @@ def get_welcome_page(
     if not user:
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
+    # If already onboarded, send to /chat
+    if user.profession:
+        return RedirectResponse(url="/chat", status_code=302)
+
     return templates.TemplateResponse("welcome.html", {"request": request, "user_id": user.id})
 
 
