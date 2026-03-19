@@ -1,10 +1,19 @@
-from sqlalchemy import Column, Integer, String, Text, TIMESTAMP, JSON, ARRAY, Boolean, DateTime, Enum, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Text, TIMESTAMP, JSON, ARRAY, Boolean, DateTime, Enum, ForeignKey, UniqueConstraint, event
 from sqlalchemy.sql import func
 from pgvector.sqlalchemy import Vector
 from .database import Base
 import enum
+import hashlib
+
+# ============================================================================
+# DEPRECATED MODELS (Archival Only)
+ # ============================================================================
 
 class DocumentChunk(Base):
+    """
+    DEPRECATED: Use DocsChunk or BookChunk instead.
+    Retained for legacy data access only.
+    """
     __tablename__ = "document_chunks"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -145,7 +154,8 @@ class QueryResponse(Base):
     response_text = Column(Text, nullable=False)
 
     # Retrieval / timing / model metadata
-    retrieved_context_ids = Column(ARRAY(Integer), nullable=True)
+    # Unified IDs: ["docs_123", "book_456"]
+    retrieved_context_ids = Column(ARRAY(String), nullable=True)
     llm_model = Column(String(100), nullable=True)
     latency_ms = Column(Integer, nullable=True)
 
@@ -170,3 +180,41 @@ class Session(Base):
     created_at = Column(TIMESTAMP, server_default=func.now())
     last_activity_at = Column(TIMESTAMP, server_default=func.now())
     query_count = Column(Integer, default=0, nullable=False)
+
+
+# ============================================================================
+# UNIFIED RAG MODELS (Current Source of Truth)
+# ============================================================================
+
+class DocsChunk(Base):
+    """Chunks from general documents (PDF, CSV, etc.)."""
+    __tablename__ = "docs_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    chunk_text = Column(Text, nullable=False)
+    embedding = Column(Vector(384))  # Dimension should match EXPECTED_EMBEDDING_DIM
+    fts_vector = Column(Text, info={"skip_autogenerate": True}) # Handled by PostgreSQL FTS
+    chunk_metadata = Column(JSON, nullable=True)
+    created_at = Column(TIMESTAMP, server_default=func.now())
+    chunk_hash = Column(String(64), index=True, nullable=True)  # SHA-256 hash for deduplication
+    file_hash = Column(String(200), nullable=True)
+    domain = Column(String(100))
+    sub_domain = Column(String(100))
+    source_file = Column(String(1000))
+    chunk_index = Column(Integer)
+
+
+class BookChunk(Base):
+    """Chunks from archival books."""
+    __tablename__ = "book_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    chunk_text = Column(Text, nullable=False)
+    embedding = Column(Vector(384))
+    fts_vector = Column(Text, info={"skip_autogenerate": True})
+    chunk_metadata = Column(JSON, nullable=True)
+    created_at = Column(TIMESTAMP, server_default=func.now())
+    chunk_hash = Column(String(64), index=True, nullable=True)
+    file_hash = Column(String(200), nullable=True)
+    source_file = Column(String(1000))
+    chunk_number = Column(Integer)

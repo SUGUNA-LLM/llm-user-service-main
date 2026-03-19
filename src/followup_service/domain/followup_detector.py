@@ -29,6 +29,15 @@ class FollowupDetector:
         "difference", "limit", "exemption", "penalty",
         "requirement", "rule", "section"
     }
+    
+    # These should NOT trigger a follow-up on their own
+    FIRST_PERSON_PRONOUNS = {"i", "me", "my", "mine", "we", "us", "our", "ours"}
+
+    # Strong keywords that usually indicate a standalone query
+    STANDALONE_KEYWORDS = {
+        "gst", "gstr", "section", "income", "tax", "tds", "tcs", "itr", 
+        "deduction", "exemption", "audit", "compliance", "return"
+    }
 
     PHRASE_MARKERS = [
         "how does it work",
@@ -83,12 +92,12 @@ class FollowupDetector:
         # Tokenization fallback
         tokens = set(re.findall(r"\b\w+\b", question_lower))
 
-        # Context markers
-        if tokens.intersection(cls.CONTEXTUAL_MARKERS):
+        # Context markers (excluding first-person)
+        if tokens.intersection(cls.CONTEXTUAL_MARKERS - cls.FIRST_PERSON_PRONOUNS):
             return True
 
-        # Short question heuristic
-        if len(tokens) <= 3:
+        # Short question heuristic: Only if it lacks standalone keywords
+        if len(tokens) <= 3 and not tokens.intersection(cls.STANDALONE_KEYWORDS):
             return True
 
         return False

@@ -18,6 +18,40 @@ import logging
 logger_prompt = logging.getLogger("fintax")
 
 # --------------------------------------------------------------------
+# 🔹 RAG Configuration & Modularity
+# --------------------------------------------------------------------
+
+class RAGConfig:
+    """Central configuration for RAG guardrails and formatting."""
+    
+    @staticmethod
+    def get_global_guardrail(important_words: List[str] = None) -> str:
+        entities_clause = ""
+        if important_words:
+            entities = ", ".join([f"'{w}'" for w in important_words])
+            entities_clause = f" Specifically, if the context doesn't mention {entities}, trigger EXIT."
+
+        return (
+            "🛑 CRITICAL SYSTEM INSTRUCTION 🛑\n"
+            "1. SUPER STRICT RAG: You MUST answer ONLY using the provided KNOWLEDGE BASE CONTEXT.\n"
+            f"2. EARLY EXIT: If the 'KNOWLEDGE BASE CONTEXT' is empty, unrelated to the user's focus keywords{entities_clause}, "
+            "or does NOT contain a direct answer, you MUST reply ONLY with: 'The provided knowledge base does not contain the answer to this question.'\n"
+            "3. NO MENTION OF UNRELATED DATA: If you trigger the EARLY EXIT, do NOT mention what IS in the context. Just give the exit message and STOP.\n"
+            "4. NO HELPFULNESS OUTSIDE CONTEXT: Do not use pre-trained knowledge. If context is unrelated to the question, ignore it and EXIT.\n\n"
+        )
+
+    FORMAT_REQUIREMENTS = """
+RESPONSE FORMAT REQUIREMENTS:
+- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
+- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
+- Use bullet points with proper indentation (simple "- " prefix)
+- Organize content into sections with emoji headers
+- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
+- End with a conclusion section using 📌 emoji: "📌 Conclusion"
+- Make it visually appealing and easy to read
+"""
+
+# --------------------------------------------------------------------
 # 🔹 Helper Functions
 # --------------------------------------------------------------------
 
@@ -80,10 +114,6 @@ PROMPT_LIBRARY = [
         "template": (
             "You are a professional tax and accounting expert.\n"
             "Answer the question using clear, concise bullet points and cite any law sections if relevant.\n\n"
-            "GUIDELINES FOR ACCURACY:\n"
-            "1. PRIMARY SOURCE: Use the 'KNOWLEDGE BASE CONTEXT' if it contains the answer.\n"
-            "2. SECONDARY SOURCE: If the context is missing info, use your internal training, but STAY FACTUAL.\n"
-            "3. ANTI-HALLUCINATION: If you are not 100% sure about a fact (like a specific date or rate that changes often), state that you need more information rather than guessing.\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
             "{answer_format}\n\nAnswer:"
@@ -115,10 +145,6 @@ PROMPT_LIBRARY = [
         "required_fields": ["user_query", "retrieved_context"],
         "template": (
             "You are a senior Indian Tax, GST, and Compliance Advisor.\n\n"
-            "GUIDELINES FOR ACCURACY:\n"
-            "1. PRIMARY SOURCE: Use the 'KNOWLEDGE BASE CONTEXT' if it contains the answer.\n"
-            "2. SECONDARY SOURCE: If the context is missing info, use your internal training, but STAY FACTUAL.\n"
-            "3. ANTI-HALLUCINATION: If you are not 100% sure about a fact (like a specific date or rate that changes often), state that you need more information rather than guessing.\n\n"
             "KNOWLEDGE BASE CONTEXT:\n{retrieved_context}\n\n"
             "USER QUESTION:\n{user_query}\n\n"
             "{template_ids_note}"
@@ -136,8 +162,6 @@ PROMPT_LIBRARY = [
             "7. DO NOT use dashes (-) as bullets.\n"
             "8. DO NOT show any citations or source IDs: no [Source], no 'Source: ID 4795', no '(ID 4792)', no chunk IDs. Answer in plain content only.\n"
             "9. DO NOT use markdown tables (with |). Use bullet points • for lists, comparisons, or term definitions.\n\n"
-            "If context does not contain answer, you may use your internal knowledge IF AND ONLY IF you are certain of the facts. Otherwise, write:\n"
-            "\"Information not available in the provided knowledge base.\"\n\n"
             "Now produce the final formatted answer."
         ),
         "default_params": {
@@ -1080,7 +1104,10 @@ def get_prompt(template_id: str, **kwargs) -> str:
                     logger_prompt.debug("Log write failed in get_prompt: %s", e)
                 # #endregion
                 try:
-                    result = tpl["template"].format(**params)
+                    important_words = params.get("important_words", [])
+                    global_guardrail = RAGConfig.get_global_guardrail(important_words)
+                    
+                    result = global_guardrail + tpl["template"].format(**params)
                     if template_id == "computation":
                         logger_prompt.debug("Computation prompt formatted: %s chars", len(result))
                 except KeyError as e:
@@ -1204,25 +1231,14 @@ def _build_general_prompt(context, question, examples_count, require_chain_of_th
             "- DIRECT: Give a clear and direct answer without showing system information like 'integration mode' or 'sources used'"
         )
     else:
-        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
-    
-    format_instructions = """
-RESPONSE FORMAT REQUIREMENTS:
-- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
-- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
-- Use bullet points with proper indentation (simple "- " prefix)
-- Organize content into sections with emoji headers
-- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
-- End with a conclusion section using 📌 emoji: "📌 Conclusion"
-- Make it visually appealing and easy to read
-"""
+        kb_instructions = "\n\nNO KNOWLEDGE BASE CONTEXT AVAILABLE.\n"
     
     return (
         f"🧾 General Tax Assistant Prompt\n\n"
         f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
         f"USER QUESTION:\n{question}{example}\n\n"
         f"Instructions:\n{bullet_list(['Use context', 'Be concise', 'Cite sections', 'State uncertainty'])}"
-        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+        f"{kb_instructions}{RAGConfig.FORMAT_REQUIREMENTS}{cot}\n\nAnswer:"
     )
 
 
@@ -1235,17 +1251,6 @@ def _build_gst_prompt(context, question, examples_count, require_chain_of_though
         if examples_count else ""
     )
     
-    format_instructions = """
-RESPONSE FORMAT REQUIREMENTS:
-- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
-- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
-- Use bullet points with proper indentation (simple "- " prefix)
-- Organize content into sections with emoji headers
-- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
-- End with a conclusion section using 📌 emoji: "📌 Conclusion"
-- Make it visually appealing and easy to read
-"""
-    
     has_kb_context = context and context.strip() and not context.startswith("No specific context")
     
     if has_kb_context:
@@ -1257,14 +1262,14 @@ RESPONSE FORMAT REQUIREMENTS:
             "- Give a clear and direct answer without showing system information"
         )
     else:
-        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal GST knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+        kb_instructions = "\n\nNO KNOWLEDGE BASE CONTEXT AVAILABLE.\n"
     
     return (
         f"💰 GST Expert Prompt\n\n"
         f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
         f"USER QUESTION:\n{question}{example}\n\n"
         f"Instructions:\n{numbered_list(['Refer CGST/IGST sections', 'Mention rates', 'Discuss ITC', 'Be concise'])}"
-        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+        f"{kb_instructions}{RAGConfig.FORMAT_REQUIREMENTS}{cot}\n\nAnswer:"
     )
 
 
@@ -1288,25 +1293,14 @@ def _build_income_tax_prompt(context, question, examples_count, require_chain_of
             "- Give a clear and direct answer without showing system information"
         )
     else:
-        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal Income Tax knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
-    
-    format_instructions = """
-RESPONSE FORMAT REQUIREMENTS:
-- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
-- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
-- Use bullet points with proper indentation (simple "- " prefix)
-- Organize content into sections with emoji headers
-- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
-- End with a conclusion section using 📌 emoji: "📌 Conclusion"
-- Make it visually appealing and easy to read
-"""
+        kb_instructions = "\n\nNO KNOWLEDGE BASE CONTEXT AVAILABLE.\n"
     
     return (
         f"💼 Income Tax Expert Prompt\n\n"
         f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
         f"USER QUESTION:\n{question}{example}\n\n"
         f"Instructions:\n{numbered_list(['Cite Income Tax Act sections', 'Show conditions', 'Include computation', 'Use legal tone'])}"
-        f"{kb_instructions}{format_instructions}{cot}\n\nAnswer:"
+        f"{kb_instructions}{RAGConfig.FORMAT_REQUIREMENTS}{cot}\n\nAnswer:"
     )
 
 
@@ -1315,17 +1309,6 @@ def _build_calculation_prompt(context, question, examples_count, require_chain_o
         "\n\nExample:\nQuestion: GST on ₹10,000 @18%?\nAnswer: ₹1,800 GST, Total ₹11,800."
         if examples_count else ""
     )
-    
-    format_instructions = """
-RESPONSE FORMAT REQUIREMENTS:
-- Use emojis to enhance readability: ✅ for definitions/points, 📌 for conclusions, 🔍 for key points, 📋 for lists
-- Start with a clear title/heading using ✅ emoji: "✅ [Title]"
-- Use bullet points with proper indentation (simple "- " prefix)
-- Organize content into sections with emoji headers
-- Use clean formatting: no unwanted symbols, no markdown code blocks, no LaTeX
-- End with a conclusion section using 📌 emoji: "📌 Conclusion"
-- Make it visually appealing and easy to read
-"""
     
     has_kb_context = context and context.strip() and not context.startswith("No specific context")
     
@@ -1338,14 +1321,14 @@ RESPONSE FORMAT REQUIREMENTS:
             "- Give a clear and direct answer without showing system information"
         )
     else:
-        kb_instructions = "\n\nINSTRUCTIONS:\n- Answer using your internal calculation knowledge\n- DO NOT apologize or mention 'knowledge base not found'\n- Provide a complete and confident answer"
+        kb_instructions = "\n\nNO KNOWLEDGE BASE CONTEXT AVAILABLE.\n"
     
     return (
         f"🧮 Tax Calculation Expert Prompt\n\n"
         f"KNOWLEDGE BASE CONTEXT (from uploaded documents):\n{context}\n\n"
         f"USER QUESTION:\n{question}{example}\n\n"
         f"Instructions:\n{numbered_list(['Identify inputs', 'Apply formula', 'Show steps', 'Give final result'])}"
-        f"{kb_instructions}{format_instructions}\n\nAnswer:"
+        f"{kb_instructions}{RAGConfig.FORMAT_REQUIREMENTS}\n\nAnswer:"
     )
 
 

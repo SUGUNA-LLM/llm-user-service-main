@@ -35,173 +35,278 @@ class SearchResult(TypedDict):
 
 
 # --------------------------------------------------
+# --------------------------------------------------
 # 🔹 Sparse Search (PostgreSQL FTS)
 # --------------------------------------------------
 def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchResult]:
     """
-    Run keyword search using PostgreSQL Full Text Search.
-    Uses 'plainto_tsquery' for simple natural language queries.
+    Keyword search using websearch_to_tsquery across balance tables.
+    Normalization: score = rank / (rank + 1)
     """
-    logger.info(f"🔍 Running sparse search (FTS) with k={k}")
+    if not query or query.strip() == "":
+        return []
+
+    logger.info(f"🔍 Sparse search (FTS) k={k}: '{query}'")
     
-    # query_str needs to be cleaned for SQL if needed, but websearch_to_tsquery handles most cases
+    # Balanced fetch: query each table for top-k then combine
     sql = text("""
-        SELECT id, chunk_text, metadata as chunk_metadata,
-               ts_rank_cd(search_vector, websearch_to_tsquery('english', :query)) AS score
-        FROM document_chunks
-        WHERE search_vector @@ websearch_to_tsquery('english', :query)
-        ORDER BY score DESC
+        WITH docs_res AS (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
+                   ts_rank(fts_vector, websearch_to_tsquery(:query)) as raw_rank
+            FROM docs_chunks
+            WHERE fts_vector @@ websearch_to_tsquery(:query)
+              AND websearch_to_tsquery(:query) IS NOT NULL
+            ORDER BY raw_rank DESC
+            LIMIT :k
+        ),
+        book_res AS (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
+                   ts_rank(fts_vector, websearch_to_tsquery(:query)) as raw_rank
+            FROM book_chunks
+            WHERE fts_vector @@ websearch_to_tsquery(:query)
+              AND websearch_to_tsquery(:query) IS NOT NULL
+            ORDER BY raw_rank DESC
+            LIMIT :k
+        )
+        SELECT * FROM (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, raw_rank, 'docs' as source FROM docs_res
+            UNION ALL
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, raw_rank, 'book' as source FROM book_res
+        ) combined
+        ORDER BY raw_rank DESC
         LIMIT :k
     """)
 
     try:
+        # DB-level timeout guard
+        db.execute(text("SET statement_timeout = '2s'"))
         rows = db.execute(sql, {"query": query, "k": k}).fetchall()
     except Exception as e:
-        logger.error(f"❌ Sparse search error: {e}", exc_info=True)
+        logger.error(f"❌ Sparse search error: {e}")
         db.rollback()
-        raise
-
-    logger.info(f"📊 Sparse search returned {len(rows)} rows")
+        return []
 
     results: List[SearchResult] = []
     for r in rows:
+        # Standardized Sparse Normalization: rank / (rank + 1)
+        rank = float(r.raw_rank or 0)
+        norm_score = rank / (rank + 1) if rank > 0 else 0
+        
         results.append({
             "doc": {
-                "id": r.id,
+                "id": f"{r.source}_{r.id}",
                 "content": str(r.chunk_text or ""),
                 "text": str(r.chunk_text or ""),
-                "metadata": dict(r.chunk_metadata) if r.chunk_metadata else {},
+                "metadata": {
+                    **(dict(r.chunk_metadata) if r.chunk_metadata else {}),
+                    "domain": r.domain,
+                    "source_file": r.source_file,
+                    "chunk_hash": r.chunk_hash,
+                    "source": r.source
+                },
             },
-            "score": float(r.score),
+            "score": norm_score,
             "type": "sparse",
         })
+        
+    logger.info(f"FTS Query: {query}, Results: {len(results)}")
     return results
 
 
 # --------------------------------------------------
-# 🔹 Dense Search
+# 🔹 Dense Search (pgvector)
 # --------------------------------------------------
 def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5) -> List[SearchResult]:
-    logger.info(f"🔍 Running dense search with k={k}")
-    # Format embedding as string for SQL vector
+    """
+    Vector search using Cosine Distance (<=>).
+    Normalization: score = 1 / (1 + distance)
+    """
+    logger.info(f"🔍 Dense search (Vector) k={k}")
     emb_str = "[" + ",".join(str(float(x)) for x in query_embedding) + "]"
 
     sql = text("""
-        SELECT id, chunk_text, metadata as chunk_metadata,
-               1 - (embedding <=> (:emb)::vector) AS score
-        FROM document_chunks
-        WHERE embedding IS NOT NULL
-        ORDER BY embedding <=> (:emb)::vector
+        WITH docs_res AS (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
+                   embedding <=> (:emb)::vector as distance
+            FROM docs_chunks
+            WHERE embedding IS NOT NULL
+            ORDER BY distance ASC
+            LIMIT :k
+        ),
+        book_res AS (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
+                   embedding <=> (:emb)::vector as distance
+            FROM book_chunks
+            WHERE embedding IS NOT NULL
+            ORDER BY distance ASC
+            LIMIT :k
+        )
+        SELECT * FROM (
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, distance, 'docs' as source FROM docs_res
+            UNION ALL
+            SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, distance, 'book' as source FROM book_res
+        ) combined
+        ORDER BY distance ASC
         LIMIT :k
     """)
 
     try:
+        db.execute(text("SET statement_timeout = '2s'"))
         rows = db.execute(sql, {"emb": emb_str, "k": k}).fetchall()
     except Exception as e:
-        logger.error(f"❌ Dense search error: {e}", exc_info=True)
+        logger.error(f"❌ Dense search error: {e}")
         db.rollback()
-        raise
-
-    logger.info(f"📊 Dense search returned {len(rows)} rows")
+        return []
 
     results: List[SearchResult] = []
     for r in rows:
+        # Normalization: 1 / (1 + distance)
+        dist = float(r.distance or 0)
+        norm_score = 1 / (1 + dist)
+        
         results.append({
             "doc": {
-                "id": r.id,
+                "id": f"{r.source}_{r.id}",
                 "content": str(r.chunk_text or ""),
                 "text": str(r.chunk_text or ""),
-                "metadata": dict(r.chunk_metadata) if r.chunk_metadata else {},
+                "metadata": {
+                    **(dict(r.chunk_metadata) if r.chunk_metadata else {}),
+                    "domain": r.domain,
+                    "source_file": r.source_file,
+                    "chunk_hash": r.chunk_hash,
+                    "source": r.source
+                },
             },
-            "score": float(r.score),
+            "score": norm_score,
             "type": "dense",
         })
     return results
 
 
 # --------------------------------------------------
-# 🔹 Normalize
-# --------------------------------------------------
-def _normalize(scores: List[float]) -> List[float]:
-    if not scores:
-        return []
-    if not NUMPY_AVAILABLE:
-        if len(scores) == 1:
-            return [1.0]
-        min_s, max_s = min(scores), max(scores)
-        if max_s - min_s < 1e-9:
-            return [1.0] * len(scores)
-        return [(s - min_s) / (max_s - min_s) for s in scores]
-    
-    # Use numpy if available
-    arr = np.array(scores)
-    if arr.max() - arr.min() < 1e-9:
-        return [1.0] * len(arr)
-    # Convert numpy array calc to list explicitly
-    return cast(List[float], ((arr - arr.min()) / (arr.max() - arr.min())).tolist())
-
-
-# --------------------------------------------------
 # 🔹 Hybrid Retrieval
 # --------------------------------------------------
+def get_threshold(top_score: float) -> float:
+    """Dynamic threshold based on top score to balance precision and recall."""
+    if top_score >= 0.75:
+        return 0.25   # Very strong match -> be strict
+    elif top_score >= 0.50:
+        return 0.18   # Medium -> balanced
+    elif top_score >= 0.30:
+        return 0.12   # Weak -> allow more
+    else:
+        return 0.15   # Increased from 0.08 to be more aggressive against noise
+
 def hybrid_retrieve(
     db: Session,
     query: str,
     query_embedding: List[float],
-    sparse_retriever: Any = None, # Kept for backward compatibility but ignored
+    sparse_retriever: Any = None, 
     k: int = 5,
-    weight_dense: float = 0.6,
-    weight_sparse: float = 0.4,
+    weight_dense: float = 0.7,
+    weight_sparse: float = 0.3,
 ) -> List[SearchResult]:
+    """
+    Hybrid search combining Dense (0.7) and Sparse (0.3).
+    Deduplication via chunk_hash. Safe fallbacks and thresholding included.
+    """
+    logger.info(f"🚀 Starting Hybrid Retrieval: '{query}'")
     
-    dense = dense_search_pgvector(db, query_embedding, k * 2)
+    dense_results = dense_search_pgvector(db, query_embedding, k * 2)
+    sparse_results = sparse_search_postgres(db, query, k * 2)
 
-    sparse: List[SearchResult] = []
-    try:
-        sparse = sparse_search_postgres(db, query, k * 2)
-        logger.info(f"🔍 Sparse search returned {len(sparse)}")
-    except Exception as e:
-        logger.warning(f"Sparse retrieval failed: {e}")
+    # Combine results
+    combined_map: Dict[str, SearchResult] = {}
 
-    if not sparse:
-        logger.info("⚠️ Using dense-only fallback")
-        # Use manual slicing to satisfy some linter versions
-        return [dense[i] for i in range(min(len(dense), k))]
+    # Merge Dense
+    for r in dense_results:
+        uid = r["doc"]["id"]
+        combined_map[uid] = {
+            "doc": r["doc"],
+            "dense_score": r["score"],
+            "sparse_score": 0.0,
+            "type": "hybrid"
+        }
 
-    d_scores = _normalize([r["score"] for r in dense])
-    s_scores = _normalize([r["score"] for r in sparse])
+    # Merge Sparse
+    for r in sparse_results:
+        uid = r["doc"]["id"]
+        if uid in combined_map:
+            combined_map[uid]["sparse_score"] = r["score"]
+        else:
+            combined_map[uid] = {
+                "doc": r["doc"],
+                "dense_score": 0.0,
+                "sparse_score": r["score"],
+                "type": "hybrid"
+            }
 
-    # Re-score and combine
-    combined: List[SearchResult] = []
+    # Calculate final scores and prepare list
+    raw_list: List[SearchResult] = []
+    top_score = 0.0
     
-    # Map dense results
-    for i, r in enumerate(dense):
-        new_res = r.copy()
-        new_res["score"] = d_scores[i] * weight_dense
-        combined.append(new_res)
-        
-    # Map sparse results
-    for i, r in enumerate(sparse):
-        new_res = r.copy()
-        new_res["score"] = s_scores[i] * weight_sparse
-        combined.append(new_res)
+    # First pass: find top score for dynamic thresholding
+    for uid, res in combined_map.items():
+        f_score = (weight_dense * res.get("dense_score", 0)) + (weight_sparse * res.get("sparse_score", 0))
+        res["score"] = f_score
+        if f_score > top_score:
+            top_score = f_score
+        raw_list.append(res)
 
-    # Sort descending by score
-    combined.sort(key=lambda x: x["score"], reverse=True)
-    
-    # Deduplicate by document ID
-    seen_ids = set()
-    unique_combined: List[SearchResult] = []
-    
-    for item in combined:
-        doc_id = item["doc"].get("id")
-        if doc_id is not None:
-             if doc_id in seen_ids:
-                 continue
-             seen_ids.add(doc_id)
-        
-        unique_combined.append(item)
+    # Determine dynamic threshold
+    threshold = get_threshold(top_score)
+    logger.info(f"Dynamic Threshold set to {threshold:.4f} (Top Score: {top_score:.4f})")
 
-    # Slice the result safely for linter
-    return [unique_combined[i] for i in range(min(len(unique_combined), k))]
+    # Second pass: apply threshold
+    final_list: List[SearchResult] = []
+    for res in raw_list:
+        if res["score"] >= threshold:
+            final_list.append(res)
+        else:
+            logger.debug(f"Filtering out low-relevance chunk {res['doc']['id']} with score {res['score']:.4f}")
+
+    # Content-based Deduplication using chunk_hash (SHA-256)
+    seen_hashes = set()
+    unique_results: List[SearchResult] = []
+    
+    # Sort first to keep highest scores during dedup
+    final_list.sort(key=lambda x: x["score"], reverse=True)
+    
+    for item in final_list:
+        chash = item["doc"]["metadata"].get("chunk_hash")
+        if chash:
+            if chash in seen_hashes:
+                continue
+            seen_hashes.add(chash)
+        else:
+            # Fallback to text hash if chunk_hash missing (safety)
+            from hashlib import sha256
+            txt_hash = sha256(item["doc"]["content"].encode()).hexdigest()
+            if txt_hash in seen_hashes:
+                continue
+            seen_hashes.add(txt_hash)
+            
+        unique_results.append(item)
+
+    # Final top-k
+    final_top_k = unique_results[:k]
+
+    # Structured logging for production observability
+    logger.info({
+        "event": "retrieval_metrics",
+        "query": query,
+        "dense_count": len(dense_results),
+        "sparse_count": len(sparse_results),
+        "unified_count": len(unique_results),
+        "top_ids": [r["doc"]["id"] for r in final_top_k[:3]],
+        "top_score": top_score,
+        "applied_threshold": threshold
+    })
+
+    # Fallback safety
+    if not final_top_k:
+        logger.warning(f"⚠️ No results met the dynamic threshold {threshold:.4f} for query: {query}. Returning empty list.")
+        return []
+
+    return final_top_k
 

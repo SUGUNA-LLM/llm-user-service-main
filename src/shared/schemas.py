@@ -45,7 +45,7 @@ class QueryOut(BaseModel):
 class ResponseCreate(BaseModel):
     query_id: int
     response_text: str
-    retrieved_context_ids: Optional[List[int]] = None
+    retrieved_context_ids: Optional[List[str]] = None
     llm_model: Optional[str] = None
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None

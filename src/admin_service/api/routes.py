@@ -189,25 +189,36 @@ def get_memory_from_db(db: Session = Depends(get_db)):
 @router.get("/monitoring/resources")
 def get_resources_info(db: Session = Depends(get_db)):
     """Get information about knowledge base resources."""
-    # Query the database for actual counts
-    total_chunks = db.query(models.DocumentChunk).count()
+    # Query the database for actual counts (aggregated from both tables)
+    docs_count = db.query(models.DocsChunk).count()
+    book_count = db.query(models.BookChunk).count()
+    total_chunks = docs_count + book_count
     
-    # Count files and types
-    file_counts = db.query(
-        models.DocumentChunk.file_type,
-        func.count(func.distinct(models.DocumentChunk.file_path))
-    ).group_by(models.DocumentChunk.file_type).all()
+    # Count files and types from both tables
+    docs_files = db.query(
+        models.DocsChunk.file_type,
+        func.count(func.distinct(models.DocsChunk.source_file))
+    ).group_by(models.DocsChunk.file_type).all()
     
-    file_types = {ftype: count for ftype, count in file_counts}
+    book_files = db.query(
+        func.count(func.distinct(models.BookChunk.source_file))
+    ).scalar() or 0
+    
+    file_types = {ftype: count for ftype, count in docs_files}
+    if book_files > 0:
+        file_types["pdf"] = file_types.get("pdf", 0) + book_files # Assuming books are PDF
+        
     total_files = sum(file_types.values())
     
     # Get KB source names and chunk counts
-    kb_source_counts = db.query(
-        models.DocumentChunk.source_name,
-        func.count(models.DocumentChunk.id)
-    ).group_by(models.DocumentChunk.source_name).all()
+    docs_sources = db.query(
+        models.DocsChunk.domain,
+        func.count(models.DocsChunk.id)
+    ).group_by(models.DocsChunk.domain).all()
     
-    kb_source_names = {source: count for source, count in kb_source_counts}
+    kb_source_names = {source: count for source, count in docs_sources}
+    if book_count > 0:
+        kb_source_names["Books"] = book_count
     
     monitoring.update_resources(
         total_chunks=total_chunks,

@@ -30,8 +30,11 @@ class FollowupPipeline:
         if not question or not session_id:
             return question, False
             
-        # 1. Detect if it's a follow-up
-        is_followup = FollowupDetector.is_followup(question)
+        # 1. Fetch the last query to improve detection precision
+        prev_query = HistoryRepository.get_last_query(db, session_id)
+        
+        # 2. Detect if it's a follow-up (using prev_query for entity-overlap)
+        is_followup = FollowupDetector.is_followup(question, previous_query=prev_query)
         if not is_followup:
             return question, False
             

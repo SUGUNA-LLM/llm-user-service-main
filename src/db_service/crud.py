@@ -143,16 +143,71 @@ def get_queries_by_user_and_category(
 # =============================================================================
 
 def _safe_context_ids(ids) -> list:
-    """Coerce to list of ints for ARRAY(Integer); avoids 2nd/3rd insert failures from mixed types."""
+    """Ensure context IDs are strings for ARRAY(String) storage (e.g., 'docs_123')."""
     if not ids:
         return []
-    out = []
-    for x in ids:
-        try:
-            out.append(int(x))
-        except (TypeError, ValueError):
-            continue
-    return out
+    # If it's already a list of strings, return as is (stripped)
+    return [str(x).strip() for x in ids if x is not None]
+
+
+def get_unified_chunk(db: Session, unified_id: str) -> Optional[dict]:
+    """
+    Resolve a chunk from either docs_chunks or book_chunks based on prefix.
+    Prefixes: 'docs_' or 'book_'
+    """
+    if not isinstance(unified_id, str):
+        logger.warning(f"⚠️ Invalid unified_id type: {type(unified_id)}")
+        return None
+
+    try:
+        if unified_id.startswith("docs_"):
+            real_id = int(unified_id.replace("docs_", ""))
+            chunk = db.query(models.DocsChunk).filter(models.DocsChunk.id == real_id).first()
+            if chunk:
+                return {
+                    "id": unified_id,
+                    "text": chunk.chunk_text,
+                    "content": chunk.chunk_text,
+                    "metadata": {
+                        **(dict(chunk.chunk_metadata) if chunk.chunk_metadata else {}),
+                        "domain": chunk.domain,
+                        "source_file": chunk.source_file,
+                        "source": "docs"
+                    }
+                }
+        elif unified_id.startswith("book_"):
+            real_id = int(unified_id.replace("book_", ""))
+            chunk = db.query(models.BookChunk).filter(models.BookChunk.id == real_id).first()
+            if chunk:
+                return {
+                    "id": unified_id,
+                    "text": chunk.chunk_text,
+                    "content": chunk.chunk_text,
+                    "metadata": {
+                        **(dict(chunk.chunk_metadata) if chunk.chunk_metadata else {}),
+                        "source_file": chunk.source_file,
+                        "source": "book"
+                    }
+                }
+        elif unified_id.startswith("legacy_"):
+            # Optional: handle legacy document_chunks if needed, but log warning
+            logger.warning(f"⚠️ Accessing legacy table for ID: {unified_id}")
+            real_id = int(unified_id.replace("legacy_", ""))
+            chunk = db.query(models.DocumentChunk).filter(models.DocumentChunk.id == real_id).first()
+            if chunk:
+                return {
+                    "id": unified_id,
+                    "text": chunk.chunk_text,
+                    "content": chunk.chunk_text,
+                    "metadata": {
+                        **(dict(chunk.chunk_metadata) if chunk.chunk_metadata else {}),
+                        "source": "legacy"
+                    }
+                }
+    except (ValueError, TypeError) as e:
+        logger.error(f"❌ Failed to parse unified ID {unified_id}: {e}")
+    
+    return None
 
 
 def create_response(db: Session, response: schemas.ResponseCreate):
@@ -166,7 +221,7 @@ def create_response(db: Session, response: schemas.ResponseCreate):
             or (response.prompt_tokens or 0) + (response.completion_tokens or 0)
         )
 
-    # Ensure types match DB (integer[], JSON); avoid insert failure on 2nd/3rd request
+    # Ensure types match DB (String[], JSON); avoid insert failure on 2nd/3rd request
     context_ids = _safe_context_ids(response.retrieved_context_ids or [])
     tags = list(response.tags) if response.tags else []
     lang_resp = dict(response.language_response) if response.language_response else {}
@@ -213,7 +268,7 @@ def update_response_content(
     db: Session,
     response_id: int,
     response_text: str,
-    retrieved_context_ids: Optional[List[int]] = None,
+    retrieved_context_ids: Optional[List[str]] = None,
     llm_model: Optional[str] = None,
     latency_ms: Optional[int] = None,
     tags: Optional[list] = None,
@@ -327,6 +382,9 @@ def delete_chat_session(db: Session, session_id: str) -> bool:
         
         # 4. Delete associated UserQueries
         db.query(models.UserQuery).filter(models.UserQuery.session_id == session_id).delete(synchronize_session=False)
+        
+        # 4b. Delete associated FileUploads
+        db.query(models.FileUpload).filter(models.FileUpload.session_id == session_id).delete(synchronize_session=False)
         
         # 5. Delete the ChatSession itself
         db.delete(chat)

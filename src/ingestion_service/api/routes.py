@@ -170,16 +170,16 @@ def update_document_chunk_folder_and_tags(
     tags: Optional[List[str]] = None,
 ) -> int:
     """
-    Update folder_assignment and chunk_metadata (tags) on document_chunks.
+    Update domain and chunk_metadata (tags) on docs_chunks.
     Used by ingestion pipeline after creating chunks. Returns number of rows updated.
     """
     if not chunk_ids:
         return 0
-    q = db.query(models.DocumentChunk).filter(models.DocumentChunk.id.in_(chunk_ids))
+    q = db.query(models.DocsChunk).filter(models.DocsChunk.id.in_(chunk_ids))
     count = 0
     for chunk in q.all():
         if folder_assignment is not None:
-            chunk.folder_assignment = folder_assignment
+            chunk.domain = folder_assignment
         if tags is not None:
             meta = chunk.chunk_metadata or {}
             if not isinstance(meta, dict):

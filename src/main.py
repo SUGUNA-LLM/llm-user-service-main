@@ -187,7 +187,7 @@ async def lifespan(app: FastAPI):
             logger.info("✅ PostgreSQL connection successful")
 
             # Check required tables
-            required_tables = ["user_queries", "query_responses", "document_chunks", "sessions"]
+            required_tables = ["user_queries", "query_responses", "document_chunks", "sessions", "docs_chunks", "book_chunks"]
             tables_found = []
             tables_missing = []
             
@@ -418,12 +418,12 @@ def health(request: Request):
             conn.execute(text("SELECT 1"))
             database_connected = True
             
-            # Quick table existence check (optimized query)
+            # Quick table existence check (optimized query) - Check docs_chunks as the new source of truth
             result = conn.execute(
                 text("""
                     SELECT EXISTS (
                         SELECT 1 FROM information_schema.tables 
-                        WHERE table_name = 'document_chunks'
+                        WHERE table_name = 'docs_chunks'
                     )
                 """)
             )
@@ -524,11 +524,15 @@ def history_api(db: Session = Depends(get_db)):
         models.QueryResponse.created_at >= cutoff_time
     ).scalar() or 0
     
-    # Get total KB chunks (from document_chunks table)
-    total_kb_chunks = db.query(func.count(models.DocumentChunk.id)).scalar() or 0
+    # Get total KB chunks (aggregated from new tables)
+    docs_chunks_count = db.query(func.count(models.DocsChunk.id)).scalar() or 0
+    book_chunks_count = db.query(func.count(models.BookChunk.id)).scalar() or 0
+    total_kb_chunks = docs_chunks_count + book_chunks_count
     
     # Get unique KB files
-    kb_files = db.query(func.count(func.distinct(models.DocumentChunk.file_path))).scalar() or 0
+    docs_files = db.query(func.count(func.distinct(models.DocsChunk.source_file))).scalar() or 0
+    book_files = db.query(func.count(func.distinct(models.BookChunk.source_file))).scalar() or 0
+    kb_files = docs_files + book_files
     
     # Build query history with contributions
     query_history = []
@@ -543,24 +547,20 @@ def history_api(db: Session = Depends(get_db)):
         if not response:
             continue
         
-        # Get retrieved chunks
+        # Get retrieved chunks (using prefix-based resolution)
         chunk_ids = response.retrieved_context_ids or []
         chunks = []
-        if chunk_ids and len(chunk_ids) > 0:
-            try:
-                chunks = (
-                    db.query(models.DocumentChunk)
-                    .filter(models.DocumentChunk.id.in_(chunk_ids))
-                    .all()
-                )
-            except Exception as e:
-                logger.warning(f"Error fetching chunks for query {query.id}: {e}")
-                chunks = []
+        if chunk_ids:
+            for uid in chunk_ids:
+                chunk = crud.get_unified_chunk(db, uid)
+                if chunk:
+                    chunks.append(chunk)
         
         # Calculate KB contribution
-        kb_context_length = sum(len(chunk.chunk_text or "") for chunk in chunks)
+        kb_context_length = sum(len(chunk.get("text", "") or "") for chunk in chunks)
         kb_chunks_count = len(chunks)
-        kb_sources = list(set([chunk.source_name for chunk in chunks if chunk.source_name and chunk.source_name.strip()]))
+        kb_sources = list(set([chunk["metadata"].get("source_file") or chunk["metadata"].get("domain") 
+                              for chunk in chunks if chunk.get("metadata")]))
         
         # Get LLM contribution from response metadata
         response_metadata = response.response_metadata or {}

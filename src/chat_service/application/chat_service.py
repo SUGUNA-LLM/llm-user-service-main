@@ -58,6 +58,11 @@ def _is_truncation_suspected(text: str) -> bool:
     if not text:
         return False
     stripped = text.strip()
+    
+    # Do not treat explicit knowledge base rejections as truncations
+    if "The provided knowledge base does not contain the answer" in stripped:
+        return False
+        
     if stripped.endswith("Applies") or stripped.endswith("|"):
         return True
     if len(stripped.split()) < 50:
@@ -444,7 +449,11 @@ class ChatService:
         
         # Template
         template_id, params = detect_template_from_question(query)
-        params.update({"retrieved_context": context, "user_query": query})
+        params.update({
+            "retrieved_context": context, 
+            "user_query": query,
+            "important_words": important_words
+        })
         
         if template_id == "rag":
             params["template_ids_note"] = get_rag_template_ids_note()

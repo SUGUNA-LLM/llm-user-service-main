@@ -1,4 +1,4 @@
-# src/followup_service/infrastructure/history_repository.py
+from typing import Optional
 from sqlalchemy.orm import Session
 from src.db_service import crud
 
@@ -44,3 +44,15 @@ class HistoryRepository:
                 history_parts.append(f"Assistant: {assist_a}")
                 
         return "\n".join(history_parts)
+
+    @classmethod
+    def get_last_query(cls, db: Session, session_id: str) -> Optional[str]:
+        """Fetches only the most recent user query from the session."""
+        if not session_id:
+            return None
+        
+        messages = crud.get_session_messages_joined(db, session_id, limit=1)
+        if not messages:
+            return None
+            
+        return messages[0].get("query_text")

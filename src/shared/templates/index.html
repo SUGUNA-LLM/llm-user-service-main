@@ -1713,20 +1713,8 @@
                     if (sessionId === currentSessionId) {
                         currentSessionId = null;
                         sessionStorage.removeItem('currentSessionId');
-                        document.getElementById('chatDisplay').innerHTML = '';
-                        // Show welcome screen or clear state
-                        const welcomeHTML = `
-                            <div class="welcome-container">
-                                <div class="welcome-icon">
-                                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
-                                    </svg>
-                                </div>
-                                <h2 class="welcome-title">Welcome to Tax Assistant</h2>
-                                <p class="welcome-text">Select a conversation from the sidebar or start a new one to begin.</p>
-                            </div>
-                        `;
-                        document.getElementById('chatDisplay').innerHTML = welcomeHTML;
+                        // Start a new chat to reset the UI
+                        newChat();
                     }
                     
                     // If sidebar is empty now

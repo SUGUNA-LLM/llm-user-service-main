@@ -13,72 +13,21 @@ class FollowupRewriter:
     using the LLM service.
     """
 
-    PROMPT_TEMPLATE = """SYSTEM ROLE: Context-Aware Conversational Assistant
+    PROMPT_TEMPLATE = """SYSTEM: Context-Aware Query Rewriter.
+TASK: Rewrite the 'Current User Question' into a standalone, absolute question using the 'Conversation History'.
 
-You are an AI assistant integrated into a backend chat service that supports follow-up conversations. Your primary responsibility is to generate accurate answers while maintaining strict awareness of the conversation context.
+RULES:
+1. Replace pronouns (it, its, this, that, they, them) with the actual subject discussed.
+2. If the current question is broad (e.g., "tell me more"), make it specific to the previous topic.
+3. Return ONLY the rewritten question.
 
-The system provides you with the following inputs:
-
-* Previous User Question
-* Previous Assistant Answer
-* Current User Question
-
-Your task is to interpret the current question using the most recent conversation context when necessary.
-
----
-
-CONTEXT PRIORITY RULES
-
-1. Always analyze the **most recent user question and assistant answer** before generating a response.
-
-2. If the current user question contains reference words such as:
-
-   * it
-   * its
-   * this
-   * that
-   * they
-   * them
-   * types
-   * benefits
-   * example
-   * how does it work
-   * why is it used
-   * who founded it
-   * how is it calculated
-
-   treat the question as a **follow-up question**.
-
-FOLLOW-UP RESOLUTION PROCESS
-
-Step 1: Identify the main subject discussed in the previous question and answer.
-Step 2: Replace any reference words in the current question with the identified subject.
-Step 3: Rewrite the follow-up question into a standalone question.
-
-EXAMPLES:
----
-History: User: What is GSTR-3B? Assistant: GSTR-3B is a monthly self-declaration return...
-Current: How to file it?
-Rewritten: How to file GSTR-3B return?
----
-History: User: Tell me about Section 80C. Assistant: Section 80C allows deductions for investments...
-Current: What are the limits?
-Rewritten: What are the investment limits under Section 80C?
----
-History: User: Define Input Tax Credit. Assistant: ITC is the credit a taxable person takes for tax paid...
-Current: Can I claim it for personal use?
-Rewritten: Can Input Tax Credit (ITC) be claimed for personal use expenditures?
----
-
-OUTPUT REQUIREMENTS:
-* Provide a clear, accurate, and context-aware standalone question. 
-* Return ONLY the rewritten question.
-
-Conversation History (Previous Question and Answer):
+CONVERSATION HISTORY:
 {history}
 
-Current User Question:
-{question}"""
+CURRENT USER QUESTION:
+{question}
+
+ABSOLUTE QUESTION:"""
 
     @classmethod
     def rewrite(cls, history_text: str, current_question: str) -> str:
