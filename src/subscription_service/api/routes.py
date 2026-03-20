@@ -143,7 +143,13 @@ async def confirm_order(
     except ValueError:
         return _error(400, "invalid_order_id", "Invalid order_id.", {})
 
-    return ConfirmOrderResponse(status=out["status"], plan=out["plan"], message=out["message"])  # type: ignore[arg-type]
+    return ConfirmOrderResponse(
+        status=out["status"],
+        plan=out["plan"],
+        payment_id=out.get("payment_id"),
+        expires_at=out.get("expires_at"),
+        message=out["message"],
+    )  # type: ignore[arg-type]
 
 
 @router.get("/status", response_model=SubscriptionStatusResponse)
@@ -193,6 +199,8 @@ async def subscription_status(
         pct_tokens_used=float(f"{pct_tokens_used:.2f}"),
         plan_expires_at=user.get("plan_expires_at"),
         budget_warning=budget_warning,
+        categories_allowed=cfg.get("categories_allowed"),
+        languages=cfg.get("languages"),
     )
 
 

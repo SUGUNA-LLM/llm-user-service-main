@@ -11,6 +11,7 @@ import importlib
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from fastapi import FastAPI, Request, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -42,6 +43,12 @@ from src.shared.exceptions import (
 # Setup logging
 setup_logging()
 #login trigger
+
+# -------------------------------------------------
+# CORS (local dev)
+# -------------------------------------------------
+# Allows frontend pages (including file:// or different ports) to call this API during development.
+# Keep this permissive for local dev only.
 
 # -------------------------------------------------
 # APP STATE INITIALIZATION
@@ -361,6 +368,25 @@ app = FastAPI(
     title="LLM User Service",
     description="Query and chat service for RAG system",
     lifespan=lifespan
+)
+
+# CORS middleware (local dev).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
+        "http://localhost:5173",
+        "http://localhost:8000",
+        "http://localhost:8001",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1:8001",
+        "null",  # file://
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Global Exception Handlers

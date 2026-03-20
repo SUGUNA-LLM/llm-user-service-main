@@ -203,14 +203,78 @@
         planCard("pro", "PRO", "Rs.499/mo", ["✅ All","✅ TDS","✅ ROC","✅ Tamil/Hindi","✅ 200/day","✅ 1yr history"], cur === "pro", true),
         planCard("enterprise", "ENTERPRISE", "Custom", ["✅ All","✅ Unlim","✅ Permanent","✅ 16k output","👑 Crown"], cur === "enterprise")
       ].join("");
+
+      // Wire upgrade buttons to create-order then redirect with order_id
+      root.querySelectorAll("[data-upgrade-plan]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const plan = btn.getAttribute("data-upgrade-plan");
+          if (!plan) return;
+          btn.disabled = true;
+          btn.textContent = "Creating order...";
+          try {
+            const res = await fetch("/api/user/subscription/create-order", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({ plan }),
+            });
+            if (res.status === 401) {
+              window.location.href = "/api/auth/login";
+              return;
+            }
+            if (!res.ok) throw new Error("Failed to create order");
+            const data = await res.json();
+            const orderId = data && data.order_id;
+            if (!orderId) throw new Error("Missing order_id");
+            window.location.href = `/payment?order_id=${encodeURIComponent(orderId)}&plan=${encodeURIComponent(plan)}`;
+          } catch (err) {
+            console.error("Upgrade/create-order failed:", err);
+            btn.disabled = false;
+            btn.textContent = "Upgrade →";
+          }
+        });
+      });
+
+      // Wire cancel buttons (visible for current paid plans)
+      root.querySelectorAll("[data-cancel-plan]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ok = window.confirm("Are you sure to cancel current plan and switch to Free?");
+          if (!ok) return;
+          btn.disabled = true;
+          const old = btn.textContent;
+          btn.textContent = "Cancelling...";
+          try {
+            const res = await fetch("/api/user/subscription/cancel", {
+              method: "POST",
+              credentials: "include",
+            });
+            if (res.status === 401) {
+              window.location.href = "/api/auth/login";
+              return;
+            }
+            if (!res.ok) throw new Error("cancel_failed");
+            await load(); // refresh UI: current plan, features, tokens/limits context
+          } catch (err) {
+            console.error("Cancel failed:", err);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = old || "Cancel Plan";
+          }
+        });
+      });
     }
 
     function planCard(plan, title, price, feats, isCurrent, most) {
       const cls = isCurrent ? "card current-outline" : "card";
       const currentBadge = isCurrent ? `<span class="badge-current">Current Plan</span>` : "";
       const mostBadge = most ? `<span class="most-pop">⭐ PRO ⭐</span>` : "";
-      const cta = isCurrent ? `<span class="btn" style="opacity:0.8;cursor:default">Current</span>` :
-        (plan === "enterprise" ? `<a class="btn" href="mailto:sales@fintax.ai?subject=Fintax%20Enterprise">Contact</a>` : `<a class="btn btn-green" href="/payment?plan=${plan}">Upgrade →</a>`);
+      const cta = isCurrent
+        ? (plan === "free"
+            ? `<span class="btn" style="opacity:0.8;cursor:default">Current</span>`
+            : `<button class="btn" type="button" data-cancel-plan="1">Cancel Plan</button>`)
+        : (plan === "enterprise"
+            ? `<a class="btn" href="mailto:sales@fintax.ai?subject=Fintax%20Enterprise">Contact</a>`
+            : `<button class="btn btn-green" type="button" data-upgrade-plan="${plan}">Upgrade →</button>`);
       return `
         <div class="${cls}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">

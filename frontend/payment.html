@@ -63,6 +63,8 @@
                 <div class="muted" style="margin-top:6px">Secured by Demo Gateway</div>
                 <div class="divider"></div>
 
+                <div id="paymentError" class="field-error" style="display:none;background:rgba(220,38,38,0.1);border:1px solid rgba(220,38,38,0.3);color:#fecaca;padding:10px 12px;border-radius:12px;margin-bottom:12px"></div>
+
                 <form class="form" aria-label="Payment form">
                   <div class="field">
                     <label for="cardNumber">Card Number</label>
@@ -136,6 +138,72 @@
           </div>
         </div>
       </main>
+    </div>
+
+    <!-- Loading overlay -->
+    <div id="loading-overlay" style="display:none">
+      <div class="loading-overlay-card">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>Processing payment...</p>
+      </div>
+    </div>
+
+    <!-- Confetti container -->
+    <div id="confetti-container" aria-hidden="true"></div>
+
+    <!-- Payment Success Overlay (non-dismissible by outside click) -->
+    <div id="payment-success-overlay" aria-modal="true" role="dialog" aria-label="Payment successful">
+      <div class="success-card">
+        <span class="success-checkmark">✅</span>
+        <h2 class="success-title">🎉 Welcome to Fintax Pro!</h2>
+        <p class="success-subtitle">
+          Your payment was successful.<br />
+          You now have access to all Pro features!
+        </p>
+
+        <div class="features-unlocked">
+          <div class="features-unlocked-title">What you just unlocked:</div>
+          <div class="feature-unlock-item" style="animation-delay:1.2s">
+            <span class="feat-icon">⚡</span>
+            <div class="feat-text"><div>200 questions per day</div><span class="feat-was">was 20/day</span><span class="feat-now"> -> now 200/day</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:1.4s">
+            <span class="feat-icon">🔓</span>
+            <div class="feat-text"><div>TDS questions unlocked</div><span class="feat-was">was blocked</span><span class="feat-now"> -> now available</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:1.6s">
+            <span class="feat-icon">🔓</span>
+            <div class="feat-text"><div>ROC / Company filing unlocked</div><span class="feat-was">was blocked</span><span class="feat-now"> -> now available</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:1.8s">
+            <span class="feat-icon">🌐</span>
+            <div class="feat-text"><div>Tamil + Hindi answers</div><span class="feat-was">English only</span><span class="feat-now"> -> EN + Tamil + Hindi</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:2.0s">
+            <span class="feat-icon">📚</span>
+            <div class="feat-text"><div>1 year history</div><span class="feat-was">was 30 days</span><span class="feat-now"> -> now 1 year</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:2.2s">
+            <span class="feat-icon">💬</span>
+            <div class="feat-text"><div>Continue old chats</div><span class="feat-was">was blocked</span><span class="feat-now"> -> now available</span></div>
+          </div>
+          <div class="feature-unlock-item" style="animation-delay:2.4s">
+            <span class="feat-icon">📝</span>
+            <div class="feat-text"><div>Detailed answers</div><span class="feat-was">2,048 tokens</span><span class="feat-now"> -> 8,192 tokens</span></div>
+          </div>
+        </div>
+
+        <div class="payment-details-card">
+          <div class="payment-detail-row"><span class="pd-label">Plan</span><span class="pd-value pd-success" id="success-plan">Pro ⭐</span></div>
+          <div class="payment-detail-row"><span class="pd-label">Amount paid</span><span class="pd-value" id="success-amount">Rs.499</span></div>
+          <div class="payment-detail-row"><span class="pd-label">Valid until</span><span class="pd-value" id="success-valid-until">—</span></div>
+          <div class="payment-detail-row"><span class="pd-label">Payment ID</span><span class="pd-value" id="success-payment-id" style="font-size:11px;color:#64748B;">—</span></div>
+        </div>
+
+        <button class="start-pro-btn" id="startProBtn" type="button">
+          🚀 Start Using Pro →
+        </button>
+      </div>
     </div>
 
     <script type="module">

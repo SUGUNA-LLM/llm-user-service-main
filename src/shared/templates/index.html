@@ -1278,6 +1278,66 @@
 
         .input-sub-hint { margin-top: 6px; color: #9ca3af; font-size: 0.82em; display: none; }
         .input-sub-hint.show { display: block; }
+
+        .welcome-toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            background: #1e1e2e;
+            border: 1px solid rgba(124,58,237,0.4);
+            border-left: 4px solid #7C3AED;
+            border-radius: 10px;
+            padding: 14px 18px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            z-index: 9998;
+            transform: translateY(100px);
+            opacity: 0;
+            transition: all 0.4s ease;
+            min-width: 280px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.35);
+        }
+        .welcome-toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        .welcome-toast strong { color: #C4B5FD; }
+        .welcome-toast .subtext { color: #94A3B8; font-size: 13px; }
+        .welcome-toast .icon { font-size: 28px; }
+
+        .free-plan-popup-backdrop {
+            position: fixed; inset: 0; z-index: 9999;
+            background: rgba(0,0,0,0.6);
+            display: flex; align-items: center; justify-content: center;
+            padding: 16px;
+        }
+        .free-plan-popup-card {
+            width: 100%; max-width: 520px;
+            background: #202123; border: 1px solid rgba(124,58,237,0.35);
+            border-radius: 14px; box-shadow: 0 20px 40px rgba(0,0,0,0.45);
+            overflow: hidden;
+        }
+        .free-plan-popup-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+        .free-plan-popup-close {
+            border: none; background: transparent; color: #9ca3af; cursor: pointer;
+            font-size: 16px; width: 28px; height: 28px; border-radius: 8px;
+        }
+        .free-plan-popup-close:hover { background: rgba(255,255,255,0.06); color: #ececf1; }
+        .free-plan-popup-body { padding: 14px; }
+        .free-plan-row {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 0; color: #9ca3af; border-bottom: 1px dashed rgba(255,255,255,0.08);
+        }
+        .free-plan-row strong { color: #ececf1; }
+        .free-plan-features { margin-top: 12px; display: grid; gap: 6px; color: #d1d5db; font-size: 0.92em; }
+        .free-plan-popup-actions {
+            display: flex; justify-content: flex-end; gap: 10px;
+            padding: 12px 14px; border-top: 1px solid rgba(255,255,255,0.08);
+        }
     </style>
 </head>
 
@@ -1306,7 +1366,7 @@
                     <div class="menu-row" id="planMenuEmail" style="cursor: default; opacity: 0.9;">👤 <span id="planEmailText">Account</span></div>
                     <div class="menu-sep"></div>
                     <div class="menu-row" onclick="window.location.href='/subscription'">📊 My Plan</div>
-                    <div class="menu-row" onclick="window.location.href='/pricing'">⬆️ Upgrade Plan</div>
+                    <div class="menu-row" onclick="handleUpgradeClick()">⬆️ Upgrade Plan</div>
                     <div class="menu-row" onclick="window.location.href='/subscription#billing'">📜 Billing</div>
                     <div class="menu-sep"></div>
                     <div class="menu-row" onclick="window.location.href='/api/auth/login'">🚪 Logout</div>
@@ -1349,7 +1409,7 @@
                         <div class="sub-progress" aria-hidden="true"><div id="subTokBar"></div></div>
                         <span id="subTokNum">0/3M</span>
                     </div>
-                    <button type="button" class="sub-upgrade-btn" id="subUpgradeBtn" onclick="window.location.href='/pricing'">⬆ Upgrade to Pro</button>
+                    <button type="button" class="sub-upgrade-btn" id="subUpgradeBtn" onclick="handleUpgradeClick()">⬆ Upgrade to Pro</button>
                 </div>
             </div>
             <ul class="sidebar-list" id="sidebarSessions">
@@ -1429,6 +1489,31 @@
                     <button class="btn-send" id="sendBtn" onclick="sendMessage()">Send</button>
                 </div>
                 <div class="input-sub-hint" id="inputSubHint"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Free plan details popup -->
+    <div id="freePlanPopup" class="free-plan-popup-backdrop" style="display:none;" aria-hidden="true">
+        <div class="free-plan-popup-card" role="dialog" aria-modal="true" aria-label="Free plan details">
+            <div class="free-plan-popup-head">
+                <div style="font-weight:700;color:#c4b5fd;">🔵 Free Plan Details</div>
+                <button type="button" class="free-plan-popup-close" onclick="closeFreePlanPopup()">✕</button>
+            </div>
+            <div class="free-plan-popup-body">
+                <div class="free-plan-row"><span>Today usage</span><strong id="fpReq">0 / 20</strong></div>
+                <div class="free-plan-row"><span>Monthly tokens</span><strong id="fpTok">0 / 3M</strong></div>
+                <div class="free-plan-row"><span>Category access</span><strong>GST, Income Tax, General</strong></div>
+                <div class="free-plan-features">
+                    <div>✅ 20 questions/day</div>
+                    <div>✅ 3M tokens/month</div>
+                    <div>✅ 30 days history</div>
+                    <div>❌ TDS / ROC</div>
+                    <div>❌ Tamil / Hindi</div>
+                </div>
+            </div>
+            <div class="free-plan-popup-actions">
+                <button type="button" class="btn-header" onclick="closeFreePlanPopup()">Close</button>
             </div>
         </div>
     </div>
@@ -1708,7 +1793,10 @@
                 const reqUsed = Number(st.req_used_today || 0);
                 if (reqLim > 0 && reqLim !== -1) {
                     const pct = (reqUsed / reqLim) * 100;
-                    if (pct >= 100) showBanner("red", `🚫 Daily limit reached. Resets in ${fmtCountdown(secondsUntilMidnightIST())}`, null);
+                    if (pct >= 100) {
+                        showBanner("red", `🚫 Daily limit reached. Resets in ${fmtCountdown(secondsUntilMidnightIST())}`, null);
+                        lockInputForLimit("daily");
+                    }
                     else if (pct >= 80) showBanner("amber", `⚡ ${reqUsed}/${reqLim} questions used today`, "/pricing");
                 }
 
@@ -1717,12 +1805,99 @@
                 const tokRemaining = Number(st.tokens_remaining || 0);
                 if (tokLim > 0 && tokLim !== -1) {
                     const pctT = (tokUsed / tokLim) * 100;
+                    if (tokRemaining <= 0) {
+                        showBanner("red", `📊 Monthly token budget exhausted. Resets on the 1st`, null);
+                        lockInputForLimit("budget");
+                    }
                     if (pctT >= 90 && tokRemaining > 0) {
                         const approxQ = Math.max(0, Math.round(tokRemaining / 5200));
                         showBanner("amber", `⚠️ Token budget 90% used. ~${approxQ} questions left`, null);
                     }
                 }
             } catch (_) {}
+        }
+
+        function openFreePlanPopup() {
+            const st = subscriptionStatus || {};
+            const reqUsed = Number(st.req_used_today || 0);
+            const reqLim = Number(st.req_limit_day || 20);
+            const tokUsed = Number(st.tokens_used_month || 0);
+            const tokLim = Number(st.tokens_limit_month || 3000000);
+            const reqEl = document.getElementById("fpReq");
+            const tokEl = document.getElementById("fpTok");
+            if (reqEl) reqEl.textContent = `${reqUsed} / ${reqLim === -1 ? "∞" : reqLim}`;
+            if (tokEl) tokEl.textContent = `${fmtCompact(tokUsed)} / ${tokLim === -1 ? "∞" : fmtCompact(tokLim)}`;
+            const pop = document.getElementById("freePlanPopup");
+            if (pop) {
+                pop.style.display = "flex";
+                pop.setAttribute("aria-hidden", "false");
+            }
+        }
+
+        function closeFreePlanPopup() {
+            const pop = document.getElementById("freePlanPopup");
+            if (pop) {
+                pop.style.display = "none";
+                pop.setAttribute("aria-hidden", "true");
+            }
+        }
+
+        async function handleUpgradeClick() {
+            const currentPlan = String((subscriptionStatus && subscriptionStatus.plan) || "free").toLowerCase();
+            const targetPlan = currentPlan === "pro" ? "enterprise" : "pro";
+
+            // Enterprise has no higher paid self-serve plan.
+            if (currentPlan === "enterprise") {
+                window.location.href = "/pricing";
+                return;
+            }
+
+            try {
+                const res = await fetch("/api/user/subscription/create-order", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "include",
+                    body: JSON.stringify({ plan: targetPlan }),
+                });
+                if (res.status === 401) {
+                    window.location.href = "/api/auth/login";
+                    return;
+                }
+                if (!res.ok) {
+                    throw new Error("order_create_failed");
+                }
+                const data = await res.json();
+                const orderId = data && data.order_id;
+                if (!orderId) throw new Error("missing_order_id");
+                window.location.href = `/payment?order_id=${encodeURIComponent(orderId)}&plan=${encodeURIComponent(targetPlan)}`;
+            } catch (_) {
+                // Fallback to pricing page if create-order fails.
+                window.location.href = "/pricing";
+            }
+        }
+
+        async function updateUIToPro() {
+            await loadAndUpdateStatus();
+            // Ensure unlocked category tabs are reflected immediately after upgrade.
+            setCategoryLocks("pro");
+        }
+
+        function showWelcomeToast() {
+            const toast = document.createElement("div");
+            toast.className = "welcome-toast";
+            toast.innerHTML = `
+              <span class="icon">🎉</span>
+              <div>
+                <strong>Welcome to Pro!</strong>
+                <div class="subtext">200 questions/day. TDS & ROC unlocked.</div>
+              </div>
+            `;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.classList.add("show"), 100);
+            setTimeout(() => {
+                toast.classList.remove("show");
+                setTimeout(() => toast.remove(), 400);
+            }, 5000);
         }
 
         // Plan menu toggle wiring (added)
@@ -2474,6 +2649,9 @@
         chatInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                // If composer is locked (limit reached), do nothing.
+                const sb = document.getElementById('sendBtn');
+                if (chatInput.disabled || (sb && sb.disabled && sb.textContent === "🔒")) return;
                 sendMessage();
             }
         });
@@ -2613,7 +2791,12 @@
             }
 
             const editedLabel = (role === 'user' && isEdited) ? '<span class="message-edited-label">(edited)</span>' : '';
-            const bodyContent = formatMessageContent(content);
+            // IMPORTANT:
+            // - Default path escapes HTML (safe for normal user/assistant messages).
+            // - For system cards (limits/category blocks) we explicitly render trusted HTML.
+            const bodyContent = (options && options.rawHtml)
+                ? String(content || '')
+                : formatMessageContent(content);
 
             // Category badge for user messages
             let categoryBadge = '';
@@ -2791,6 +2974,12 @@
             const question = chatInput.value.trim();
             const files = [...selectedFiles];
 
+            // Frontend safety: if locked for limits, block immediately.
+            const sendBtn = document.getElementById('sendBtn');
+            if (chatInput.disabled || (sendBtn && sendBtn.disabled && sendBtn.textContent === "🔒")) {
+                return;
+            }
+
             if (!question && files.length === 0) {
                 return;
             }
@@ -2813,7 +3002,6 @@
             updateFilePreview();
 
             // Disable send button
-            const sendBtn = document.getElementById('sendBtn');
             sendBtn.disabled = true;
             sendBtn.textContent = 'Sending...';
 
@@ -2892,7 +3080,8 @@
                         await loadAndUpdateStatus();
                         return;
                     }
-                    if (response.status === 429 && errCode === "daily_limit_exceeded") {
+                    // Daily limit: legacy code daily_limit_exceeded OR new detail.error daily_limit_reached
+                    if (response.status === 429 && (errCode === "daily_limit_exceeded" || (detail && detail.error === "daily_limit_reached"))) {
                         showSystemLimitCard("daily_limit");
                         lockInputForLimit("daily");
                         await loadAndUpdateStatus();
@@ -2968,8 +3157,11 @@
                 removeLoading();
                 addMessage('assistant', `Error: ${error.message || 'Failed to get response'}`);
             } finally {
-                sendBtn.disabled = false;
-                sendBtn.textContent = 'Send';
+                // Only re-enable if not locked by limits
+                if (!chatInput.disabled) {
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = 'Send';
+                }
             }
         }
 
@@ -3216,6 +3408,17 @@
         setWelcomePhrase();
         // Load subscription status and update UI (added)
         loadAndUpdateStatus();
+
+        // Handle post-payment upgrade redirect flag.
+        (async function handleUpgradeFlag() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get("upgraded") !== "true") return;
+            params.delete("upgraded");
+            const next = `${window.location.pathname}${params.toString() ? "?" + params.toString() : ""}${window.location.hash || ""}`;
+            window.history.replaceState({}, "", next);
+            await updateUIToPro();
+            showWelcomeToast();
+        })();
 
         // =============================================================================
         // Single emoji reaction per message (POST /chat/react, GET /chat/react/{id})

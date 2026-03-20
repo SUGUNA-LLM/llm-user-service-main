@@ -408,3 +408,72 @@ a:hover {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Category blocked card (used in chat bubble UI)
+   --------------------------------------------------------------------------- */
+.category-block-card {
+  max-width: 500px;
+  margin: 10px auto;
+  background: rgba(124, 58, 237, 0.12);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-left: 4px solid #7c3aed;
+  border-radius: 12px;
+  padding: 18px 20px;
+  text-align: left;
+}
+
+.block-icon {
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.block-title {
+  color: #c4b5fd;
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.block-section-label {
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.feature-item {
+  font-size: 14px;
+  padding: 3px 0;
+  line-height: 1.6;
+}
+
+.feature-item.allowed {
+  color: #86efac;
+}
+
+.feature-item.locked {
+  color: #94a3b8;
+}
+
+.upgrade-btn {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 10px 20px;
+  background: #7c3aed;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+  width: 100%;
+  text-align: center;
+}
+
+.upgrade-btn:hover {
+  background: #6d28d9;
+}
+

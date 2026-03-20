@@ -130,7 +130,7 @@
 
         <div class="field">
           <label for="cardNumber">Card Number</label>
-          <input id="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" autocomplete="cc-number">
+          <input id="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" autocomplete="cc-number" maxlength="19">
           <div class="err" id="errNumber"></div>
         </div>
         <div class="row">
@@ -170,14 +170,25 @@
     }
     function paiseToRs(p) {
       const n = Number(p||0) / 100;
-      return "Rs." + n.toFixed(2).replace(/\\.00$/, "");
+      return "Rs." + n.toFixed(2).replace(/\.00$/, "");
     }
     function validate(number, expiry, cvv, name) {
       const errs = {};
-      const num = String(number||"").replace(/\\s+/g, "");
-      if (!/^\\d{16}$/.test(num)) errs.number = "Card number must be 16 digits.";
-      if (!/^\\d{2}\\/\\d{2}$/.test(String(expiry||"").trim())) errs.expiry = "Expiry must be MM/YY.";
-      if (!/^\\d{3}$/.test(String(cvv||"").trim())) errs.cvv = "CVV must be 3 digits.";
+      // Strip spaces/hyphens before length check
+      const num = String(number||"").replace(/[\s-]/g, "");
+      if (!/^\d{16}$/.test(num)) errs.number = "Card number must be 16 digits.";
+      // Avoid regex here to prevent "Invalid regular expression flags" issues in some environments.
+      const ex = String(expiry || "").trim();
+      if (ex.length !== 5 || ex[2] !== "/") {
+        errs.expiry = "Expiry must be MM/YY.";
+      } else {
+        const mm = Number(ex.slice(0, 2));
+        const yy = Number(ex.slice(3, 5));
+        if (!Number.isFinite(mm) || !Number.isFinite(yy) || mm < 1 || mm > 12) {
+          errs.expiry = "Expiry must be MM/YY.";
+        }
+      }
+      if (!/^\d{3}$/.test(String(cvv||"").trim())) errs.cvv = "CVV must be 3 digits.";
       if (!String(name||"").trim()) errs.name = "Name is required.";
       return { ok: Object.keys(errs).length === 0, errs, num };
     }
@@ -221,6 +232,32 @@
         document.getElementById("cardCvv").value = "123";
         document.getElementById("cardName").value = "Test User";
       });
+
+      // Auto-format card number (spaces every 4 digits)
+      const cardInput = document.getElementById("cardNumber");
+      if (cardInput) {
+        cardInput.addEventListener("input", (e) => {
+          let val = String(e.target.value || "").replace(/\D/g, "");
+          val = val.replace(/(\d{4})(?=\d)/g, "$1 ");
+          e.target.value = val.substring(0, 19);
+        });
+      }
+
+      // Live CVV validation (3 digits)
+      const cvvInput = document.getElementById("cardCvv");
+      if (cvvInput) {
+        cvvInput.addEventListener("input", (e) => {
+          const raw = String(e.target.value || "").replace(/\D/g, "").substring(0, 3);
+          e.target.value = raw;
+          const errEl = document.getElementById("errCvv");
+          if (!errEl) return;
+          if (raw.length === 0 || raw.length === 3) {
+            errEl.textContent = "";
+          } else {
+            errEl.textContent = "CVV must be 3 digits.";
+          }
+        });
+      }
 
       document.getElementById("payBtn").addEventListener("click", async () => {
         const number = document.getElementById("cardNumber").value;

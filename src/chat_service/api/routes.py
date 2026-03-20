@@ -5,7 +5,7 @@ Refactored to use ChatService (Controller Pattern).
 import logging
 import uuid
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -22,6 +22,159 @@ from src.subscription_service.constants import TIER_CONFIG
 logger = logging.getLogger("fintax")
 
 router = APIRouter(tags=["Chat"])
+# -----------------------------------------------------------------------------
+# Limit enforcement helpers (sync Session, enforced BEFORE RAG/LLM)
+# -----------------------------------------------------------------------------
+
+_IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def _seconds_until_midnight_ist() -> int:
+    now_utc = datetime.now(timezone.utc)
+    now_ist = now_utc + _IST_OFFSET
+    # Midnight end-of-day IST (23:59:59)
+    midnight_ist = now_ist.replace(hour=23, minute=59, second=59, microsecond=0)
+    sec = int((midnight_ist - now_ist).total_seconds())
+    return max(0, sec)
+
+
+def _format_hm(seconds: int) -> str:
+    s = max(0, int(seconds))
+    h = s // 3600
+    m = (s % 3600) // 60
+    return f"{h}h {m}m"
+
+
+def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
+    """Apply daily/monthly resets (next-request behavior) and return user usage row.
+
+    Returns dict with keys:
+      id, subscription, req_used_today, req_reset_at, token_used_month, token_reset_at
+    """
+    row = db.execute(
+        text(
+            """
+            SELECT
+              id,
+              subscription,
+              COALESCE(req_used_today, 0) AS req_used_today,
+              COALESCE(req_reset_at, CURRENT_DATE) AS req_reset_at,
+              COALESCE(token_used_month, 0) AS token_used_month,
+              COALESCE(token_reset_at, date_trunc('month', NOW())::date) AS token_reset_at
+            FROM users
+            WHERE email = :email
+            LIMIT 1
+            """
+        ),
+        {"email": email},
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=401, detail="Authenticated user not found.")
+
+    user_id = int(row["id"])
+    today = date.today()
+    month_start = date(today.year, today.month, 1)
+
+    # Daily reset if stale
+    db.execute(
+        text(
+            """
+            UPDATE users
+            SET
+              req_used_today = CASE WHEN req_reset_at < :today THEN 0 ELSE req_used_today END,
+              req_reset_at   = CASE WHEN req_reset_at < :today THEN :today ELSE req_reset_at END
+            WHERE id = :user_id
+            """
+        ),
+        {"today": today, "user_id": user_id},
+    )
+    # Monthly reset if stale
+    db.execute(
+        text(
+            """
+            UPDATE users
+            SET
+              token_used_month = CASE
+                WHEN date_trunc('month', CAST(token_reset_at AS timestamp)) <> date_trunc('month', CAST(:month_start AS timestamp))
+                THEN 0 ELSE token_used_month END,
+              token_reset_at   = CASE
+                WHEN date_trunc('month', CAST(token_reset_at AS timestamp)) <> date_trunc('month', CAST(:month_start AS timestamp))
+                THEN :month_start ELSE token_reset_at END
+            WHERE id = :user_id
+            """
+        ),
+        {"month_start": month_start, "user_id": user_id},
+    )
+    db.commit()
+
+    row2 = db.execute(
+        text(
+            """
+            SELECT
+              id,
+              subscription,
+              COALESCE(req_used_today, 0) AS req_used_today,
+              COALESCE(req_reset_at, CURRENT_DATE) AS req_reset_at,
+              COALESCE(token_used_month, 0) AS token_used_month,
+              COALESCE(token_reset_at, date_trunc('month', NOW())::date) AS token_reset_at
+            FROM users
+            WHERE id = :user_id
+            LIMIT 1
+            """
+        ),
+        {"user_id": user_id},
+    ).mappings().first()
+    return dict(row2) if row2 else dict(row)
+
+
+def _enforce_limits_or_429(db: Session, email: str) -> dict:
+    """Enforce tier limits. Raises HTTPException(429) when blocked."""
+    u = _ensure_resets_and_fetch_usage(db, email)
+    plan = str(u.get("subscription") or "free").strip().lower()
+    cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+    req_limit = int(cfg.get("requests_per_day", 0))
+    tok_limit = int(cfg.get("tokens_per_month", 0))
+
+    req_used = int(u.get("req_used_today") or 0)
+    tok_used = int(u.get("token_used_month") or 0)
+
+    if req_limit != -1 and req_used >= req_limit:
+        sec = _seconds_until_midnight_ist()
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "daily_limit_reached",
+                "plan": plan,
+                "used": req_used,
+                "limit": req_limit,
+                "resets_in": _format_hm(sec),
+                "resets_at": "midnight IST",
+                "message": f"You have used all {req_limit} daily questions for today.",
+                "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
+            },
+        )
+
+    if tok_limit != -1 and (tok_limit - tok_used) <= 0:
+        today_d = date.today()
+        if today_d.month == 12:
+            reset_date = date(today_d.year + 1, 1, 1)
+        else:
+            reset_date = date(today_d.year, today_d.month + 1, 1)
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "token_budget_exhausted",
+                "plan": plan,
+                "used": tok_used,
+                "limit": tok_limit,
+                "resets_on": reset_date.strftime("%B %d, %Y"),
+                "message": f"Monthly token budget finished. Resets on {reset_date.strftime('%B %d')}.",
+                "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
+            },
+        )
+
+    return {"plan": plan, "user_db_id": int(u["id"]), "cfg": cfg}
+
 
 # Authenticated email is used as user_id app-wide (DB, sessions). Injected via get_current_user_email.
 
@@ -63,6 +216,11 @@ async def chat(
                 detail="Authentication required. Use cookie or Authorization: Bearer token.",
             )
 
+        # ------------------------------------------------------------------
+        # LIMITS CHECK (MUST BE FIRST) — stop execution before RAG/LLM
+        # ------------------------------------------------------------------
+        lim = _enforce_limits_or_429(db, current_user_id)
+
         # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
         # If provided and valid → continue; else create new session.
         is_temporary = payload.get("is_temporary", False)
@@ -71,17 +229,7 @@ async def chat(
 
         # Subscription tier config (used for enterprise-only features like larger context/chunks/output tokens).
         # Safe fallback to free if DB value is missing/invalid.
-        tier_cfg = TIER_CONFIG["free"]
-        try:
-            plan_row = db.execute(
-                text("SELECT subscription FROM users WHERE email = :email LIMIT 1"),
-                {"email": current_user_id},
-            ).fetchone()
-            plan = (plan_row[0] if plan_row else None) or "free"
-            plan = str(plan).strip().lower()
-            tier_cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
-        except Exception as _e:
-            tier_cfg = TIER_CONFIG["free"]
+        tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
 
         query_create = schemas.QueryCreate(
             query_text=question,

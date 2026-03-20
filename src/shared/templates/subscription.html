@@ -7,7 +7,7 @@
   <style>
     * { margin:0; padding:0; box-sizing:border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Cantarell", sans-serif;
       background:#343541; color:#ececf1; min-height:100vh;
     }
     .header {
@@ -16,41 +16,29 @@
       position:sticky; top:0; z-index:100;
     }
     .header h1 { font-size:1.2em; font-weight:600; }
-    .header-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .header-actions { display:flex; gap:10px; align-items:center; }
     .btn-header {
-      background:transparent; border:1px solid #565869; color:white;
+      background:transparent; border:1px solid #565869; color:white; text-decoration:none;
       padding:6px 12px; border-radius:6px; cursor:pointer; font-size:0.9em;
-      text-decoration:none;
     }
     .btn-header:hover { background:#40414f; }
-    .container { width:min(1100px, calc(100% - 32px)); margin:0 auto; padding:20px 0 40px; }
-    .grid { display:grid; gap:14px; }
-    .grid-4 { grid-template-columns:repeat(4, minmax(0, 1fr)); }
-    .grid-2 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-    @media (max-width: 980px) { .grid-4 { grid-template-columns:repeat(2, minmax(0,1fr)); } .grid-2 { grid-template-columns:1fr; } }
-    @media (max-width: 520px) { .grid-4 { grid-template-columns:1fr; } }
-
+    .container { width:min(1000px, calc(100% - 32px)); margin:0 auto; padding:20px 0 40px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:16px; }
+    @media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
     .card { background:#202123; border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:16px; }
-    .h2 { font-size:18px; font-weight:800; }
+    .title { font-size:24px; font-weight:800; letter-spacing:-0.02em; }
     .muted { color:#9ca3af; }
-    .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,0.1); font-weight:800; font-size:12px; }
-    .pill.free { background:rgba(37,99,235,0.2); border-color:#2563eb; color:#93c5fd; }
-    .pill.pro { background:rgba(124,58,237,0.2); border-color:#7c3aed; color:#c4b5fd; }
-    .pill.ent { background:rgba(157,23,77,0.2); border-color:#9d174d; color:#fda4af; }
-    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04); color:#ececf1; cursor:pointer; text-decoration:none; font-weight:800; }
+    .line { display:flex; justify-content:space-between; gap:10px; margin-top:10px; font-size:14px; color:#9ca3af; }
+    .line strong { color:#ececf1; }
+    .divider { height:1px; background:rgba(255,255,255,0.08); margin:12px 0; }
+    .btn {
+      display:inline-flex; align-items:center; justify-content:center; gap:8px;
+      padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.1);
+      background:rgba(255,255,255,0.04); color:#ececf1; cursor:pointer; text-decoration:none; font-weight:700;
+    }
     .btn:hover { background:#40414f; }
-    .btn-green { background:rgba(34,197,94,0.12); border-color:rgba(34,197,94,0.35); color:#d1fae5; }
-    .btn[disabled] { opacity:0.6; cursor:not-allowed; }
-
-    .metric-title { font-size:12px; color:#9ca3af; }
-    .metric-val { margin-top:6px; font-weight:900; font-size:18px; letter-spacing:-0.02em; }
-
-    .progress { width:100%; height:10px; border-radius:999px; background:rgba(255,255,255,0.08); overflow:hidden; }
-    .progress > div { height:100%; width:0%; background:#22c55e; transition: width 0.25s ease; }
-    .progress.warn > div { background:#f59e0b; }
-    .progress.danger > div { background:#ef4444; }
-
-    table { width:100%; border-collapse:collapse; }
+    .table-wrap { margin-top:16px; overflow:auto; border-radius:12px; border:1px solid rgba(255,255,255,0.1); background:#202123; }
+    table { width:100%; border-collapse:collapse; min-width:760px; }
     th, td { padding:12px; border-bottom:1px solid rgba(255,255,255,0.08); text-align:left; font-size:13px; }
     th { background:#1f2023; color:#9ca3af; font-weight:800; }
     tr:last-child td { border-bottom:none; }
@@ -66,174 +54,142 @@
     </div>
   </div>
 
-  <main class="container grid" style="gap:14px">
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
-        <div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-            <span id="planPill" class="pill free">FREE</span>
-            <div class="h2" id="planTitle">Free Plan — Active</div>
+  <main class="container">
+    <div class="title">My Subscription</div>
+    <div class="muted" style="margin-top:8px;">Plan details, usage, and billing history.</div>
+
+    <section class="grid">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <h2>Current Plan</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn" href="/pricing">Upgrade</a>
+            <button id="cancelBtn" class="btn" type="button">Cancel Plan</button>
           </div>
-          <div class="muted" style="margin-top:6px" id="startedLine">Started: —</div>
-          <div class="muted" style="margin-top:4px" id="renewsLine">Renews: —</div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn" id="cancelBtn" type="button">Cancel Plan</button>
-          <a class="btn btn-green" id="upgradeBtn" href="/pricing">Upgrade</a>
-        </div>
+        <div class="divider"></div>
+        <div class="line"><span>Plan</span><strong id="sPlan">—</strong></div>
+        <div class="line"><span>Today Usage</span><strong id="sReq">—</strong></div>
+        <div class="line"><span>Monthly Tokens</span><strong id="sTok">—</strong></div>
+        <div class="line"><span>Expires</span><strong id="sExp">—</strong></div>
+      </div>
+
+      <div class="card">
+        <h2>Feature Access</h2>
+        <div class="divider"></div>
+        <div id="features" class="muted">Loading…</div>
       </div>
     </section>
 
-    <section class="grid grid-4">
-      <div class="card">
-        <div class="metric-title">Today</div>
-        <div class="metric-val" id="mToday">—</div>
-        <div class="muted" style="margin-top:4px;font-size:12px">questions</div>
-      </div>
-      <div class="card">
-        <div class="metric-title">This Month</div>
-        <div class="metric-val" id="mMonthReq">—</div>
-        <div class="muted" style="margin-top:4px;font-size:12px">requests used</div>
-      </div>
-      <div class="card">
-        <div class="metric-title">Tokens Used</div>
-        <div class="metric-val" id="mTokensUsed">—</div>
-        <div class="muted" style="margin-top:4px;font-size:12px">progress</div>
-      </div>
-      <div class="card">
-        <div class="metric-title">Tokens Left</div>
-        <div class="metric-val" id="mTokensLeft">—</div>
-        <div class="muted" style="margin-top:4px;font-size:12px">remaining</div>
-      </div>
-    </section>
-
-    <section class="grid grid-2">
-      <div class="card">
-        <div class="h2" style="font-size:14px">Daily requests</div>
-        <div class="muted" style="margin-top:6px;font-size:13px" id="dailySub">—</div>
-        <div class="progress" id="dailyBar" style="margin-top:10px"><div id="dailyFill"></div></div>
-      </div>
-      <div class="card">
-        <div class="h2" style="font-size:14px">Monthly tokens</div>
-        <div class="muted" style="margin-top:6px;font-size:13px" id="tokenSub">—</div>
-        <div class="progress" id="tokenBar" style="margin-top:10px"><div id="tokenFill"></div></div>
-        <div class="muted" style="margin-top:8px;font-size:12px;color:#f59e0b;display:none" id="tokWarn">⚠️ Warning: token usage above 80%</div>
-      </div>
-    </section>
-
-    <section class="card" id="billing">
-      <div class="h2">Billing history</div>
-      <div class="muted" style="margin-top:6px;font-size:13px">Past upgrades and cancellations.</div>
-      <div style="margin-top:12px;overflow:auto;border-radius:12px;border:1px solid rgba(255,255,255,0.1)">
-        <table aria-label="Billing history table">
-          <thead>
-            <tr>
-              <th>Plan</th>
-              <th>Date</th>
-              <th>Amount</th>
-              <th>Status</th>
-              <th>Pay ID</th>
-            </tr>
-          </thead>
-          <tbody id="histBody">
-            <tr><td colspan="5" class="muted">Loading…</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Plan</th>
+            <th>Status</th>
+            <th>Amount</th>
+            <th>Payment ID</th>
+            <th>Started At</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="5" class="muted">Loading history…</td></tr>
+        </tbody>
+      </table>
     </section>
   </main>
 
   <script>
-    function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
-    function fmtCompact(n) {
-      const num = Number(n||0);
-      if (!Number.isFinite(num)) return "0";
-      if (Math.abs(num) >= 1e6) return (num/1e6).toFixed(1).replace(/\\.0$/,"")+"M";
-      if (Math.abs(num) >= 1e3) return (num/1e3).toFixed(1).replace(/\\.0$/,"")+"K";
-      return String(Math.trunc(num));
+    async function fetchJson(url, opts = {}) {
+      const res = await fetch(url, {
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      let payload = {};
+      try { payload = await res.json(); } catch (_) {}
+      if (!res.ok) {
+        const err = new Error("api_error");
+        err.status = res.status;
+        err.payload = payload;
+        throw err;
+      }
+      return payload;
     }
-    function paiseToRs(p) {
-      const n = Number(p||0)/100;
-      return "Rs."+n.toFixed(2).replace(/\\.00$/,"");
-    }
-    function setPill(plan) {
-      const p = String(plan||"free").toLowerCase();
-      const el = document.getElementById("planPill");
-      const title = document.getElementById("planTitle");
-      el.classList.remove("free","pro","ent");
-      if (p === "pro") { el.classList.add("pro"); el.textContent="PRO"; title.textContent="⭐ Pro Plan — Active"; }
-      else if (p === "enterprise") { el.classList.add("ent"); el.textContent="ENTERPRISE"; title.textContent="👑 Enterprise Plan — Active"; }
-      else { el.classList.add("free"); el.textContent="FREE"; title.textContent="🔵 Free Plan — Active"; }
-      document.getElementById("cancelBtn").style.display = (p === "free") ? "none" : "inline-flex";
-      document.getElementById("upgradeBtn").style.display = (p === "enterprise") ? "none" : "inline-flex";
-    }
-    function setProgress(wrapId, fillId, pct) {
-      const wrap = document.getElementById(wrapId);
-      const fill = document.getElementById(fillId);
-      if (!wrap || !fill) return;
-      const p = clamp(pct, 0, 100);
-      fill.style.width = p.toFixed(2)+"%";
-      wrap.classList.remove("warn","danger");
-      if (p >= 90) wrap.classList.add("danger");
-      else if (p >= 80) wrap.classList.add("warn");
-    }
-    async function load() {
-      try {
-        const stRes = await fetch("/api/user/subscription/status", { credentials:"include" });
-        if (!stRes.ok) throw new Error("status");
-        const st = await stRes.json();
-        setPill(st.plan);
-        const reqUsed = Number(st.req_used_today||0);
-        const reqLim = Number(st.req_limit_day||0);
-        const tokUsed = Number(st.tokens_used_month||0);
-        const tokLim = Number(st.tokens_limit_month||0);
-        const tokLeft = Number(st.tokens_remaining||0);
-        const pctTok = Number(st.pct_tokens_used||0);
-        document.getElementById("mToday").textContent = `${reqUsed}/${reqLim===-1?"∞":reqLim}`;
-        document.getElementById("mMonthReq").textContent = `${fmtCompact(reqUsed)} req`;
-        document.getElementById("mTokensUsed").textContent = `${fmtCompact(tokUsed)}/${tokLim===-1?"∞":fmtCompact(tokLim)} (${pctTok.toFixed(0)}%)`;
-        document.getElementById("mTokensLeft").textContent = `${fmtCompact(tokLeft)} remain`;
-        const dailyPct = (reqLim>0 && reqLim!==-1) ? (reqUsed/reqLim)*100 : 0;
-        setProgress("dailyBar","dailyFill",dailyPct);
-        setProgress("tokenBar","tokenFill",pctTok);
-        document.getElementById("dailySub").textContent = `${reqUsed}/${reqLim===-1?"∞":reqLim} (${dailyPct.toFixed(0)}%)`;
-        document.getElementById("tokenSub").textContent = `${fmtCompact(tokUsed)}/${tokLim===-1?"∞":fmtCompact(tokLim)} (${pctTok.toFixed(0)}%)`;
-        document.getElementById("tokWarn").style.display = (pctTok >= 80 && tokLim !== -1) ? "block" : "none";
-        const exp = st.plan_expires_at ? new Date(st.plan_expires_at) : null;
-        const now = new Date();
-        document.getElementById("startedLine").textContent = "Started: " + now.toLocaleDateString("en-IN", { year:"numeric", month:"long", day:"numeric" });
-        document.getElementById("renewsLine").textContent = "Renews: " + (exp ? exp.toLocaleDateString("en-IN", { year:"numeric", month:"long", day:"numeric" }) : "—");
-      } catch (_) {}
 
-      try {
-        const hRes = await fetch("/api/user/subscription/history", { credentials:"include" });
-        const rows = hRes.ok ? await hRes.json() : [];
-        const body = document.getElementById("histBody");
-        if (!rows || !rows.length) {
-          body.innerHTML = `<tr><td colspan="5" class="muted">No history yet.</td></tr>`;
-        } else {
-          body.innerHTML = rows.map(r => {
-            const d = r.started_at ? new Date(r.started_at).toLocaleDateString("en-IN",{month:"short",day:"numeric",year:"numeric"}) : "-";
-            const plan = String(r.plan||"free").toUpperCase();
-            const amt = plan === "FREE" ? "Rs.0" : paiseToRs(r.amount||0);
-            const st = String(r.status||"").toUpperCase();
-            const pid = r.payment_id || "-";
-            return `<tr><td><strong>${plan}</strong></td><td>${d}</td><td>${amt}</td><td>${st}</td><td style="font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;">${pid}</td></tr>`;
-          }).join("");
-        }
-      } catch (_) {}
+    function fmtCompact(v) {
+      const n = Number(v || 0);
+      if (n >= 10000000) return (n / 10000000).toFixed(1).replace(/\.0$/, "") + "Cr";
+      if (n >= 100000) return (n / 100000).toFixed(1).replace(/\.0$/, "") + "L";
+      if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "K";
+      return String(n);
     }
-    document.getElementById("cancelBtn").addEventListener("click", async () => {
-      const btn = document.getElementById("cancelBtn");
-      btn.disabled = true;
+
+    function renderStatus(st) {
+      document.getElementById("sPlan").textContent = (st.plan || "free").toUpperCase();
+      document.getElementById("sReq").textContent = `${st.req_used_today || 0} / ${st.req_limit_day === -1 ? "∞" : (st.req_limit_day || 0)}`;
+      document.getElementById("sTok").textContent = `${fmtCompact(st.tokens_used_month || 0)} / ${st.tokens_limit_month === -1 ? "∞" : fmtCompact(st.tokens_limit_month || 0)}`;
+      document.getElementById("sExp").textContent = st.plan_expires_at || "—";
+
+      const cats = Array.isArray(st.categories_allowed) ? st.categories_allowed.join(", ") : "All";
+      const langs = Array.isArray(st.languages) ? st.languages.join(", ") : "All";
+      document.getElementById("features").innerHTML = `Categories: ${cats}<br>Languages: ${langs}`;
+    }
+
+    function renderHistory(items) {
+      const body = document.getElementById("historyBody");
+      if (!Array.isArray(items) || items.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="muted">No history yet.</td></tr>';
+        return;
+      }
+      body.innerHTML = items.map((h) => `
+        <tr>
+          <td>${String(h.plan || "-").toUpperCase()}</td>
+          <td>${h.status || "-"}</td>
+          <td>${h.amount_paise ? "Rs." + (Number(h.amount_paise) / 100).toFixed(2) : "-"}</td>
+          <td>${h.payment_id || "-"}</td>
+          <td>${h.started_at || "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadAll() {
       try {
-        await fetch("/api/user/subscription/cancel", { method:"POST", credentials:"include" });
-        await load();
-      } catch (_) {}
-      btn.disabled = false;
+        const [status, history] = await Promise.all([
+          fetchJson("/api/user/subscription/status"),
+          fetchJson("/api/user/subscription/history"),
+        ]);
+        renderStatus(status);
+        renderHistory(Array.isArray(history) ? history : []);
+      } catch (e) {
+        if (e && e.status === 401) {
+          window.location.href = "/api/auth/login";
+          return;
+        }
+      }
+    }
+
+    document.getElementById("cancelBtn").addEventListener("click", async () => {
+      if (!window.confirm("Are you sure you want to cancel current plan and switch to Free?")) return;
+      const btn = document.getElementById("cancelBtn");
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Cancelling...";
+      try {
+        await fetchJson("/api/user/subscription/cancel", { method: "POST" });
+        await loadAll();
+      } catch (e) {
+        if (e && e.status === 401) {
+          window.location.href = "/api/auth/login";
+          return;
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
     });
-    load();
+
+    loadAll();
   </script>
 </body>
 </html>
-

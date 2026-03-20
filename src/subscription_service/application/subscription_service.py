@@ -1,4 +1,8 @@
-"""Subscription and payment operations (mock gateway by default)."""
+"""Subscription and payment operations (mock gateway by default).
+
+This module previously existed but may be missing in some environments.
+It is imported by `src.subscription_service.api.routes`.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ from src.subscription_service.constants import (
     DEFAULT_PLAN_DURATION_DAYS,
     PLAN_CURRENCY,
     PLAN_PRICING_PAISE,
+    TIER_CONFIG,
 )
 
 
@@ -34,20 +39,13 @@ class SubscriptionService:
         self._db = db
 
     async def create_order(self, user_id: int, plan: str) -> CreateOrderResult:
-        """Create a payment order row and return order details.
-
-        Args:
-            user_id: Internal users.id (integer).
-            plan: 'pro' or 'enterprise'.
-
-        Returns:
-            CreateOrderResult containing order_id and pricing.
-        """
+        """Create a payment order row and return order details."""
         plan = (plan or "").strip().lower()
         if plan not in ("pro", "enterprise"):
             raise ValueError("invalid_plan")
 
-        order_id = f"order_{uuid.uuid4().hex[:18]}"
+        # Spec: order_ + 12 random chars
+        order_id = f"order_{uuid.uuid4().hex[:12]}"
         amount = int(PLAN_PRICING_PAISE[plan])  # type: ignore[index]
 
         await self._db.execute(
@@ -66,107 +64,108 @@ class SubscriptionService:
             },
         )
         await self._db.commit()
-
         return CreateOrderResult(order_id=order_id, amount=amount, currency=PLAN_CURRENCY, plan=plan)
 
     async def confirm_order(self, user_id: int, order_id: str) -> dict[str, Any]:
-        """Confirm a payment order and activate the plan for the user.
-
-        Mock gateway behavior: always success for orders in 'created' status.
-
-        Returns:
-            Dict with keys: status, plan, message
-        """
+        """Confirm a payment order and activate the plan for the user (mock success)."""
         order_id = (order_id or "").strip()
         if not order_id:
             raise ValueError("invalid_order_id")
 
-        payment = await self._db.execute(
-            text(
-                """
-                SELECT id, plan, amount, status, payment_id
-                FROM payments
-                WHERE order_id = :order_id AND user_id = :user_id
-                LIMIT 1
-                """
-            ),
-            {"order_id": order_id, "user_id": user_id},
-        )
-        row = payment.mappings().first()
-        if not row:
-            raise LookupError("order_not_found")
+        try:
+            payment = await self._db.execute(
+                text(
+                    """
+                    SELECT id, plan, amount, status, payment_id
+                    FROM payments
+                    WHERE order_id = :order_id AND user_id = :user_id
+                    LIMIT 1
+                    """
+                ),
+                {"order_id": order_id, "user_id": user_id},
+            )
+            row = payment.mappings().first()
+            if not row:
+                raise LookupError("order_not_found")
 
-        if (row.get("status") or "").lower() == "paid":
-            raise RuntimeError("already_paid")
+            if (row.get("status") or "").lower() == "paid":
+                raise RuntimeError("already_paid")
 
-        plan = (row.get("plan") or "").strip().lower()
-        amount = int(row.get("amount") or 0)
-        payment_id = row.get("payment_id") or f"pay_{uuid.uuid4().hex[:18]}"
+            plan = (row.get("plan") or "").strip().lower()
+            amount = int(row.get("amount") or 0)
+            payment_id = row.get("payment_id") or f"pay_{uuid.uuid4().hex[:16]}"
 
-        now = datetime.utcnow()
-        expires_at: Optional[datetime] = None
-        duration_days = DEFAULT_PLAN_DURATION_DAYS.get(plan) if plan in DEFAULT_PLAN_DURATION_DAYS else None
-        if duration_days is not None:
-            expires_at = now + timedelta(days=int(duration_days))
+            now = datetime.utcnow()
+            expires_at: Optional[datetime] = None
+            duration_days = DEFAULT_PLAN_DURATION_DAYS.get(plan) if plan in DEFAULT_PLAN_DURATION_DAYS else None
+            if duration_days is not None:
+                expires_at = now + timedelta(days=int(duration_days))
 
-        # 1) Mark payment paid.
-        await self._db.execute(
-            text(
-                """
-                UPDATE payments
-                SET status = 'paid',
-                    payment_id = :payment_id,
-                    paid_at = NOW()
-                WHERE order_id = :order_id AND user_id = :user_id
-                """
-            ),
-            {"order_id": order_id, "user_id": user_id, "payment_id": payment_id},
-        )
+            # 1) Update payments
+            await self._db.execute(
+                text(
+                    """
+                    UPDATE payments
+                    SET status = 'paid',
+                        payment_id = :payment_id,
+                        paid_at = NOW()
+                    WHERE order_id = :order_id AND user_id = :user_id
+                    """
+                ),
+                {"order_id": order_id, "user_id": user_id, "payment_id": payment_id},
+            )
 
-        # 2) Update user subscription + reset counters on upgrade.
-        await self._db.execute(
-            text(
-                """
-                UPDATE users
-                SET
-                  subscription = :plan,
-                  req_used_today = 0,
-                  token_used_month = 0,
-                  req_reset_at = CURRENT_DATE,
-                  token_reset_at = date_trunc('month', NOW())::date,
-                  plan_started_at = NOW(),
-                  plan_expires_at = :expires_at
-                WHERE id = :user_id
-                """
-            ),
-            {"plan": plan, "user_id": user_id, "expires_at": expires_at},
-        )
+            # 2) Insert subscription history record
+            await self._db.execute(
+                text(
+                    """
+                    INSERT INTO subscriptions (user_id, plan, status, amount, payment_id, order_id, started_at, expires_at)
+                    VALUES (:user_id, :plan, 'active', :amount, :payment_id, :order_id, NOW(), :expires_at)
+                    """
+                ),
+                {
+                    "user_id": user_id,
+                    "plan": plan,
+                    "amount": amount,
+                    "payment_id": payment_id,
+                    "order_id": order_id,
+                    "expires_at": expires_at,
+                },
+            )
 
-        # 3) Insert subscription history record (one row per activation event).
-        await self._db.execute(
-            text(
-                """
-                INSERT INTO subscriptions (user_id, plan, status, amount, payment_id, order_id, started_at, expires_at)
-                VALUES (:user_id, :plan, 'active', :amount, :payment_id, :order_id, NOW(), :expires_at)
-                """
-            ),
-            {
-                "user_id": user_id,
+            # 3) Update users (reset counters on upgrade)
+            await self._db.execute(
+                text(
+                    """
+                    UPDATE users
+                    SET
+                      subscription = :plan,
+                      req_used_today = 0,
+                      token_used_month = 0,
+                      req_reset_at = CURRENT_DATE,
+                      token_reset_at = date_trunc('month', NOW())::date,
+                      plan_started_at = NOW(),
+                      plan_expires_at = :expires_at
+                    WHERE id = :user_id
+                    """
+                ),
+                {"plan": plan, "user_id": user_id, "expires_at": expires_at},
+            )
+
+            await self._db.commit()
+            return {
+                "status": "activated",
                 "plan": plan,
-                "amount": amount,
                 "payment_id": payment_id,
-                "order_id": order_id,
                 "expires_at": expires_at,
-            },
-        )
-
-        await self._db.commit()
-
-        return {"status": "paid", "plan": plan, "message": "Subscription activated successfully."}
+                "message": "Pro plan activated successfully!" if plan == "pro" else "Subscription activated successfully.",
+            }
+        except Exception:
+            await self._db.rollback()
+            raise
 
     async def cancel(self, user_id: int) -> None:
         """Cancel current paid plan and downgrade user to free."""
-        # Set current plan to free; keep history in subscriptions table.
         await self._db.execute(
             text(
                 """
@@ -178,8 +177,6 @@ class SubscriptionService:
             ),
             {"user_id": user_id},
         )
-
-        # Insert a subscription record for cancellation.
         await self._db.execute(
             text(
                 """
@@ -190,4 +187,39 @@ class SubscriptionService:
             {"user_id": user_id},
         )
         await self._db.commit()
+
+
+class CategoryBlockedError(Exception):
+    """Raised when a category is blocked for the current plan."""
+
+    def __init__(self, payload: dict[str, Any]):
+        self.payload = payload
+        super().__init__(payload.get("message") or "Category blocked")
+
+
+def check_category(category: str, user_subscription: str) -> None:
+    """Check if the plan allows the detected category.
+
+    Raises CategoryBlockedError for blocked categories.
+    """
+    plan = (user_subscription or "free").strip().lower()
+    cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+    allowed = cfg.get("categories_allowed", [])
+
+    if allowed == "all":
+        return
+
+    cat = (category or "GENERAL").strip().upper()
+    allowed_list = [str(x).strip().upper() for x in allowed] if isinstance(allowed, list) else []
+
+    if cat not in allowed_list:
+        msg = "TDS questions require Pro plan." if cat == "TDS" else "ROC questions require Pro plan."
+        payload = {
+            "error": "category_blocked",
+            "category": cat,
+            "plan": plan,
+            "message": msg,
+            "upgrade_url": "/pricing",
+        }
+        raise CategoryBlockedError(payload)
 

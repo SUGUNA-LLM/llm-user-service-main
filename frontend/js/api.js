@@ -1,7 +1,8 @@
 import { toast } from "./utils.js";
 import { getToken, removeToken } from "./auth.js";
 
-export const API_BASE = "http://localhost:8000";
+// Backend runs on 8001 in this setup.
+export const API_BASE = "http://localhost:8001";
 export const API_BASE_AUTO =
   window?.location?.origin?.startsWith("http") ? window.location.origin : API_BASE;
 

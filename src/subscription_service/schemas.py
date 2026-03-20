@@ -63,6 +63,8 @@ class ConfirmOrderResponse(BaseModel):
 
     status: str
     plan: PlanName
+    payment_id: Optional[str] = None
+    expires_at: Optional[datetime] = None
     message: str
 
 
@@ -79,6 +81,8 @@ class SubscriptionStatusResponse(BaseModel):
     pct_tokens_used: float
     plan_expires_at: Optional[datetime]
     budget_warning: bool
+    categories_allowed: Any = None
+    languages: Any = None
 
 
 class SubscriptionHistoryItem(BaseModel):

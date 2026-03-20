@@ -83,10 +83,10 @@ async def _apply_resets_if_needed(db: AsyncSession, user_id: int) -> None:
             UPDATE users
             SET
               token_used_month = CASE
-                WHEN date_trunc('month', token_reset_at::timestamp) <> date_trunc('month', :month_start::timestamp)
+                WHEN date_trunc('month', CAST(token_reset_at AS timestamp)) <> date_trunc('month', CAST(:month_start AS timestamp))
                 THEN 0 ELSE token_used_month END,
               token_reset_at   = CASE
-                WHEN date_trunc('month', token_reset_at::timestamp) <> date_trunc('month', :month_start::timestamp)
+                WHEN date_trunc('month', CAST(token_reset_at AS timestamp)) <> date_trunc('month', CAST(:month_start AS timestamp))
                 THEN :month_start ELSE token_reset_at END
             WHERE id = :user_id
             """

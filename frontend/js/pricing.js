@@ -1,9 +1,9 @@
-import { apiGetPlans } from "./api.js";
+import { apiCreateOrder, apiGetPlans, handleApiError } from "./api.js";
 import { ensureAuthOrRedirect, isLoggedIn } from "./auth.js";
 import { formatCompact, formatRupeesFromPaise, qs, toast } from "./utils.js";
 
 function planToButton(plan) {
-  if (plan === "pro") return { cls: "btn btn-pro", label: "Upgrade to Pro →", href: "./payment.html?plan=pro" };
+  if (plan === "pro") return { cls: "btn btn-pro", label: "Upgrade to Pro →", href: "#", plan: "pro" };
   if (plan === "enterprise")
     return { cls: "btn btn-enterprise", label: "Contact Sales →", href: "mailto:sales@fintax.ai?subject=Fintax%20Enterprise" };
   return { cls: "btn btn-primary", label: "Get Started Free", href: "./index.html" };
@@ -90,7 +90,7 @@ function card(theme, title, subtitle, amountPaise, features = {}, btn, popular =
   const href = btn.href;
   const btnHtml = href.startsWith("mailto:")
     ? `<a class="${btn.cls}" href="${href}" aria-label="${btn.label}">${btn.label}</a>`
-    : `<a class="${btn.cls}" href="${href}" aria-label="${btn.label}">${btn.label}</a>`;
+    : `<button class="${btn.cls}" type="button" data-upgrade-plan="${btn.plan || ""}" aria-label="${btn.label}">${btn.label}</button>`;
 
   return `
     <div class="card plan-card plan-theme ${theme}">
@@ -182,6 +182,32 @@ function buildFeatureList(theme, f) {
     .join("");
 }
 
+async function clickUpgrade(plan, btnEl) {
+  const p = String(plan || "pro").toLowerCase();
+  const btn = btnEl;
+  const prev = btn ? (btn.textContent || "") : "";
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Creating order…";
+    }
+    const order = await apiCreateOrder(p);
+    const orderId = order?.order_id;
+    if (!orderId) throw new Error("missing_order_id");
+    window.location.href = `./payment.html?order_id=${encodeURIComponent(orderId)}&plan=${encodeURIComponent(p)}`;
+  } catch (err) {
+    if (err?.status === 401) {
+      ensureAuthOrRedirect();
+      return;
+    }
+    handleApiError(err);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prev || "Upgrade to Pro →";
+    }
+  }
+}
+
 export async function initPricingPage() {
   const loginCta = qs("#loginCta");
   if (loginCta) loginCta.classList.toggle("sr-only", isLoggedIn());
@@ -189,6 +215,15 @@ export async function initPricingPage() {
   try {
     const resp = await apiGetPlans();
     renderPlans(resp?.plans || []);
+
+    // Wire upgrade buttons (create order -> redirect with order_id)
+    document.querySelectorAll("[data-upgrade-plan]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        const plan = el.getAttribute("data-upgrade-plan");
+        clickUpgrade(plan, el);
+      });
+    });
   } catch (err) {
     toast({ type: "error", title: "Failed to load plans", message: "Please refresh the page.", timeoutMs: 5000 });
   }
