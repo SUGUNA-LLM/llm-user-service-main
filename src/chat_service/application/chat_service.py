@@ -318,60 +318,143 @@ class ChatService:
         reranking_enabled: bool,
         hybrid_enabled: bool
     ) -> List[Dict]:
-        
-        # Embedding
-        if not self.embedding_model:
-            raise RuntimeError("Embedding model not initialized in ChatService")
-        
-        try:
-            query_embedding = await asyncio.to_thread(self.embedding_model.encode, search_query)
-            query_embedding = query_embedding.tolist()
-        except Exception as e:
-            raise RuntimeError(f"Embedding failed: {e}")
+        """
+        STRICT FTS retrieval with aggressive keyword extraction logic.
+        Ensures name-based queries match correctly via to_tsquery.
+        """
+        def extract_keyword(query: str) -> str:
+            import re
+            stopwords = ["who", "is", "what", "tell", "about", "mr", "mrs", "ms", "dr"]
+            cleaned = re.sub(r"[.,#!$%\^&\*;:{}=\-_`~()]", " ", query.lower())
+            words = cleaned.split()
+            filtered = [w for w in words if w not in stopwords]
+            return filtered[0] if filtered else query.lower().strip()
 
+        def hard_validate_chunks(chunks: List[Dict], keyword: str) -> List[Dict]:
+            if not chunks or not keyword: return []
+            k = keyword.lower().strip()
+            valid = []
+            for c in chunks:
+                if k in c.get("text", "").lower():
+                    valid.append(c)
+            return valid
+
+        # 1. Keyword Extraction
+        keyword = extract_keyword(original_query)
+        
+        # 2. Entity Detection
+        words = original_query.strip().split()
+        is_entity = len(words) <= 5 or any(w[0].isupper() for w in words[1:]) if len(words) > 1 else False
+        
+        print(f"\n[RETRIEVAL DEBUG] ORIGINAL QUERY: '{original_query}'")
+        print(f"[RETRIEVAL DEBUG] EXTRACTED KEYWORD: '{keyword}' (IS_ENTITY: {is_entity})")
+
+        final_chunks = []
         search_limit = limit * 2 if reranking_enabled else limit
 
-        def _run_vector_search_sync():
-            """Run sync vector search in thread so event loop is not blocked (Option B)."""
+        def _run_search_sync(query_str: str, embedding: Optional[List[float]], mode: str):
             from src.db_service.database import SessionLocal
             from src.vector_service.infrastructure.vector_search import semantic_search as sync_semantic_search
+            
             db = SessionLocal()
             try:
-                if hybrid_enabled:
+                if mode == "fts":
+                    from sqlalchemy import text
+                    combined_results = []
+                    tables = ["docs_chunks", "book_chunks"]
+                    
+                    for table in tables:
+                        try:
+                            # Standardized FTS query with fault tolerance
+                            stmt = text(f"""
+                                SELECT id, chunk_text as content, chunk_metadata as metadata,
+                                       ts_rank(fts_vector, plainto_tsquery('english', :k)) as rank
+                                FROM {table}
+                                WHERE fts_vector @@ plainto_tsquery('english', :k)
+                                ORDER BY rank DESC
+                                LIMIT :limit
+                            """)
+                            res = db.execute(stmt, {"k": query_str, "limit": search_limit}).fetchall()
+                            print(f"[FTS DEBUG] TABLE: {table} | HITS: {len(res)}")
+                            
+                            combined_results.extend([
+                                {"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": float(r.rank)} 
+                                for r in res
+                            ])
+                        except Exception as table_err:
+                            logger.error(f"FTS failed for table {table}: {table_err}")
+                            continue # PROTECT THE TRANSACTION: Do not stop entire search
+                    
+                    # Sort by global rank
+                    return sorted(combined_results, key=lambda x: x["score"], reverse=True)[:search_limit]
+
+                elif mode == "keyword":
+                    from sqlalchemy import text
+                    stmt = text("""
+                        SELECT id, chunk_text as content, chunk_metadata as metadata 
+                        FROM docs_chunks WHERE LOWER(chunk_text) LIKE :q
+                        UNION ALL
+                        SELECT id, chunk_text as content, chunk_metadata as metadata 
+                        FROM book_chunks WHERE LOWER(chunk_text) LIKE :q
+                        LIMIT :limit
+                    """)
+                    res = db.execute(stmt, {"q": f"%{query_str.lower()}%", "limit": search_limit}).fetchall()
+                    return [{"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": 1.0} for r in res]
+                
+                elif mode == "hybrid":
                     from src.vector_service.infrastructure.hybrid_retrieval import hybrid_retrieve
                     from src.vector_service.infrastructure.search_service import get_search_service
                     sparse = get_search_service().get_retriever()
-                    results = hybrid_retrieve(
-                        db, search_query, query_embedding, sparse, k=search_limit
-                    )
-                    return [
-                        {
-                            "id": r.get("doc", {}).get("id"),
-                            "text": r.get("doc", {}).get("content", ""),
-                            "metadata": r.get("doc", {}).get("metadata", {}),
-                            "score": r.get("score", 0.0),
-                        }
-                        for r in results
-                    ]
-                return sync_semantic_search(db, query_embedding, top_k=search_limit)
+                    results = hybrid_retrieve(db, query_str, embedding, sparse, k=search_limit)
+                    return [{"id": r.get("doc", {}).get("id"), "text": r.get("doc", {}).get("content", ""), "metadata": r.get("doc", {}).get("metadata", {}), "score": r.get("score", 0.0)} for r in results]
+                
+                return sync_semantic_search(db, embedding, top_k=search_limit)
             finally:
                 db.close()
 
-        try:
-            return await asyncio.to_thread(_run_vector_search_sync)
-        except Exception as e:
-            logger.error(f"Retrieval failed: {e}")
-            if hybrid_enabled:
-                def _fallback_dense_sync():
-                    from src.db_service.database import SessionLocal
-                    from src.vector_service.infrastructure.vector_search import semantic_search as sync_semantic_search
-                    db = SessionLocal()
-                    try:
-                        return sync_semantic_search(db, query_embedding, top_k=search_limit)
-                    finally:
-                        db.close()
-                return await asyncio.to_thread(_fallback_dense_sync)
-            raise e
+        # 3. Execution Logic (STRICT PRIORITY)
+        if is_entity:
+            # A) Try FTS
+            fts_results = await asyncio.to_thread(_run_search_sync, keyword, None, "fts")
+            if asyncio.iscoroutine(fts_results): fts_results = await fts_results
+            
+            valid_fts = hard_validate_chunks(fts_results, keyword)
+            print(f"[RETRIEVAL DEBUG] FTS RESULTS: {len(valid_fts)}")
+            
+            if valid_fts:
+                return valid_fts  # STOP IMMEDIATELY
+            
+            # B) Try ILIKE
+            kw_results = await asyncio.to_thread(_run_search_sync, keyword, None, "keyword")
+            if asyncio.iscoroutine(kw_results): kw_results = await kw_results
+            valid_kw = hard_validate_chunks(kw_results, keyword)
+            print(f"[RETRIEVAL DEBUG] KEYWORD RESULTS: {len(valid_kw)}")
+            
+            if valid_kw:
+                return valid_kw  # STOP IMMEDIATELY
+        
+        # 4. Fallback: Hybrid (for non-entity or failed entity search)
+        if not final_chunks:
+            if not self.embedding_model: raise RuntimeError("Embedding model not initialized in ChatService")
+            try:
+                target_query = original_query if is_entity else search_query
+                query_embedding = await asyncio.to_thread(self.embedding_model.encode, target_query)
+                query_embedding = query_embedding.tolist()
+            except Exception as e:
+                logger.error(f"Embedding failed: {e}")
+                query_embedding = None
+
+            if query_embedding:
+                mode = "hybrid" if hybrid_enabled else "semantic"
+                hybrid_results = await asyncio.to_thread(_run_search_sync, target_query, query_embedding, mode)
+                if asyncio.iscoroutine(hybrid_results): hybrid_results = await hybrid_results
+                
+                # Still validate if it's an entity query
+                final_chunks = hard_validate_chunks(hybrid_results, keyword) if is_entity else hybrid_results
+                print(f"[RETRIEVAL DEBUG] {mode.upper()} RESULTS: {len(final_chunks)}")
+
+        print(f"[RETRIEVAL DEBUG] FINAL CHUNKS: {len(final_chunks)}")
+        return final_chunks
 
     def _prepare_content(
         self, 
@@ -383,10 +466,10 @@ class ChatService:
     ) -> List[Dict]:
         
         # 1. Merge/Normalize (Basic check)
-        valid_chunks = [c for c in chunks if c.get("text") and c.get("text").strip()]
+        original_chunks = [c for c in chunks if c.get("text") and c.get("text").strip()]
         
         # 2. Rerank
-        if reranking_enabled and valid_chunks:
+        if reranking_enabled and original_chunks:
             try:
                 from src.rag_service.infrastructure.reranking_service import get_reranking_service, RerankerType
                 service = get_reranking_service()
@@ -399,14 +482,19 @@ class ChatService:
                     except:
                         pass
                 
-                valid_chunks = service.rerank(query, valid_chunks, limit, r_type)
+                reranked_chunks = service.rerank(query, original_chunks, limit, r_type)
+                
+                # SAFETY FIX: If reranker empty or failed to return anything, fallback to original top_k
+                if not reranked_chunks:
+                    logger.warning("Reranker returned empty list. Falling back to original chunks.")
+                    return original_chunks[:limit]
+                
+                return reranked_chunks
             except Exception as e:
-                logger.warning(f"Reranking failed: {e}")
-                valid_chunks = valid_chunks[:limit]
+                logger.warning(f"Reranking failed: {e}. Falling back to original chunks.")
+                return original_chunks[:limit]
         else:
-            valid_chunks = valid_chunks[:limit]
-            
-        return valid_chunks
+            return original_chunks[:limit]
 
     def _build_context(self, chunks: List[Dict]) -> str:
         if not chunks:
@@ -446,8 +534,22 @@ class ChatService:
         chunks: List[Dict], 
         important_words: List[str]
     ) -> Dict[str, Any]:
+        # 1. Hallucination Block for PERSON queries
+        titles = ["mr", "mrs", "ms", "dr"]
+        words = query.lower().strip().split()
+        is_person = any(w.rstrip(".") in titles for w in words) or any(w[0].isupper() for w in query.split()[1:]) if len(query.split()) > 1 else False
         
-        # Template
+        if is_person and not context.strip():
+            logger.info(f"Blocking hallucination for person query: {query}")
+            return {
+                "answer": "No relevant information found in the knowledge base regarding this person.",
+                "tags": ["no_info"],
+                "language_response": {"tamil": "இந்த நபர் பற்றிய தகவல்கள் அறிவுத் தளத்தில் இல்லை."},
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "model": "rule-based-guard"
+            }
+
+        # 2. Template
         template_id, params = detect_template_from_question(query)
         params.update({
             "retrieved_context": context, 
@@ -540,7 +642,7 @@ class ChatService:
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
         usage = answer_data.get("usage", {}) or {}
         latency = int((time.time() - start_time) * 1000)
-        retrieved_context_ids = [c.get("id") for c in chunks if c.get("id")]
+        retrieved_context_ids = [str(c.get("id")) for c in chunks if c.get("id")]
 
         # Structured response_metadata for analytics, evaluation, debugging (no new tables)
         response_metadata = {

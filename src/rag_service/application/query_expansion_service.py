@@ -513,22 +513,24 @@ Expanded Query:"""
             try:
                 llm_result = self._expand_llm(query, use_important_words)
                 
-                # Combine expanded queries (prioritize static, add LLM if different)
-                expanded_queries = static_result.get("expanded_queries", [query])
-                llm_expanded = llm_result.get("expanded_queries", [query])[0]
+                # Combine expanded queries (prioritize LLM, then static)
+                llm_expanded = llm_result.get("expanded_queries", [query])
+                static_queries = static_result.get("expanded_queries", [])
                 
-                # Add LLM expansion if it's meaningfully different
-                if llm_expanded and llm_expanded != query and llm_expanded not in expanded_queries:
-                    expanded_queries.append(llm_expanded)
+                # Filter out original query from static to avoid duplicates
+                static_filtered = [q for q in static_queries if q != query]
+                
+                # Combine: LLM first, then static
+                expanded_queries = llm_expanded + static_filtered
                 
                 # Merge important words
                 important_words = list(set(
                     static_result.get("important_words", []) + 
                     llm_result.get("important_words", [])
-                ))[:20]  # Limit to 20 words
+                ))[:25]  # Limit to 25 words
                 
                 return {
-                    "expanded_queries": expanded_queries[:5],  # Limit to top 5
+                    "expanded_queries": expanded_queries[:8],  # Limit to top 8 to ensure LLM is included
                     "important_words": important_words,
                     "strategy_used": "hybrid",
                     "matched_concepts": static_result.get("matched_concepts", []),

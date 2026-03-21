@@ -52,19 +52,19 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     sql = text("""
         WITH docs_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
-                   ts_rank(fts_vector, websearch_to_tsquery(:query)) as raw_rank
+                   ts_rank(fts_vector, websearch_to_tsquery('english', :query)) as raw_rank
             FROM docs_chunks
-            WHERE fts_vector @@ websearch_to_tsquery(:query)
-              AND websearch_to_tsquery(:query) IS NOT NULL
+            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
+              AND websearch_to_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         ),
         book_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
-                   ts_rank(fts_vector, websearch_to_tsquery(:query)) as raw_rank
+                   ts_rank(fts_vector, websearch_to_tsquery('english', :query)) as raw_rank
             FROM book_chunks
-            WHERE fts_vector @@ websearch_to_tsquery(:query)
-              AND websearch_to_tsquery(:query) IS NOT NULL
+            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
+              AND websearch_to_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         )

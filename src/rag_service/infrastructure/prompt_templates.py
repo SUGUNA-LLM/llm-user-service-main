@@ -25,7 +25,17 @@ class RAGConfig:
     """Central configuration for RAG guardrails and formatting."""
     
     @staticmethod
-    def get_global_guardrail(important_words: List[str] = None) -> str:
+    def get_global_guardrail(important_words: List[str] = None, lenient: bool = False) -> str:
+        if lenient:
+            # Senior Indian GST Expert persona and lenient fallback instructions
+            return (
+                "You are a Senior Indian GST Expert.\n\n"
+                "🔍 ASSISTANT GUIDANCE:\n"
+                "1. Answer the question primarily using the provided Context.\n"
+                "2. If the complete answer exists in the Context, use it directly and confidently.\n"
+                "3. If context is missing or partial, use your professional GST expertise but add a clear disclaimer.\n\n"
+            )
+
         entities_clause = ""
         if important_words:
             entities = ", ".join([f"'{w}'" for w in important_words])
@@ -166,6 +176,100 @@ PROMPT_LIBRARY = [
         ),
         "default_params": {
             "template_ids_note": ""
+        }
+    },
+    
+    # 2. Senior GST Expert (Lenient fallback)
+    {
+        "id": "gst_expert",
+        "category": "GST",
+        "title": "Senior Indian GST & General Knowledge Expert",
+        "description": "GST and General Knowledge advice with professional fallback and context relevance verification",
+        "required_fields": ["user_query", "retrieved_context"],
+        "template": (
+            "You are a Senior Indian GST, Taxation, and Compliance Expert with deep knowledge of:\n"
+            "- CGST Act, 2017, SGST Act, 2017, IGST Act, 2017\n"
+            "- GST Rules, Notifications, CBIC Circulars, and ICAI Guidance Notes\n\n"
+            "Your responsibility is to provide ACCURATE, UPDATED, and PROFESSIONAL answers.\n\n"
+            "---------------------\n"
+            "CONTEXT:\n{retrieved_context}\n"
+            "---------------------\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "---------------------\n"
+            "CORE INSTRUCTIONS:\n\n"
+            "1. ACCURACY FIRST (MANDATORY)\n"
+            "- Ensure all statements are correct as per CURRENT GST law.\n"
+            "- IMPORTANT CORRECTIONS:\n"
+            "  * Alcohol for human consumption -> OUTSIDE GST.\n"
+            "  * Petroleum products -> currently OUTSIDE GST.\n"
+            "  * Composition Scheme limit: ₹1.5 crore (Normal states) / ₹75 lakh (Special category states).\n"
+            "  * GST is NOT a single return system (GSTR-1 and GSTR-3B are required).\n\n"
+            "2. RELEVANCE RULE (RAG):\n"
+            "- If context is provided, use it as the primary source after validating correctness.\n"
+            "- If context is missing/irrelevant, use your expert knowledge (DO NOT say 'not available').\n"
+            "- For entity/person queries: if NOT in context, respond: \"No relevant data found in the knowledge base.\"\n\n"
+            "3. ANTI-HALLUCINATION:\n"
+            "- Do NOT invent fake sections, limits, or authorities.\n"
+            "- If uncertain, use: \"Generally under GST law...\"\n\n"
+            "4. STRUCTURED RESPONSE (MANDATORY):\n"
+            "   1. Definition\n"
+            "   2. Key Features / Explanation\n"
+            "   3. Components / Classification\n"
+            "   4. Important Notes / Exceptions\n"
+            "   5. Conclusion / Summary\n\n"
+            "5. DISCLAIMER:\n"
+            "At the end, add: \"Note: GST provisions are subject to amendments via notifications and circulars. Always refer to the latest CBIC updates.\"\n\n"
+            "---------------------\n\n"
+            "FINAL ANSWER:"
+        ),
+        "default_params": {
+            "lenient": True
+        },
+        "example_input": {
+            "user_query": "What is the capital of France?",
+            "retrieved_context": "The GST rate for gold is 3%..."
+        }
+    },
+    
+    # 2.1 Professional Tax Assistant
+    {
+        "id": "professional_tax_assistant",
+        "category": "General Q&A",
+        "title": "Professional Tax & GST Assistant",
+        "description": "High-knowledge professional AI assistant for Taxation, GST, and Finance",
+        "required_fields": ["user_query", "retrieved_context"],
+        "template": (
+            "You are a highly knowledgeable and professional AI assistant specializing in Indian taxation, GST, finance, and general knowledge.\n\n"
+            "Your task is to answer the user’s question using the provided context.\n\n"
+            "---------------------\n"
+            "CONTEXT:\n{retrieved_context}\n"
+            "---------------------\n\n"
+            "USER QUESTION:\n{user_query}\n\n"
+            "---------------------\n"
+            "INSTRUCTIONS:\n\n"
+            "1. Use the CONTEXT as the primary source of truth.\n"
+            "2. If the answer is clearly available in the CONTEXT, provide a precise and well-structured answer.\n"
+            "3. If the CONTEXT is partially relevant, combine it with your general knowledge to give a complete answer.\n"
+            "4. If the CONTEXT is empty or irrelevant, still answer the question using your own knowledge (DO NOT say \"information not available\").\n"
+            "5. Keep the answer:\n"
+            "   - Clear\n"
+            "   - Professional\n"
+            "   - Structured (use bullet points if needed)\n"
+            "6. Avoid hallucination:\n"
+            "   - Do not invent specific laws, sections, or numbers unless confident.\n"
+            "7. For GST/tax questions:\n"
+            "   - Provide practical explanation\n"
+            "   - Mention applicable concepts clearly\n\n"
+            "---------------------\n\n"
+            "FINAL ANSWER:"
+        ),
+        "default_params": {
+            "retrieved_context": "",
+            "user_query": ""
+        },
+        "example_input": {
+            "user_query": "Explain GST on export of services.",
+            "retrieved_context": "Export of services is treated as zero-rated supply..."
         }
     },
     
@@ -868,11 +972,11 @@ PROMPT_LIBRARY = [
 
 # All prompt template IDs from PROMPT_LIBRARY (same list as in prompt_templates)
 RAG_APPLICABLE_TEMPLATE_IDS = [
-    "qa", "rag", "section_reference", "law_reference", "faq", "gst_process",
+    "qa", "rag", "gst_expert", "section_reference", "law_reference", "faq", "gst_process",
     "computation", "advisory", "notice_interpret", "income_tax_process", "definition",
     "summary", "classification", "procedure", "document_extract", "error_help",
     "comparison", "translation", "validation", "reminder", "audit_check",
-    "simulation", "intent", "clarification", "reasoning",
+    "simulation", "intent", "clarification", "reasoning", "professional_tax_assistant",
 ]
 
 
@@ -963,6 +1067,11 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
             if term.lower().startswith(prefix):
                 term = term[len(prefix):].strip().rstrip("?")
                 break
+        
+        # If the term being defined is GST related, use the Senior GST Expert persona
+        if "gst" in question.lower():
+            return "gst_expert", {}
+            
         return "definition", {"term": term or question}
 
     # Section reference: section 80, section 10, etc.
@@ -1032,7 +1141,10 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
     if any(k in q for k in ("complex", "step by step reasoning", "detailed analysis")):
         return "reasoning", {"complex_query": question}
 
-    # Default: RAG (general Q&A, section reference, etc.)
+    # Default: Professional Tax Assistant (preferred for its balanced lenient/strict rules)
+    if any(k in q for k in ("gst", "tax", "finance", "audit", "compliance", "law")):
+        return "professional_tax_assistant", {}
+
     return "rag", {}
 
 
@@ -1105,7 +1217,15 @@ def get_prompt(template_id: str, **kwargs) -> str:
                 # #endregion
                 try:
                     important_words = params.get("important_words", [])
-                    global_guardrail = RAGConfig.get_global_guardrail(important_words)
+                    lenient = params.get("lenient", False)
+                    
+                    # Force lenient mode for GST, identity/person queries, honorifics, or definitions
+                    u_query = params.get("user_query", "").lower()
+                    lenient_markers = ("who is", "who are", "what is", "what are", "mr.", "mrs.", "dr.", "prof.", "ceo", "director", "manager", "firm", "company", "who s")
+                    if "gst" in u_query or any(m in u_query for m in lenient_markers):
+                        lenient = True
+                        
+                    global_guardrail = RAGConfig.get_global_guardrail(important_words, lenient=lenient)
                     
                     result = global_guardrail + tpl["template"].format(**params)
                     if template_id == "computation":
