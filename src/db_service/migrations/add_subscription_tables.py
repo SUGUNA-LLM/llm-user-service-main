@@ -20,6 +20,183 @@ from sqlalchemy import text
 logger = logging.getLogger("fintax")
 
 
+def _column_is_integer(conn, table: str, column: str = "user_id") -> bool:
+    row = conn.execute(
+        text(
+            """
+            SELECT data_type
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = :t
+              AND column_name = :c
+            """
+        ),
+        {"t": table, "c": column},
+    ).fetchone()
+    return bool(row and str(row[0]).lower() in ("integer", "bigint", "smallint"))
+
+
+def _column_exists(conn, table: str, column: str) -> bool:
+    row = conn.execute(
+        text(
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = :t
+              AND column_name = :c
+            """
+        ),
+        {"t": table, "c": column},
+    ).fetchone()
+    return row is not None
+
+
+def _drop_fk_on_column(conn, table: str, column: str = "user_id") -> None:
+    rows = conn.execute(
+        text(
+            """
+            SELECT tc.constraint_name
+            FROM information_schema.table_constraints tc
+            JOIN information_schema.key_column_usage kcu
+              ON tc.constraint_name = kcu.constraint_name
+             AND tc.table_schema = kcu.table_schema
+            WHERE tc.table_schema = 'public'
+              AND tc.table_name = :t
+              AND tc.constraint_type = 'FOREIGN KEY'
+              AND kcu.column_name = :c
+            """
+        ),
+        {"t": table, "c": column},
+    ).fetchall()
+    for (cname,) in rows:
+        conn.execute(text(f'ALTER TABLE "{table}" DROP CONSTRAINT IF EXISTS "{cname}"'))
+
+
+def _migrate_table_user_id_int_to_email(
+    conn,
+    table: str,
+    drop_unique_constraints: list[str] | None = None,
+) -> None:
+    """Convert table.user_id from INTEGER (users.id) to VARCHAR (users.email).
+
+    PostgreSQL does not allow subqueries inside ALTER COLUMN ... USING (...), so we use a
+    temporary column + UPDATE ... FROM users + drop/rename (idempotent when already VARCHAR).
+    """
+    if not _column_is_integer(conn, table, "user_id"):
+        return
+
+    mig_col = "_fintax_mig_user_email"
+    logger.info("Migrating %s.user_id from integer -> email (users.email)", table)
+
+    conn.execute(
+        text(
+            f"""
+            DELETE FROM {table} t
+            WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = t.user_id)
+            """
+        )
+    )
+    for cname in drop_unique_constraints or []:
+        conn.execute(text(f'ALTER TABLE "{table}" DROP CONSTRAINT IF EXISTS "{cname}"'))
+
+    _drop_fk_on_column(conn, table, "user_id")
+
+    if _column_exists(conn, table, mig_col):
+        conn.execute(text(f'ALTER TABLE "{table}" DROP COLUMN "{mig_col}"'))
+
+    conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{mig_col}" VARCHAR(255)'))
+    conn.execute(
+        text(
+            f"""
+            UPDATE "{table}" t
+            SET "{mig_col}" = u.email
+            FROM users u
+            WHERE u.id = t.user_id
+            """
+        )
+    )
+    conn.execute(text(f'DELETE FROM "{table}" t WHERE t."{mig_col}" IS NULL'))
+    conn.execute(text(f'ALTER TABLE "{table}" DROP COLUMN user_id'))
+    conn.execute(text(f'ALTER TABLE "{table}" RENAME COLUMN "{mig_col}" TO user_id'))
+    conn.execute(text(f'ALTER TABLE "{table}" ALTER COLUMN user_id SET NOT NULL'))
+
+
+def _migrate_subscription_user_id_to_email(conn) -> None:
+    """Convert subscriptions/payments/token_usage.user_id from INTEGER (users.id) to VARCHAR (users.email).
+
+    Idempotent: only runs when user_id is still an integer type.
+    """
+    _migrate_table_user_id_int_to_email(conn, "token_usage", ["uq_token_usage_user_date"])
+    conn.execute(
+        text(
+            """
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'uq_token_usage_user_date'
+              ) THEN
+                ALTER TABLE token_usage
+                ADD CONSTRAINT uq_token_usage_user_date UNIQUE (user_id, date);
+              END IF;
+            END $$;
+            """
+        )
+    )
+    conn.execute(
+        text(
+            """
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'fk_token_usage_user_email'
+              ) THEN
+                ALTER TABLE token_usage
+                ADD CONSTRAINT fk_token_usage_user_email
+                FOREIGN KEY (user_id) REFERENCES users(email) ON DELETE CASCADE;
+              END IF;
+            END $$;
+            """
+        )
+    )
+
+    _migrate_table_user_id_int_to_email(conn, "payments", None)
+    conn.execute(
+        text(
+            """
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'fk_payments_user_email'
+              ) THEN
+                ALTER TABLE payments
+                ADD CONSTRAINT fk_payments_user_email
+                FOREIGN KEY (user_id) REFERENCES users(email) ON DELETE CASCADE;
+              END IF;
+            END $$;
+            """
+        )
+    )
+
+    _migrate_table_user_id_int_to_email(conn, "subscriptions", None)
+    conn.execute(
+        text(
+            """
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'fk_subscriptions_user_email'
+              ) THEN
+                ALTER TABLE subscriptions
+                ADD CONSTRAINT fk_subscriptions_user_email
+                FOREIGN KEY (user_id) REFERENCES users(email) ON DELETE CASCADE;
+              END IF;
+            END $$;
+            """
+        )
+    )
+
+
 def run_add_subscription_tables(engine) -> bool:
     """Apply subscription schema changes using idempotent SQL."""
     try:
@@ -63,7 +240,7 @@ def run_add_subscription_tables(engine) -> bool:
                     """
                     CREATE TABLE IF NOT EXISTS subscriptions (
                       id SERIAL PRIMARY KEY,
-                      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                      user_id VARCHAR(255) NOT NULL REFERENCES users(email) ON DELETE CASCADE,
                       plan TEXT NOT NULL,
                       status TEXT NOT NULL DEFAULT 'active',
                       amount INTEGER NOT NULL DEFAULT 0,
@@ -84,7 +261,7 @@ def run_add_subscription_tables(engine) -> bool:
                     """
                     CREATE TABLE IF NOT EXISTS payments (
                       id SERIAL PRIMARY KEY,
-                      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                      user_id VARCHAR(255) NOT NULL REFERENCES users(email) ON DELETE CASCADE,
                       order_id TEXT NOT NULL,
                       payment_id TEXT NULL,
                       plan TEXT NOT NULL,
@@ -125,13 +302,12 @@ def run_add_subscription_tables(engine) -> bool:
                     """
                     CREATE TABLE IF NOT EXISTS token_usage (
                       id SERIAL PRIMARY KEY,
-                      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                      user_id VARCHAR(255) NOT NULL REFERENCES users(email) ON DELETE CASCADE,
                       date DATE NOT NULL DEFAULT CURRENT_DATE,
                       requests INTEGER NOT NULL DEFAULT 0,
                       tokens_in BIGINT NOT NULL DEFAULT 0,
                       tokens_out BIGINT NOT NULL DEFAULT 0,
-                      cost_paise INTEGER NOT NULL DEFAULT 0,
-                      UNIQUE(user_id, date)
+                      cost_paise INTEGER NOT NULL DEFAULT 0
                     );
                     """
                 )
@@ -156,6 +332,9 @@ def run_add_subscription_tables(engine) -> bool:
                     """
                 )
             )
+
+            # Migrate legacy INTEGER user_id (users.id) -> VARCHAR email (users.email) if needed.
+            _migrate_subscription_user_id_to_email(conn)
 
             conn.commit()
         logger.info("✅ Subscription tables/users columns ensured (idempotent)")

@@ -28,7 +28,8 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # user_id = login email (matches users.email); FK for referential integrity.
+    user_id = Column(String(255), ForeignKey("users.email", ondelete="CASCADE"), nullable=False)
     plan = Column(String, nullable=False)  # free | pro | enterprise
     status = Column(String, nullable=False, server_default=text("'active'"))  # active | expired | cancelled
     amount = Column(Integer, nullable=False, server_default=text("0"))  # paise
@@ -71,7 +72,7 @@ class TokenUsage(Base):
     __tablename__ = "token_usage"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    user_id = Column(String(255), ForeignKey("users.email", ondelete="CASCADE"), nullable=False)
     date = Column(Date, nullable=False, server_default=text("CURRENT_DATE"))
     requests = Column(Integer, nullable=False, server_default=text("0"))
     tokens_in = Column(BigInteger, nullable=False, server_default=text("0"))

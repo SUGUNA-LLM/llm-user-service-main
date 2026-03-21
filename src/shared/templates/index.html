@@ -1988,6 +1988,12 @@
 
         let messageHistory = [];
         let currentUserId = localStorage.getItem('userId') || 'user_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        // Fallback: some auth flows keep JWT in localStorage instead of cookies.
+        // If token exists, attach it as Authorization header without breaking cookie auth.
+        function getAuthHeader() {
+            const t = localStorage.getItem('fintax_token') || localStorage.getItem('token');
+            return t ? { Authorization: `Bearer ${t}` } : {};
+        }
         // sessionStorage: survives page refresh, clears on tab close (Fintax-style)
         // active_session for sidebar highlight: currentSessionId; compare with each item's data-session-id
         let currentSessionId = sessionStorage.getItem('sessionId') || null;
@@ -2553,7 +2559,7 @@
                 try {
                     const res = await fetch('/api/user/chat/edit', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
                         body: JSON.stringify({ query_id: queryId, new_text: newText }),
                         credentials: 'include'
                     });
@@ -2615,7 +2621,7 @@
             try {
                 const res = await fetch('/api/user/chat/regenerate', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
                     body: JSON.stringify({ query_id: queryId }),
                     credentials: 'include'
                 });
@@ -3048,7 +3054,8 @@
                 const response = await fetch('/api/user/chat', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        ...getAuthHeader()
                     },
                     body: JSON.stringify(chatPayload),
                     credentials: 'include'
@@ -3171,7 +3178,7 @@
                 // Call backend to close current session and create new one
                 const response = await fetch('/api/user/chat/new', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
                     body: JSON.stringify({}),
                     credentials: 'include'
                 });
@@ -3482,7 +3489,7 @@
             try {
                 const response = await fetch('/api/user/chat/react', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
                     body: JSON.stringify({ message_id: messageId, emoji: emoji || '' }),
                     credentials: 'include'
                 });

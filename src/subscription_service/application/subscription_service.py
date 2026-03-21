@@ -38,7 +38,7 @@ class SubscriptionService:
     def __init__(self, db: AsyncSession):
         self._db = db
 
-    async def create_order(self, user_id: int, plan: str) -> CreateOrderResult:
+    async def create_order(self, user_email: str, plan: str) -> CreateOrderResult:
         """Create a payment order row and return order details."""
         plan = (plan or "").strip().lower()
         if plan not in ("pro", "enterprise"):
@@ -52,11 +52,11 @@ class SubscriptionService:
             text(
                 """
                 INSERT INTO payments (user_id, order_id, plan, amount, currency, status, gateway)
-                VALUES (:user_id, :order_id, :plan, :amount, :currency, 'created', 'mock')
+                VALUES (:user_email, :order_id, :plan, :amount, :currency, 'created', 'mock')
                 """
             ),
             {
-                "user_id": user_id,
+                "user_email": user_email,
                 "order_id": order_id,
                 "plan": plan,
                 "amount": amount,
@@ -66,7 +66,7 @@ class SubscriptionService:
         await self._db.commit()
         return CreateOrderResult(order_id=order_id, amount=amount, currency=PLAN_CURRENCY, plan=plan)
 
-    async def confirm_order(self, user_id: int, order_id: str) -> dict[str, Any]:
+    async def confirm_order(self, user_email: str, order_id: str) -> dict[str, Any]:
         """Confirm a payment order and activate the plan for the user (mock success)."""
         order_id = (order_id or "").strip()
         if not order_id:
@@ -78,11 +78,11 @@ class SubscriptionService:
                     """
                     SELECT id, plan, amount, status, payment_id
                     FROM payments
-                    WHERE order_id = :order_id AND user_id = :user_id
+                    WHERE order_id = :order_id AND user_id = :user_email
                     LIMIT 1
                     """
                 ),
-                {"order_id": order_id, "user_id": user_id},
+                {"order_id": order_id, "user_email": user_email},
             )
             row = payment.mappings().first()
             if not row:
@@ -109,10 +109,10 @@ class SubscriptionService:
                     SET status = 'paid',
                         payment_id = :payment_id,
                         paid_at = NOW()
-                    WHERE order_id = :order_id AND user_id = :user_id
+                    WHERE order_id = :order_id AND user_id = :user_email
                     """
                 ),
-                {"order_id": order_id, "user_id": user_id, "payment_id": payment_id},
+                {"order_id": order_id, "user_email": user_email, "payment_id": payment_id},
             )
 
             # 2) Insert subscription history record
@@ -120,11 +120,11 @@ class SubscriptionService:
                 text(
                     """
                     INSERT INTO subscriptions (user_id, plan, status, amount, payment_id, order_id, started_at, expires_at)
-                    VALUES (:user_id, :plan, 'active', :amount, :payment_id, :order_id, NOW(), :expires_at)
+                    VALUES (:user_email, :plan, 'active', :amount, :payment_id, :order_id, NOW(), :expires_at)
                     """
                 ),
                 {
-                    "user_id": user_id,
+                    "user_email": user_email,
                     "plan": plan,
                     "amount": amount,
                     "payment_id": payment_id,
@@ -146,10 +146,10 @@ class SubscriptionService:
                       token_reset_at = date_trunc('month', NOW())::date,
                       plan_started_at = NOW(),
                       plan_expires_at = :expires_at
-                    WHERE id = :user_id
+                    WHERE email = :user_email
                     """
                 ),
-                {"plan": plan, "user_id": user_id, "expires_at": expires_at},
+                {"plan": plan, "user_email": user_email, "expires_at": expires_at},
             )
 
             await self._db.commit()
@@ -164,7 +164,7 @@ class SubscriptionService:
             await self._db.rollback()
             raise
 
-    async def cancel(self, user_id: int) -> None:
+    async def cancel(self, user_email: str) -> None:
         """Cancel current paid plan and downgrade user to free."""
         await self._db.execute(
             text(
@@ -172,19 +172,19 @@ class SubscriptionService:
                 UPDATE users
                 SET subscription = 'free',
                     plan_expires_at = NULL
-                WHERE id = :user_id
+                WHERE email = :user_email
                 """
             ),
-            {"user_id": user_id},
+            {"user_email": user_email},
         )
         await self._db.execute(
             text(
                 """
                 INSERT INTO subscriptions (user_id, plan, status, amount, started_at)
-                VALUES (:user_id, 'free', 'cancelled', 0, NOW())
+                VALUES (:user_email, 'free', 'cancelled', 0, NOW())
                 """
             ),
-            {"user_id": user_id},
+            {"user_email": user_email},
         )
         await self._db.commit()
 
@@ -222,4 +222,3 @@ def check_category(category: str, user_subscription: str) -> None:
             "upgrade_url": "/pricing",
         }
         raise CategoryBlockedError(payload)
-

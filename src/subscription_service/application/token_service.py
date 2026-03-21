@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 class TokenUsageUpdate:
     """Parameters for recording usage after an LLM call."""
 
-    user_id: int
+    user_email: str
     total_tokens: int
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -51,10 +51,10 @@ class TokenService:
                 SET
                   req_used_today = req_used_today + 1,
                   token_used_month = token_used_month + :total_tokens
-                WHERE id = :user_id
+                WHERE email = :user_email
                 """
             ),
-            {"user_id": update.user_id, "total_tokens": total},
+            {"user_email": update.user_email, "total_tokens": total},
         )
 
         # 2) Upsert into token_usage (daily ledger).
@@ -62,7 +62,7 @@ class TokenService:
             text(
                 """
                 INSERT INTO token_usage (user_id, date, requests, tokens_in, tokens_out, cost_paise)
-                VALUES (:user_id, :usage_date, 1, :tokens_in, :tokens_out, :cost_paise)
+                VALUES (:user_email, :usage_date, 1, :tokens_in, :tokens_out, :cost_paise)
                 ON CONFLICT (user_id, date) DO UPDATE SET
                   requests   = token_usage.requests + 1,
                   tokens_in  = token_usage.tokens_in + EXCLUDED.tokens_in,
@@ -71,7 +71,7 @@ class TokenService:
                 """
             ),
             {
-                "user_id": update.user_id,
+                "user_email": update.user_email,
                 "usage_date": usage_date,
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,

@@ -105,7 +105,7 @@ async def create_order(
 
     service = SubscriptionService(db)
     try:
-        order = await service.create_order(user_id=int(user["id"]), plan=body.plan)
+        order = await service.create_order(user_email=str(user["email"]), plan=body.plan)
     except ValueError:
         return _error(400, "invalid_plan", "Invalid plan. Only 'pro' or 'enterprise' allowed.", {"plan": body.plan})
 
@@ -133,7 +133,7 @@ async def confirm_order(
 
     service = SubscriptionService(db)
     try:
-        out = await service.confirm_order(user_id=int(user["id"]), order_id=body.order_id)
+        out = await service.confirm_order(user_email=str(user["email"]), order_id=body.order_id)
     except LookupError:
         return _error(404, "order_not_found", "Order not found.", {"order_id": body.order_id})
     except RuntimeError as e:
@@ -269,7 +269,7 @@ async def cancel_subscription(
         return _error(401, "user_not_found", "Authenticated user not found.", {"email": email})
 
     service = SubscriptionService(db)
-    await service.cancel(user_id=int(user["id"]))
+    await service.cancel(user_email=str(user["email"]))
 
     return CancelSubscriptionResponse(status="cancelled", plan="free")
 

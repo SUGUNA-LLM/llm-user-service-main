@@ -85,10 +85,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 const data = await response.json();
 
                 if (response.ok) {
-                    // Store token if needed, or just rely on session/cookie if implemented
-                    // For now checking token response
+                    // Store token for API calls that rely on Authorization header (localStorage).
+                    // Backend UI auth also works via HttpOnly cookie, but keeping both improves reliability.
                     if (data.access_token) {
                         localStorage.setItem('token', data.access_token);
+                        localStorage.setItem('fintax_token', data.access_token);
                     }
 
                     // alert('Logged in successfully!'); // Removed alert for smoother flow

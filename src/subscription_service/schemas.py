@@ -124,7 +124,7 @@ class PlansResponse(BaseModel):
 class UsageSnapshot(BaseModel):
     """Internal helper schema for limits enforcement response from dependencies."""
 
-    user_id: int
+    user_id: str  # login email (same as token_usage / subscriptions user_id)
     email: str
     plan: PlanName
     req_used_today: int

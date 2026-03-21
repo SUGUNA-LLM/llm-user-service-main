@@ -157,7 +157,7 @@ async def check_limits(
     today = date.today()
     month_start = date(today.year, today.month, 1)
     return UsageSnapshot(
-        user_id=int(user["id"]),
+        user_id=str(email),
         email=email,
         plan=plan,  # type: ignore[arg-type]
         req_used_today=req_used_today,

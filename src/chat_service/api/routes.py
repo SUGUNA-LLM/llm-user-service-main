@@ -253,13 +253,8 @@ async def chat(
         # Subscription usage tracking (atomic SQL update, no race)
         # -------------------------------------------------------------
         try:
-            # Map authenticated email -> users.id
-            user_row = db.execute(
-                text("SELECT id FROM users WHERE email = :email LIMIT 1"),
-                {"email": current_user_id},
-            ).fetchone()
-            if user_row and user_row[0] is not None:
-                user_db_id = int(user_row[0])
+            # Track usage by login email (token_usage.user_id stores users.email).
+            if current_user_id:
                 tokens_used = int(result.get("tokens_used") or 0)
                 prompt_tokens = int(result.get("prompt_tokens") or 0)
                 completion_tokens = int(result.get("completion_tokens") or 0)
@@ -272,10 +267,10 @@ async def chat(
                         SET
                           req_used_today = req_used_today + 1,
                           token_used_month = token_used_month + :tokens_used
-                        WHERE id = :user_id
+                        WHERE email = :email
                         """
                     ),
-                    {"user_id": user_db_id, "tokens_used": tokens_used},
+                    {"email": current_user_id, "tokens_used": tokens_used},
                 )
                 db.commit()
 
@@ -285,14 +280,14 @@ async def chat(
                         text(
                             """
                             INSERT INTO token_usage (user_id, date, requests, tokens_in, tokens_out, cost_paise)
-                            VALUES (:user_id, CURRENT_DATE, 1, :tokens_in, :tokens_out, 0)
+                            VALUES (:user_email, CURRENT_DATE, 1, :tokens_in, :tokens_out, 0)
                             ON CONFLICT (user_id, date) DO UPDATE SET
                               requests   = token_usage.requests + 1,
                               tokens_in  = token_usage.tokens_in + EXCLUDED.tokens_in,
                               tokens_out = token_usage.tokens_out + EXCLUDED.tokens_out
                             """
                         ),
-                        {"user_id": user_db_id, "tokens_in": prompt_tokens, "tokens_out": completion_tokens},
+                        {"user_email": current_user_id, "tokens_in": prompt_tokens, "tokens_out": completion_tokens},
                     )
                     db.commit()
                 except Exception as ledger_e:

@@ -23,6 +23,7 @@ async function fetchJson(path, { method = "GET", body = null, auth = true } = {}
       method,
       headers,
       body: body ? JSON.stringify(body) : null,
+      credentials: auth ? "include" : "same-origin",
     });
   } catch (e) {
     const err = new Error("network_error");
