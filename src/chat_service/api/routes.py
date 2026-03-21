@@ -105,6 +105,19 @@ def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
         ),
         {"month_start": month_start, "user_id": user_id},
     )
+    # Align plan_expires_at with calendar-month budget boundary (same as subscription_service.dependencies).
+    db.execute(
+        text(
+            """
+            UPDATE users
+            SET plan_expires_at = date_trunc('month', NOW()) + interval '1 month'
+            WHERE id = :user_id
+              AND subscription IN ('pro', 'enterprise')
+              AND (plan_expires_at IS NULL OR plan_expires_at < NOW())
+            """
+        ),
+        {"user_id": user_id},
+    )
     db.commit()
 
     row2 = db.execute(

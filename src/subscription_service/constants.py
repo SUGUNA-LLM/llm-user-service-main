@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Dict, Final, Literal, TypedDict
 
 
@@ -80,11 +81,28 @@ PLAN_PRICING_PAISE: Final[dict[PlanName, int]] = {
 
 PLAN_CURRENCY: Final[str] = "INR"
 
-# NOTE: subscription durations are not specified in your requirements.
-# We keep them as "no explicit expiry" by default for mock gateway.
+# NOTE: Paid plans use calendar-month boundaries for token budget (see next_calendar_month_start_utc).
+# DEFAULT_PLAN_DURATION_DAYS is reserved for optional fixed-length subscriptions (e.g. annual); when
+# set to None, expiry is derived from the calendar month, not rolling N days.
 DEFAULT_PLAN_DURATION_DAYS: Final[dict[PlanName, int | None]] = {
     "free": None,
     "pro": None,
     "enterprise": None,
 }
+
+
+def next_calendar_month_start_utc(reference: datetime) -> datetime:
+    """First instant of the calendar month *after* the month containing `reference` (UTC naive).
+
+    Used for ``expires_at`` / ``plan_expires_at`` so monthly token budget aligns with calendar
+    months (reset on the 1st), not 30 days from signup or a rolling window.
+
+    Examples:
+        March 15, 2026 10:00 -> April 1, 2026 00:00:00
+        March 31, 2026 23:59 -> April 1, 2026 00:00:00
+    """
+    y, m = reference.year, reference.month
+    if m == 12:
+        return datetime(y + 1, 1, 1, 0, 0, 0)
+    return datetime(y, m + 1, 1, 0, 0, 0)
 

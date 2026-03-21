@@ -336,6 +336,29 @@ def run_add_subscription_tables(engine) -> bool:
             # Migrate legacy INTEGER user_id (users.id) -> VARCHAR email (users.email) if needed.
             _migrate_subscription_user_id_to_email(conn)
 
+            # Backfill calendar-month expiry (monthly token budget boundary = 1st of next month, not +30 days).
+            conn.execute(
+                text(
+                    """
+                    UPDATE subscriptions
+                    SET expires_at = date_trunc('month', started_at) + interval '1 month'
+                    WHERE expires_at IS NULL
+                      AND started_at IS NOT NULL;
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    UPDATE users
+                    SET plan_expires_at = date_trunc('month', plan_started_at) + interval '1 month'
+                    WHERE subscription IN ('pro', 'enterprise')
+                      AND plan_expires_at IS NULL
+                      AND plan_started_at IS NOT NULL;
+                    """
+                )
+            )
+
             conn.commit()
         logger.info("✅ Subscription tables/users columns ensured (idempotent)")
         return True

@@ -19,6 +19,7 @@ from src.subscription_service.constants import (
     PLAN_CURRENCY,
     PLAN_PRICING_PAISE,
     TIER_CONFIG,
+    next_calendar_month_start_utc,
 )
 
 
@@ -99,7 +100,11 @@ class SubscriptionService:
             expires_at: Optional[datetime] = None
             duration_days = DEFAULT_PLAN_DURATION_DAYS.get(plan) if plan in DEFAULT_PLAN_DURATION_DAYS else None
             if duration_days is not None:
+                # Optional fixed-length plan (e.g. annual); overrides calendar-month boundary.
                 expires_at = now + timedelta(days=int(duration_days))
+            elif plan in ("pro", "enterprise"):
+                # Monthly token budget = calendar month; next reset at 1st of next month (not +30 days).
+                expires_at = next_calendar_month_start_utc(now)
 
             # 1) Update payments
             await self._db.execute(

@@ -93,6 +93,19 @@ async def _apply_resets_if_needed(db: AsyncSession, user_id: int) -> None:
         ),
         {"month_start": month_start, "user_id": user_id},
     )
+    # Keep plan_expires_at aligned with calendar-month token budget (next 1st of month), not a stale past date.
+    await db.execute(
+        text(
+            """
+            UPDATE users
+            SET plan_expires_at = date_trunc('month', NOW()) + interval '1 month'
+            WHERE id = :user_id
+              AND subscription IN ('pro', 'enterprise')
+              AND (plan_expires_at IS NULL OR plan_expires_at < NOW())
+            """
+        ),
+        {"user_id": user_id},
+    )
 
 
 async def check_limits(
