@@ -181,7 +181,8 @@ class ChatService:
                 context,
                 chunks,
                 important_words,
-                chat_history=chat_history_text
+                chat_history=chat_history_text,
+                original_query=question
             )
 
         except Exception as e:
@@ -531,7 +532,8 @@ class ChatService:
         context: str, 
         chunks: List[Dict], 
         important_words: List[str],
-        chat_history: str = "No previous conversation history."
+        chat_history: str = "No previous conversation history.",
+        original_query: str = ""
     ) -> Dict[str, Any]:
         # 1. Hallucination Block for PERSON queries
         titles = ["mr", "mrs", "ms", "dr"]
@@ -554,7 +556,10 @@ class ChatService:
             "retrieved_context": context, 
             "user_query": query,
             "important_words": important_words,
-            "chat_history": chat_history
+            "chat_history": chat_history,
+            "original_query": original_query,
+            "rewritten_query": query,
+            "retrieved_chunks": context
         })
         
         if template_id == "rag":
