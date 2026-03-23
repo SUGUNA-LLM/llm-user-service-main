@@ -564,6 +564,9 @@ async def chat_edit(
         hybrid_retrieval_enabled=hybrid_retrieval_enabled,
         query_expansion_enabled=True,
     )
+    # Category is always recomputed from new question text in update_query_text_and_metadata (not reused).
+    row_after = crud.get_query_by_id(db, data.query_id)
+    new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
     return {
         "status": "success",
         "answer": result["answer"],
@@ -571,6 +574,7 @@ async def chat_edit(
         "query_id": result["query_id"],
         "response_id": result["response_id"],
         "edited": True,
+        "category": new_category,
     }
 
 

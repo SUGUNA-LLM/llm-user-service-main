@@ -2462,6 +2462,7 @@
                 || lastUser.getAttribute('data-category')
                 || detectCategory(content || '');
             if (category) lastUser.setAttribute('data-category', String(category));
+            lastUser.setAttribute('data-question-text', encodeURIComponent(content || ''));
             let categoryBadge = '';
             if (category) {
                 const normalized = String(category).toUpperCase();
@@ -2483,9 +2484,45 @@
             }
         }
 
-        /** Get plain text from a message bubble (strip HTML). For copy. */
+        /** Raw question text for user bubbles (never includes category badge). */
+        function getUserQuestionText(messageEl) {
+            if (!messageEl || !messageEl.classList.contains('user')) return '';
+            const encoded = messageEl.getAttribute('data-question-text');
+            if (encoded != null && encoded !== '') {
+                try {
+                    return decodeURIComponent(encoded);
+                } catch (e) {
+                    return '';
+                }
+            }
+            const body = messageEl.querySelector('.message-body');
+            if (!body) return '';
+            const clone = body.cloneNode(true);
+            clone.querySelectorAll('.category-badge').forEach(function (n) { n.remove(); });
+            clone.querySelectorAll('.inline-edit-wrap').forEach(function (n) { n.remove(); });
+            const div = document.createElement('div');
+            div.innerHTML = clone.innerHTML;
+            return (div.textContent || div.innerText || '').trim();
+        }
+
+        /** Inner HTML for a user message body: optional category badge + formatted question (not for edit mode). */
+        function buildUserMessageBodyInnerHtml(question, category) {
+            let categoryBadge = '';
+            if (category) {
+                const normalized = String(category).toUpperCase();
+                const cssClass = `category-${normalized.toLowerCase()}`;
+                const label = normalized.replace('_', ' ');
+                categoryBadge = `<span class="category-badge ${cssClass}">${label}</span>`;
+            }
+            return `${categoryBadge}${formatMessageContent(question)}`;
+        }
+
+        /** Get plain text from a message bubble (strip HTML). For copy. User messages exclude category badge. */
         function getMessagePlainText(messageEl) {
             if (!messageEl) return '';
+            const inlineTa = messageEl.querySelector('.inline-edit-textarea');
+            if (inlineTa) return (inlineTa.value || '').trim();
+            if (messageEl.classList.contains('user')) return getUserQuestionText(messageEl);
             const body = messageEl.querySelector('.message-body');
             const content = messageEl.querySelector('.message-content');
             const el = body || content;
@@ -2521,13 +2558,14 @@
         function startEditMessage(queryId, btn) {
             const messageEl = btn && btn.closest ? btn.closest('.message') : null;
             if (!messageEl || !messageEl.classList.contains('user')) return;
-            const currentText = getMessagePlainText(messageEl);
+            const originalQuestion = getUserQuestionText(messageEl);
+            const originalCategory = (messageEl.getAttribute('data-category') || '').trim();
             const wrap = messageEl.querySelector('.message-content-wrap');
             if (!wrap) return;
             const body = wrap.querySelector('.message-body');
             if (!body) return;
             const textarea = document.createElement('textarea');
-            textarea.value = currentText;
+            textarea.value = originalQuestion;
             textarea.className = 'inline-edit-textarea';
             const actions = document.createElement('div');
             actions.className = 'inline-edit-actions';
@@ -2547,8 +2585,15 @@
             body.appendChild(editWrap);
             textarea.focus();
 
+            textarea.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    saveBtn.click();
+                }
+            });
+
             cancelBtn.onclick = function () {
-                body.innerHTML = formatMessageContent(currentText);
+                body.innerHTML = buildUserMessageBodyInnerHtml(originalQuestion, originalCategory);
             };
 
             saveBtn.onclick = async function () {
@@ -2568,7 +2613,12 @@
                         alert(data.detail || 'Edit failed');
                         return;
                     }
-                    body.innerHTML = formatMessageContent(newText);
+                    const newCategory = (data.category != null && String(data.category).trim() !== '')
+                        ? String(data.category).trim()
+                        : 'GENERAL';
+                    messageEl.setAttribute('data-question-text', encodeURIComponent(newText));
+                    messageEl.setAttribute('data-category', newCategory);
+                    body.innerHTML = buildUserMessageBodyInnerHtml(newText, newCategory);
                     let editedSpan = wrap.querySelector('.message-edited-label');
                     if (!editedSpan) {
                         editedSpan = document.createElement('span');
@@ -2587,6 +2637,7 @@
                     if (userIdx !== -1) {
                         messageHistory[userIdx].content = newText;
                         messageHistory[userIdx].isEdited = true;
+                        messageHistory[userIdx].category = newCategory;
                     }
                     // Remove future messages from UI (backend marked them hidden; no full reload)
                     if (assistantMsg) {
@@ -2772,6 +2823,9 @@
             if (queryId != null) messageDiv.setAttribute('data-query-id', queryId);
             if (responseId != null) messageDiv.setAttribute('data-response-id', responseId);
             if (role === 'user' && category) messageDiv.setAttribute('data-category', String(category));
+            if (role === 'user') {
+                messageDiv.setAttribute('data-question-text', encodeURIComponent(content || ''));
+            }
 
             let filesHtml = '';
             if (files && files.length > 0) {
@@ -2851,7 +2905,10 @@
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited });
+            messageHistory.push({
+                role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited,
+                category: role === 'user' ? (options.category || null) : undefined
+            });
         }
 
         function formatMessageContent(text) {

@@ -98,7 +98,7 @@ def update_query_text_and_metadata(
     if not q:
         return None
     q.query_text = new_text
-    # Keep category consistent when the user edits their question (inline fallback if import fails)
+    # Always re-detect category from new_text (do not preserve the previous row's category)
     try:
         from src.category_service.application.category_service import detect_category
         q.category = detect_category(new_text)
