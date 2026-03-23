@@ -13,15 +13,13 @@ from src.db_service import crud, models
 from src.shared.config import settings
 from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.mistral import call_mistral_chat
-from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
-
-from src.followup_service.infrastructure.history_repository import HistoryRepository
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
     build_prompt_from_template,
     get_rag_template_ids_note
 )
-from src.rag_service.domain.keyword_extractor import KeywordExtractor
+from src.followup_service.infrastructure.history_repository import HistoryRepository
+from src.rag_service.domain.intent_classifier import IntentClassifier
 
 logger = logging.getLogger("fintax")
 
@@ -72,6 +70,60 @@ def _is_truncation_suspected(text: str) -> bool:
         return True
     return False
 
+
+def clean_markdown_formatting(text: str) -> str:
+    """Removes basic markdown formatting for a cleaner response."""
+    if not text: return ""
+    return text.replace("**", "").replace("__", "").strip()
+
+
+def highlight_answer_with_keywords(text: str, keywords: list) -> str:
+    """Simple highlighter for keywords (can be expanded for UI)."""
+    # Just a placeholder to prevent NameError, returns text as is for now
+    return text
+
+
+def is_high_quality_content(text: str) -> bool:
+    """Filters out noisy, low-quality, or meta-data heavy chunks."""
+    if not text: return False
+    text_lower = text.lower()
+
+    return (
+        len(text) > 100 and                     # avoid very short noise
+        not text.isupper() and                 # avoid OCR blocks
+        "form gst" not in text_lower and       # remove form-related text
+        "section" not in text_lower and        # avoid raw legal clauses
+        "preface" not in text_lower and        # avoid book metadata
+        any(keyword in text_lower for keyword in ["gst", "tax", "bhaaskar"])
+    )
+
+
+def score_document(text: str) -> int:
+    """Prioritizes chunks that explain concepts or provide definitions."""
+    if not text: return 0
+    text_lower = text.lower()
+
+    score = 0
+    if "gst is" in text_lower:
+        score += 5
+    if "definition" in text_lower:
+        score += 3
+    if "means" in text_lower:
+        score += 2
+    if "who is" in text_lower:
+        score += 3
+        
+    return score
+def extract_search_terms(query: str) -> list:
+    """Extracts meaningful search terms by stripping common stop words."""
+    stop_words = {
+        "who", "is", "what", "define", "explain",
+        "tell", "me", "about", "the", "a", "an"
+    }
+    words = query.lower().split()
+    return [w for w in words if w not in stop_words]
+
+
 class ChatService:
     def __init__(self, db: Session, embedding_model=None):
         self.db = db
@@ -111,14 +163,29 @@ class ChatService:
             self.store_first_message(payload.session_id, question)
 
         
-        # 2. Extract History for Rewriter (List) and Generation (Text)
+        # 2. Extract History for Rewriter
         chat_history_list = HistoryRepository.get_history_list(self.db, payload.session_id, limit=5)
         chat_history_text = HistoryRepository.get_history_text(self.db, payload.session_id, limit=5)
 
-        # 3. Category Detection (MUST run before retrieval) + Save Initial Query
+        # 2a. Modular Query Processing (MANDATORY)
+        intent = IntentClassifier.classify(question)
+        
+        # Resolve last query from history
+        last_query = chat_history_list[-1]["content"] if chat_history_list else None
+
+        # Deterministic Query Rewriting
+        def rewrite_query(query: str, intent: str, last_query: str = None) -> str:
+            if intent == "FOLLOW_UP" and last_query:
+                return last_query
+            return query
+            
+        rewritten_question = rewrite_query(question, intent, last_query)
+        retrieval_query = rewritten_question
+        
+        # 3. Category Detection
         payload.category = _detect_category_safe(question)
 
-        # Structured query_metadata for analytics, evaluation, debugging (no new tables)
+        # Structured query_metadata (no new tables)
         payload.query_metadata = {
             "language": (payload.language or "english").strip() or "english",
             "category": payload.category or "GENERAL",
@@ -128,65 +195,53 @@ class ChatService:
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
-        # Initialise containers so we can always attempt to save a response row
+        # Initialise containers
         chunks: List[Dict[str, Any]] = []
         important_words: List[str] = []
         answer_data: Optional[Dict[str, Any]] = None
         
-        # 2a. Query Rewriting for Follow-ups
-        rewritten_question = question
-        if chat_history_list:
-            try:
-                from src.rag_service.application.query_rewriter import get_query_rewriter
-                rewriter = get_query_rewriter()
-                rewritten_question = rewriter.rewrite(question, chat_history_list)
-                if rewritten_question != question:
-                    print(f"[REWRITER] '{question}' -> '{rewritten_question}'")
-            except Exception as e:
-                logger.error(f"Query rewriting failed: {e}")
-                rewritten_question = question
-
         try:
-            # 3. Query Expansion (using rewritten question)
+            # 4. Query Expansion (using rewritten question)
             expanded_query, important_words = self._expand_query(
                 rewritten_question,
                 query_expansion_enabled,
                 expansion_strategy,
             )
 
-            # 4. Retrieval (using rewritten question for better matching)
+            # 5. Retrieval (using optimized retrieval query)
             chunks = await self._retrieve_documents(
-                rewritten_question,
-                expanded_query,
+                question,  # Original
+                retrieval_query, # Rewritten
                 limit,
                 reranking_enabled,
                 hybrid_retrieval_enabled,
+                intent=intent
             )
 
-            # 5. Reranking & Preparation
+            # 6. Preparation
             chunks = self._prepare_content(
                 chunks,
-                rewritten_question,
+                retrieval_query,
                 limit,
                 reranking_enabled,
                 reranker_type,
             )
 
-            # 6. Context Building
+            # 7. Context Building
             context = self._build_context(chunks)
 
-            # 7. LLM Generation
+            # 8. LLM Generation
             answer_data = await self._generate_answer(
                 rewritten_question,
                 context,
                 chunks,
                 important_words,
                 chat_history=chat_history_text,
-                original_query=question
+                original_query=question,
+                llm_category=payload.category
             )
 
         except Exception as e:
-            # Pipeline failure should not prevent us from saving a response row
             logger.error(f"RAG failed: {e}", exc_info=True)
             self._record_failure(question, start_time, e, payload.session_id)
             answer_data = {
@@ -197,42 +252,23 @@ class ChatService:
                 "language_response": {},
             }
 
-        # Absolute fallback: never proceed with answer_data=None
+        # Final fallback
         if answer_data is None:
-            answer_data = {
-                "answer": "System temporary issue. Please try again.",
-                "usage": {},
-                "model": None,
-                "tags": [],
-                "language_response": {},
-            }
+            answer_data = {"answer": "System temporary issue. Please try again.", "usage": {}, "model": None, "tags": [], "language_response": {}}
 
-        # 8. Save QueryResponse (commit in crud, service layer) with full response_metadata
-        response_row = self._save_response(
-            query_row,
-            answer_data,
-            chunks,
-            start_time,
-            retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense",
-        )
+        # 9. Save QueryResponse
+        response_row = self._save_response(query_row, answer_data, chunks, start_time, retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense")
 
-        # 9. Create ChatMessage linking query_id and response_id
+        # 10. Create ChatMessage
         chat_message = None
         try:
-            chat_message = self._create_chat_message(
-                payload.session_id,
-                query_row.id,
-                response_row.id,
-                answer_data.get("tags"),
-                payload.user_id,  # Pass actual user_id
-            )
+            chat_message = self._create_chat_message(payload.session_id, query_row.id, response_row.id, answer_data.get("tags"), payload.user_id)
         except Exception as e:
-            # ChatMessage creation failure should not break the main chat flow
-            logger.warning(f"ChatMessage creation failed: {e}", exc_info=True)
+            logger.warning(f"ChatMessage creation failed: {e}")
 
         return {
             "answer": answer_data["answer"],
-            "reply": answer_data["answer"],  # Frontend compatibility
+            "reply": answer_data["answer"],
             "important_words": important_words,
             "language_response": answer_data.get("language_response"),
             "tags": answer_data.get("tags", []),
@@ -240,7 +276,6 @@ class ChatService:
             "response_id": response_row.id,
             "message_id": chat_message.id if chat_message else None,
             "session_id": payload.session_id,
-            # Return the detected category so UI can show correct badge immediately
             "category": payload.category,
         }
 
@@ -326,159 +361,113 @@ class ChatService:
         search_query: str, 
         limit: int, 
         reranking_enabled: bool,
-        hybrid_enabled: bool
+        hybrid_enabled: bool,
+        intent: str = "GENERAL"
     ) -> List[Dict]:
         """
-        STRICT FTS retrieval with aggressive keyword extraction logic.
-        Ensures name-based queries match correctly via to_tsquery.
+        Two-stage retrieval: Strict FTS with ranking first, Vector fallback only if 0 results.
+        Uses rule-based term extraction for robust NL search and filtering.
         """
-        # 2. Extract Keyword (LLM-BASED)
-        keyword = await KeywordExtractor.extract(search_query)
-        
-        def check_is_entity_safe(k: str) -> bool:
-            if not k: return False
-            words = k.strip().split()
-            # If it's a short sequence or has capitalized terms typical of entities
-            return len(words) <= 5 or any(w[0].isupper() for w in words[1:]) if len(words) > 1 else len(words) == 1
-            
-        is_entity = check_is_entity_safe(keyword)
-
-        def hard_validate_chunks(chunks: List[Dict], kw: str) -> List[Dict]:
-            if not chunks or not kw: return []
-            k_low = kw.lower().strip()
-            valid = []
-            for c in chunks:
-                if k_low in (c.get("text") or "").lower():
-                    valid.append(c)
-            return valid
-
-        print(f"\n[RETRIEVAL DEBUG] ORIGINAL QUERY: '{original_query}'")
-        print(f"[RETRIEVAL DEBUG] EXTRACTED KEYWORD: '{keyword}' (IS_ENTITY: {is_entity})")
-
-        final_chunks = []
+        # 1. Term Extraction Layer
+        terms = extract_search_terms(search_query)
+        search_term = terms[-1] if terms else search_query
         search_limit = limit * 2 if reranking_enabled else limit
 
-        def _run_search_sync(query_str: str, embedding: Optional[List[float]], mode: str):
+        def _run_fts_search(q_term: str) -> List[Dict]:
             from src.db_service.database import SessionLocal
-            from src.vector_service.infrastructure.vector_search import semantic_search as sync_semantic_search
-            
+            from sqlalchemy import text
             db = SessionLocal()
+            combined_results = []
             try:
-                if mode == "fts":
-                    from sqlalchemy import text
-                    combined_results = []
-                    tables = ["docs_chunks", "book_chunks"]
-                    
-                    for table in tables:
-                        try:
-                            # Standardized FTS query with 'simple' dictionary for GST
-                            stmt = text(f"""
-                                SELECT id, chunk_text as content, chunk_metadata as metadata,
-                                       ts_rank(fts_vector, plainto_tsquery('simple', :k)) as rank
-                                FROM {table}
-                                WHERE fts_vector @@ plainto_tsquery('simple', :k)
-                                ORDER BY rank DESC
-                                LIMIT :limit
-                            """)
-                            res = db.execute(stmt, {"k": query_str, "limit": search_limit}).fetchall()
-                            print(f"[FTS DEBUG] TABLE: {table} | HITS: {len(res)} | DICT: simple")
-                            
-                            combined_results.extend([
-                                {"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": float(r.rank)} 
-                                for r in res
-                            ])
-                        except Exception as table_err:
-                            logger.error(f"FTS failed for table {table}: {table_err}")
-                            continue # PROTECT THE TRANSACTION: Do not stop entire search
-                    
-                    # Sort by global rank
-                    return sorted(combined_results, key=lambda x: x["score"], reverse=True)[:search_limit]
-
-                elif mode == "keyword":
-                    from sqlalchemy import text
-                    stmt = text("""
-                        SELECT id, chunk_text as content, chunk_metadata as metadata 
-                        FROM docs_chunks WHERE LOWER(chunk_text) LIKE :q
-                        UNION ALL
-                        SELECT id, chunk_text as content, chunk_metadata as metadata 
-                        FROM book_chunks WHERE LOWER(chunk_text) LIKE :q
-                        LIMIT :limit
-                    """)
-                    res = db.execute(stmt, {"q": f"%{query_str.lower()}%", "limit": search_limit}).fetchall()
-                    return [{"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": 1.0} for r in res]
-                
-                elif mode == "hybrid":
-                    from src.vector_service.infrastructure.hybrid_retrieval import hybrid_retrieve
-                    from src.vector_service.infrastructure.search_service import get_search_service
-                    sparse = get_search_service().get_retriever()
-                    results = hybrid_retrieve(db, query_str, embedding, sparse, k=search_limit)
-                    return [{"id": r.get("doc", {}).get("id"), "text": r.get("doc", {}).get("content", ""), "metadata": r.get("doc", {}).get("metadata", {}), "score": r.get("score", 0.0)} for r in results]
-                
-                return sync_semantic_search(db, embedding, top_k=search_limit)
+                tables = ["docs_chunks", "book_chunks"]
+                for table in tables:
+                    try:
+                        # Enforce Strict FTS Ranking and is_clean filter using extracted search_term
+                        stmt = text(f"""
+                            SELECT id, chunk_text as content, chunk_metadata as metadata,
+                                   ts_rank(fts_vector, plainto_tsquery('english', :k)) as rank
+                            FROM {table}
+                            WHERE fts_vector @@ plainto_tsquery('english', :k)
+                              AND (is_clean IS TRUE OR is_clean IS NULL)  -- Filter noisy data at source
+                            ORDER BY rank DESC
+                            LIMIT :limit
+                        """)
+                        res = db.execute(stmt, {"k": q_term, "limit": search_limit}).fetchall()
+                        combined_results.extend([
+                            {"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": float(r.rank)} 
+                            for r in res
+                        ])
+                    except Exception as e:
+                        logger.error(f"FTS failed for {table}: {e}")
+                return sorted(combined_results, key=lambda x: x["score"], reverse=True)[:search_limit]
             finally:
                 db.close()
 
-        # 3. UNIFIED HYBRID EXECUTION
-        # We use a combined candidate pool for high-quality reranking
-        search_query = keyword if is_entity and keyword else original_query
-        print(f"[RETRIEVAL DEBUG] FINAL SEARCH QUERY: '{search_query}'")
+        def _run_vector_search(query_str: str) -> List[Dict]:
+            from src.db_service.database import SessionLocal
+            from src.vector_service.infrastructure.vector_search import semantic_search
+            db = SessionLocal()
+            try:
+                if not self.embedding_model: return []
+                emb = self.embedding_model.encode(query_str).tolist()
+                return semantic_search(db, emb, top_k=search_limit)
+            except Exception as e:
+                logger.error(f"Vector search failed: {e}")
+                return []
+            finally:
+                db.close()
 
-        query_embedding = None
-        mode = "hybrid" if hybrid_enabled else "semantic"
+        # STAGE 1: Strict FTS (using search_term)
+        final_chunks = await asyncio.to_thread(_run_fts_search, search_term)
         
-        # A) Determine Retrieval Mode and get Embedding if needed
-        if mode != "sparse":
-            # Need embedding for semantic/hybrid components
-            if self.embedding_model:
-                try:
-                    print(f"[RETRIEVAL DEBUG] Generating embedding for: '{search_query}'")
-                    query_embedding = await asyncio.to_thread(self.embedding_model.encode, search_query)
-                    query_embedding = query_embedding.tolist()
-                except Exception as e:
-                    logger.error(f"Embedding generation failed: {e}")
-                    mode = "fts" # Force fallback to sparse only
-        
-        # B) Run Search Service
-        try:
-            final_chunks = await asyncio.to_thread(_run_search_sync, search_query, query_embedding, mode)
-            if asyncio.iscoroutine(final_chunks): final_chunks = await final_chunks
-        except Exception as e:
-            logger.error(f"Primary search failed: {e}")
-            final_chunks = []
-        
-        # C) Fallback to FTS if primary returned zero
-        if not final_chunks and mode != "fts":
-            print("[RETRIEVAL DEBUG] Primary search returned zero. Falling back to FTS...")
-            final_chunks = await asyncio.to_thread(_run_search_sync, search_query, None, "fts")
-            if asyncio.iscoroutine(final_chunks): final_chunks = await final_chunks
+        # STAGE 2: Vector Fallback (ONLY if FTS returns 0, using full search_query)
+        if not final_chunks:
+            final_chunks = await asyncio.to_thread(_run_vector_search, search_query)
 
-        # D) Reranking (Cross-Encoder / Cohere / etc.)
-        if reranking_enabled and final_chunks:
+        # 1. QUALITY FILTERING & TERM MATCHING
+        # Ensure high quality content AND core term presence
+        filtered_docs = [
+            doc for doc in final_chunks
+            if is_high_quality_content(doc.get("text")) and 
+               search_term.lower() in (doc.get("text") or "").lower()
+        ]
+        
+        # 2. DEFINITION-ORIENTED RANKING
+        filtered_docs = sorted(
+            filtered_docs,
+            key=lambda d: score_document(d.get("text")),
+            reverse=True
+        )
+
+        # 3. DEFENSIVE FALLBACK: If filtering is too aggressive, fallback to best quality initial results
+        if not filtered_docs:
+            filtered_docs = [d for d in final_chunks if is_high_quality_content(d.get("text"))]
+            if not filtered_docs:
+                filtered_docs = final_chunks[:2]  # Absolute fallback to first 2
+
+        # 4. RERANKING (Optional)
+        if reranking_enabled and filtered_docs:
             try:
                 from src.rag_service.infrastructure.reranking_service import get_reranking_service
                 reranker = get_reranking_service()
                 if reranker.is_available():
-                    print(f"[RETRIEVAL DEBUG] Reranking {len(final_chunks)} candidates for: '{original_query}'")
-                    # Use original query for reranking context to capture full intent
-                    final_chunks = reranker.rerank(original_query, final_chunks, top_k=limit)
-            except Exception as rerank_err:
-                logger.error(f"Reranking failed: {rerank_err}")
-        
-        # E) Soft validation for entities
-        if is_entity and keyword and final_chunks:
-            validated = hard_validate_chunks(final_chunks, keyword)
-            if validated:
-                final_chunks = validated
-        
-        # 4. OBSERVABILITY LOGGING
-        if final_chunks:
-            # Log top 3 scores for monitoring health
-            scores = [f"{c.get('score', 0):.4f}" for c in final_chunks[:3]]
-            sources = list(set([c.get("metadata", {}).get("source_file", "unknown") for c in final_chunks[:3]]))
-            logger.info(f"🔍 RAG Retrieval | query='{original_query[:50]}...' | chunks={len(final_chunks)} | top_scores={scores} | sources={sources}")
-            print(f"[RETRIEVAL DEBUG] FINAL CHUNKS: {len(final_chunks)} | TOP SCORES: {scores}")
+                    filtered_docs = reranker.rerank(original_query, filtered_docs, top_k=limit)
+            except Exception as e:
+                logger.error(f"Reranking failed: {e}")
 
-        return final_chunks[:limit]
+        # 5. LIMIT CONTEXT SIZE (Top 2 for quality)
+        final_docs = filtered_docs[:2]
+
+        # 6. MANDATORY RETRIEVAL DEBUG LOGGING
+        print(f"[RETRIEVAL DEBUG] BEFORE FILTER: {len(final_chunks)}")
+        print(f"[RETRIEVAL DEBUG] AFTER FILTER: {len(final_docs)}")
+        print(f"[DEBUG] SEARCH TERMS: {terms}")
+        print(f"[DEBUG] FINAL SEARCH TERM: {search_term}")
+        
+        for doc in final_docs:
+            print(f"[FINAL DOC] {doc['text'][:200]}...")
+
+        return final_docs
 
     def _prepare_content(
         self, 
@@ -533,7 +522,8 @@ class ChatService:
         chunks: List[Dict], 
         important_words: List[str],
         chat_history: str = "No previous conversation history.",
-        original_query: str = ""
+        original_query: str = "",
+        llm_category: str = "GENERAL"
     ) -> Dict[str, Any]:
         # 1. Hallucination Block for PERSON queries
         titles = ["mr", "mrs", "ms", "dr"]
@@ -552,6 +542,14 @@ class ChatService:
 
         # 2. Template
         template_id, params = detect_template_from_question(query)
+
+        # Override for GENERAL category to avoid GST Expert if rewriter says it's generic
+        if llm_category == "GENERAL" and template_id == "gst_expert":
+            # If the user explicitly mentions GST in their query, we still use GST Expert
+            if "gst" not in query.lower() and "gst" not in original_query.lower():
+                logger.info(f"Overriding template from {template_id} to rag due to GENERAL category")
+                template_id = "rag"
+
         params.update({
             "retrieved_context": context, 
             "user_query": query,

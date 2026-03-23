@@ -26,14 +26,6 @@ class RAGConfig:
     
     @staticmethod
     def get_global_guardrail(important_words: List[str] = None, lenient: bool = False) -> str:
-        if lenient:
-            # Removed redundant persona; now handled by specialized templates
-            return (
-                "🔍 ASSISTANT GUIDANCE:\n"
-                "1. Answer primarily using the provided Knowledge Base Context.\n"
-                "2. If the context is partial, use your expertise but clearly state what is from context vs. general knowledge.\n\n"
-            )
-
         entities_clause = ""
         if important_words:
             entities = ", ".join([f"'{w}'" for w in important_words])
@@ -45,7 +37,7 @@ class RAGConfig:
             f"2. EARLY EXIT: If the 'KNOWLEDGE BASE CONTEXT' is empty, unrelated to the user's focus keywords{entities_clause}, "
             "or does NOT contain a direct answer, you MUST reply ONLY with: 'The provided knowledge base does not contain the answer to this question.'\n"
             "3. NO MENTION OF UNRELATED DATA: If you trigger the EARLY EXIT, do NOT mention what IS in the context. Just give the exit message and STOP.\n"
-            "4. NO HELPFULNESS OUTSIDE CONTEXT: Do not use pre-trained knowledge. If context is unrelated to the question, ignore it and EXIT.\n\n"
+            "4. NO HELPFULNESS OUTSIDE CONTEXT: Do NOT use your own pre-trained knowledge. If the provided context is insufficient or missing, you MUST say you don't know.\n\n"
         )
 
     FORMAT_REQUIREMENTS = """
@@ -136,7 +128,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -190,7 +182,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -276,7 +268,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -324,7 +316,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -376,7 +368,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -426,7 +418,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -477,7 +469,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -529,7 +521,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -580,7 +572,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -632,7 +624,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -683,7 +675,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -735,7 +727,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -787,7 +779,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -839,7 +831,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -891,7 +883,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -944,7 +936,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -998,7 +990,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1050,7 +1042,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1140,7 +1132,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1191,7 +1183,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1244,7 +1236,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1294,7 +1286,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1346,7 +1338,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1396,7 +1388,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1447,7 +1439,7 @@ PROMPT_LIBRARY = [
             "     → DO NOT repeat previous definitions.\n"
             "2. If the question is clear and standalone, answer directly.\n"
             "3. Clean noisy queries mentally; focus on core meaning.\n"
-            "4. Use CONTEXT as primary source. If missing/weak, use general knowledge (do NOT say 'no data found').\n"
+            "4. Use ONLY the provided CONTEXT. Do NOT use general knowledge. If the answer is not in the context, say: 'The provided knowledge base does not contain the answer to this question.'\n"
             "5. Keep answer size controlled: Max 8-10 bullet points; avoid long paragraphs.\n\n"
             "---------------------\n"
             "⚠️ IMPORTANT RULES:\n\n"
@@ -1569,19 +1561,24 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
         # #endregion
         return "computation", {"financial_data": financial_data}
 
-    # Definition: what is, define, meaning of (AFTER computation check)
+    # Definition: what is, define, meaning of, who is (AFTER computation check)
     # Exclude calculation-related questions from definition detection
     calculation_indicators_for_def = ("calculate", "computation", "compute", "how much", "what is the", "find the", "amount", "total", "sum", "gst on", "tax on")
     is_calculation_for_def = any(indicator in q for indicator in calculation_indicators_for_def)
-    if not is_calculation_for_def and any(q.startswith(k) or (" " + k + " ") in q for k in ("what is ", "define ", "definition of ", "meaning of ", "explain the term ")):
+    
+    # Use keywords without trailing spaces for broad matching
+    definition_keywords = ("what is", "who is", "define", "definition of", "meaning of", "explain the term")
+    if not is_calculation_for_def and any(k in q for k in definition_keywords):
         term = question.strip()
-        for prefix in ("what is ", "define ", "definition of ", "meaning of ", "explain the term "):
+        # For actual term extraction, we still look for prefixes
+        for prefix in ("what is ", "who is ", "define ", "definition of ", "meaning of ", "explain the term "):
             if term.lower().startswith(prefix):
                 term = term[len(prefix):].strip().rstrip("?")
                 break
         
         # If the term being defined is GST related, use the Senior GST Expert persona
-        if "gst" in question.lower():
+        # BUT ONLY if it's not a person/identity query ("who is")
+        if "gst" in question.lower() and not ("who is" in q or "who s " in q):
             return "gst_expert", {}
             
         return "definition", {"term": term or question}
@@ -1734,10 +1731,20 @@ def get_prompt(template_id: str, **kwargs) -> str:
                     important_words = params.get("important_words", [])
                     lenient = params.get("lenient", False)
                     
-                    # Force lenient mode for GST, identity/person queries, honorifics, or definitions
+                    # Force lenient mode for GST or general "what is" definitions
+                    # BUT keep it STRICT for identity/person queries ("who is") to avoid hallucinations
                     u_query = params.get("user_query", "").lower()
-                    lenient_markers = ("who is", "who are", "what is", "what are", "mr.", "mrs.", "dr.", "prof.", "ceo", "director", "manager", "firm", "company", "who s")
-                    if "gst" in u_query or any(m in u_query for m in lenient_markers):
+                    
+                    identity_markers = ("who is", "who are", "who s", "who exactly is")
+                    is_identity_query = any(m in u_query for m in identity_markers)
+                    
+                    lenient_markers = ("what is", "what are", "is there", "how to")
+                    
+                    # If it's a GST query but NOT an identity query, we can be lenient
+                    if ("gst" in u_query and not is_identity_query):
+                        lenient = True
+                    # If it's a general definition/info query (what is) but NOT identity, be lenient
+                    elif any(m in u_query for m in lenient_markers) and not is_identity_query:
                         lenient = True
                         
                     global_guardrail = RAGConfig.get_global_guardrail(important_words, lenient=lenient)
