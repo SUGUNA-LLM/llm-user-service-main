@@ -189,21 +189,7 @@ def get_unified_chunk(db: Session, unified_id: str) -> Optional[dict]:
                         "source": "book"
                     }
                 }
-        elif unified_id.startswith("legacy_"):
-            # Optional: handle legacy document_chunks if needed, but log warning
-            logger.warning(f"⚠️ Accessing legacy table for ID: {unified_id}")
-            real_id = int(unified_id.replace("legacy_", ""))
-            chunk = db.query(models.DocumentChunk).filter(models.DocumentChunk.id == real_id).first()
-            if chunk:
-                return {
-                    "id": unified_id,
-                    "text": chunk.chunk_text,
-                    "content": chunk.chunk_text,
-                    "metadata": {
-                        **(dict(chunk.chunk_metadata) if chunk.chunk_metadata else {}),
-                        "source": "legacy"
-                    }
-                }
+        pass
     except (ValueError, TypeError) as e:
         logger.error(f"❌ Failed to parse unified ID {unified_id}: {e}")
     

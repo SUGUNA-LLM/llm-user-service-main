@@ -46,6 +46,23 @@ class HistoryRepository:
         return "\n".join(history_parts)
 
     @classmethod
+    def get_history_list(cls, db: Session, session_id: str, limit: int = 10) -> list:
+        """
+        Returns history as a list of dicts: [{'role': 'user', 'content': '...'}, ...]
+        """
+        if not session_id:
+            return []
+            
+        messages = crud.get_session_messages_joined(db, session_id, limit=limit, exclude_hidden=True)
+        history = []
+        for msg in messages:
+            if msg.get("query_text"):
+                history.append({"role": "user", "content": msg["query_text"]})
+            if msg.get("response_text"):
+                history.append({"role": "assistant", "content": msg["response_text"]})
+        return history
+
+    @classmethod
     def get_last_query(cls, db: Session, session_id: str) -> Optional[str]:
         """Fetches only the most recent user query from the session."""
         if not session_id:

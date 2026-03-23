@@ -90,14 +90,22 @@ class FollowupDetector:
                 return True
 
         # Tokenization fallback
-        tokens = set(re.findall(r"\b\w+\b", question_lower))
+        # Use regex to find words even if concatenated with digits or symbols
+        tokens = set(re.findall(r"[a-zA-Z]+", question_lower))
 
         # Context markers (excluding first-person)
         if tokens.intersection(cls.CONTEXTUAL_MARKERS - cls.FIRST_PERSON_PRONOUNS):
             return True
 
         # Short question heuristic: Only if it lacks standalone keywords
-        if len(tokens) <= 3 and not tokens.intersection(cls.STANDALONE_KEYWORDS):
+        # We check if ANY standalone keyword is a SUBSTRING if tokenization fails
+        has_standalone = False
+        for kw in cls.STANDALONE_KEYWORDS:
+            if kw in question_lower:
+                has_standalone = True
+                break
+                
+        if len(tokens) <= 3 and not has_standalone:
             return True
 
         return False

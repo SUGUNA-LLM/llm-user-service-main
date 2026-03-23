@@ -24,9 +24,8 @@ DOMAIN_KEYWORDS = {
     ],
     "Compliance": [
         r"\bcompliance\b", r"\bregulatory\b", r"\bact\s+and\s+rules\b", r"\bpenalty\b",
-        r"\bnotice\b", r"\bassessment\b", r"\baudit\b", r"\bfiling\s+due\b",
-        r"\bannual\s+return\b", r"\bstatutory\b", r"\bMCA\b", r"\bROC\b",
-        r"\bsecretarial\b", r"\bcompanies\s+act\b", r"\bLLP\b",
+        r"\bnotice\b", r"\baudit\b", r"\bfine\b", r"\bstatutory\b", r"\bMCA\b", r"\bROC\b",
+        r"\bcompanies\s+act\b", r"\bLLP\b",
     ],
     "ETC": [
         r"\bTDS\s+on\s+salary\b", r"\bPF\b", r"\bESI\b", r"\blabour\b", r"\bcontract\b",

@@ -15,11 +15,14 @@ from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
 
+from src.followup_service.infrastructure.history_repository import HistoryRepository
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
     build_prompt_from_template,
     get_rag_template_ids_note
 )
+from src.rag_service.domain.keyword_extractor import KeywordExtractor
+
 logger = logging.getLogger("fintax")
 
 # Context limits (enterprise-safe defaults)
@@ -108,17 +111,9 @@ class ChatService:
             self.store_first_message(payload.session_id, question)
 
         
-        # 2b. Follow-up interception processing
-        try:
-            from src.followup_service.application.followup_pipeline import FollowupPipeline
-            rewritten, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
-            if is_followup and rewritten and rewritten != question:
-                logger.info(f"Follow-up rewritten: '{question}' -> '{rewritten}'")
-                # Note: We update `question` variable used for RAG downstream context.
-                # However we want the original query to be the one we track in db for display.
-                question = rewritten
-        except Exception as e:
-            logger.warning(f"Follow-up rewriting failed: {e}", exc_info=True)
+        # 2. Extract History for Rewriter (List) and Generation (Text)
+        chat_history_list = HistoryRepository.get_history_list(self.db, payload.session_id, limit=5)
+        chat_history_text = HistoryRepository.get_history_text(self.db, payload.session_id, limit=5)
 
         # 3. Category Detection (MUST run before retrieval) + Save Initial Query
         payload.category = _detect_category_safe(question)
@@ -137,18 +132,31 @@ class ChatService:
         chunks: List[Dict[str, Any]] = []
         important_words: List[str] = []
         answer_data: Optional[Dict[str, Any]] = None
+        
+        # 2a. Query Rewriting for Follow-ups
+        rewritten_question = question
+        if chat_history_list:
+            try:
+                from src.rag_service.application.query_rewriter import get_query_rewriter
+                rewriter = get_query_rewriter()
+                rewritten_question = rewriter.rewrite(question, chat_history_list)
+                if rewritten_question != question:
+                    print(f"[REWRITER] '{question}' -> '{rewritten_question}'")
+            except Exception as e:
+                logger.error(f"Query rewriting failed: {e}")
+                rewritten_question = question
 
         try:
-            # 3. Query Expansion
+            # 3. Query Expansion (using rewritten question)
             expanded_query, important_words = self._expand_query(
-                question,
+                rewritten_question,
                 query_expansion_enabled,
                 expansion_strategy,
             )
 
-            # 4. Retrieval
+            # 4. Retrieval (using rewritten question for better matching)
             chunks = await self._retrieve_documents(
-                question,
+                rewritten_question,
                 expanded_query,
                 limit,
                 reranking_enabled,
@@ -158,7 +166,7 @@ class ChatService:
             # 5. Reranking & Preparation
             chunks = self._prepare_content(
                 chunks,
-                question,
+                rewritten_question,
                 limit,
                 reranking_enabled,
                 reranker_type,
@@ -169,10 +177,11 @@ class ChatService:
 
             # 7. LLM Generation
             answer_data = await self._generate_answer(
-                question,
+                rewritten_question,
                 context,
                 chunks,
                 important_words,
+                chat_history=chat_history_text
             )
 
         except Exception as e:
@@ -322,30 +331,26 @@ class ChatService:
         STRICT FTS retrieval with aggressive keyword extraction logic.
         Ensures name-based queries match correctly via to_tsquery.
         """
-        def extract_keyword(query: str) -> str:
-            import re
-            stopwords = ["who", "is", "what", "tell", "about", "mr", "mrs", "ms", "dr"]
-            cleaned = re.sub(r"[.,#!$%\^&\*;:{}=\-_`~()]", " ", query.lower())
-            words = cleaned.split()
-            filtered = [w for w in words if w not in stopwords]
-            return filtered[0] if filtered else query.lower().strip()
+        # 2. Extract Keyword (LLM-BASED)
+        keyword = await KeywordExtractor.extract(search_query)
+        
+        def check_is_entity_safe(k: str) -> bool:
+            if not k: return False
+            words = k.strip().split()
+            # If it's a short sequence or has capitalized terms typical of entities
+            return len(words) <= 5 or any(w[0].isupper() for w in words[1:]) if len(words) > 1 else len(words) == 1
+            
+        is_entity = check_is_entity_safe(keyword)
 
-        def hard_validate_chunks(chunks: List[Dict], keyword: str) -> List[Dict]:
-            if not chunks or not keyword: return []
-            k = keyword.lower().strip()
+        def hard_validate_chunks(chunks: List[Dict], kw: str) -> List[Dict]:
+            if not chunks or not kw: return []
+            k_low = kw.lower().strip()
             valid = []
             for c in chunks:
-                if k in c.get("text", "").lower():
+                if k_low in (c.get("text") or "").lower():
                     valid.append(c)
             return valid
 
-        # 1. Keyword Extraction
-        keyword = extract_keyword(original_query)
-        
-        # 2. Entity Detection
-        words = original_query.strip().split()
-        is_entity = len(words) <= 5 or any(w[0].isupper() for w in words[1:]) if len(words) > 1 else False
-        
         print(f"\n[RETRIEVAL DEBUG] ORIGINAL QUERY: '{original_query}'")
         print(f"[RETRIEVAL DEBUG] EXTRACTED KEYWORD: '{keyword}' (IS_ENTITY: {is_entity})")
 
@@ -365,17 +370,17 @@ class ChatService:
                     
                     for table in tables:
                         try:
-                            # Standardized FTS query with fault tolerance
+                            # Standardized FTS query with 'simple' dictionary for GST
                             stmt = text(f"""
                                 SELECT id, chunk_text as content, chunk_metadata as metadata,
-                                       ts_rank(fts_vector, plainto_tsquery('english', :k)) as rank
+                                       ts_rank(fts_vector, plainto_tsquery('simple', :k)) as rank
                                 FROM {table}
-                                WHERE fts_vector @@ plainto_tsquery('english', :k)
+                                WHERE fts_vector @@ plainto_tsquery('simple', :k)
                                 ORDER BY rank DESC
                                 LIMIT :limit
                             """)
                             res = db.execute(stmt, {"k": query_str, "limit": search_limit}).fetchall()
-                            print(f"[FTS DEBUG] TABLE: {table} | HITS: {len(res)}")
+                            print(f"[FTS DEBUG] TABLE: {table} | HITS: {len(res)} | DICT: simple")
                             
                             combined_results.extend([
                                 {"id": r.id, "text": r.content, "metadata": r.metadata or {}, "score": float(r.rank)} 
@@ -412,49 +417,67 @@ class ChatService:
             finally:
                 db.close()
 
-        # 3. Execution Logic (STRICT PRIORITY)
-        if is_entity:
-            # A) Try FTS
-            fts_results = await asyncio.to_thread(_run_search_sync, keyword, None, "fts")
-            if asyncio.iscoroutine(fts_results): fts_results = await fts_results
-            
-            valid_fts = hard_validate_chunks(fts_results, keyword)
-            print(f"[RETRIEVAL DEBUG] FTS RESULTS: {len(valid_fts)}")
-            
-            if valid_fts:
-                return valid_fts  # STOP IMMEDIATELY
-            
-            # B) Try ILIKE
-            kw_results = await asyncio.to_thread(_run_search_sync, keyword, None, "keyword")
-            if asyncio.iscoroutine(kw_results): kw_results = await kw_results
-            valid_kw = hard_validate_chunks(kw_results, keyword)
-            print(f"[RETRIEVAL DEBUG] KEYWORD RESULTS: {len(valid_kw)}")
-            
-            if valid_kw:
-                return valid_kw  # STOP IMMEDIATELY
+        # 3. UNIFIED HYBRID EXECUTION
+        # We use a combined candidate pool for high-quality reranking
+        search_query = keyword if is_entity and keyword else original_query
+        print(f"[RETRIEVAL DEBUG] FINAL SEARCH QUERY: '{search_query}'")
+
+        query_embedding = None
+        mode = "hybrid" if hybrid_enabled else "semantic"
         
-        # 4. Fallback: Hybrid (for non-entity or failed entity search)
-        if not final_chunks:
-            if not self.embedding_model: raise RuntimeError("Embedding model not initialized in ChatService")
+        # A) Determine Retrieval Mode and get Embedding if needed
+        if mode != "sparse":
+            # Need embedding for semantic/hybrid components
+            if self.embedding_model:
+                try:
+                    print(f"[RETRIEVAL DEBUG] Generating embedding for: '{search_query}'")
+                    query_embedding = await asyncio.to_thread(self.embedding_model.encode, search_query)
+                    query_embedding = query_embedding.tolist()
+                except Exception as e:
+                    logger.error(f"Embedding generation failed: {e}")
+                    mode = "fts" # Force fallback to sparse only
+        
+        # B) Run Search Service
+        try:
+            final_chunks = await asyncio.to_thread(_run_search_sync, search_query, query_embedding, mode)
+            if asyncio.iscoroutine(final_chunks): final_chunks = await final_chunks
+        except Exception as e:
+            logger.error(f"Primary search failed: {e}")
+            final_chunks = []
+        
+        # C) Fallback to FTS if primary returned zero
+        if not final_chunks and mode != "fts":
+            print("[RETRIEVAL DEBUG] Primary search returned zero. Falling back to FTS...")
+            final_chunks = await asyncio.to_thread(_run_search_sync, search_query, None, "fts")
+            if asyncio.iscoroutine(final_chunks): final_chunks = await final_chunks
+
+        # D) Reranking (Cross-Encoder / Cohere / etc.)
+        if reranking_enabled and final_chunks:
             try:
-                target_query = original_query if is_entity else search_query
-                query_embedding = await asyncio.to_thread(self.embedding_model.encode, target_query)
-                query_embedding = query_embedding.tolist()
-            except Exception as e:
-                logger.error(f"Embedding failed: {e}")
-                query_embedding = None
+                from src.rag_service.infrastructure.reranking_service import get_reranking_service
+                reranker = get_reranking_service()
+                if reranker.is_available():
+                    print(f"[RETRIEVAL DEBUG] Reranking {len(final_chunks)} candidates for: '{original_query}'")
+                    # Use original query for reranking context to capture full intent
+                    final_chunks = reranker.rerank(original_query, final_chunks, top_k=limit)
+            except Exception as rerank_err:
+                logger.error(f"Reranking failed: {rerank_err}")
+        
+        # E) Soft validation for entities
+        if is_entity and keyword and final_chunks:
+            validated = hard_validate_chunks(final_chunks, keyword)
+            if validated:
+                final_chunks = validated
+        
+        # 4. OBSERVABILITY LOGGING
+        if final_chunks:
+            # Log top 3 scores for monitoring health
+            scores = [f"{c.get('score', 0):.4f}" for c in final_chunks[:3]]
+            sources = list(set([c.get("metadata", {}).get("source_file", "unknown") for c in final_chunks[:3]]))
+            logger.info(f"🔍 RAG Retrieval | query='{original_query[:50]}...' | chunks={len(final_chunks)} | top_scores={scores} | sources={sources}")
+            print(f"[RETRIEVAL DEBUG] FINAL CHUNKS: {len(final_chunks)} | TOP SCORES: {scores}")
 
-            if query_embedding:
-                mode = "hybrid" if hybrid_enabled else "semantic"
-                hybrid_results = await asyncio.to_thread(_run_search_sync, target_query, query_embedding, mode)
-                if asyncio.iscoroutine(hybrid_results): hybrid_results = await hybrid_results
-                
-                # Still validate if it's an entity query
-                final_chunks = hard_validate_chunks(hybrid_results, keyword) if is_entity else hybrid_results
-                print(f"[RETRIEVAL DEBUG] {mode.upper()} RESULTS: {len(final_chunks)}")
-
-        print(f"[RETRIEVAL DEBUG] FINAL CHUNKS: {len(final_chunks)}")
-        return final_chunks
+        return final_chunks[:limit]
 
     def _prepare_content(
         self, 
@@ -468,33 +491,8 @@ class ChatService:
         # 1. Merge/Normalize (Basic check)
         original_chunks = [c for c in chunks if c.get("text") and c.get("text").strip()]
         
-        # 2. Rerank
-        if reranking_enabled and original_chunks:
-            try:
-                from src.rag_service.infrastructure.reranking_service import get_reranking_service, RerankerType
-                service = get_reranking_service()
-                
-                # Determine type
-                r_type = None
-                if reranker_type:
-                    try:
-                        r_type = RerankerType(reranker_type.lower())
-                    except:
-                        pass
-                
-                reranked_chunks = service.rerank(query, original_chunks, limit, r_type)
-                
-                # SAFETY FIX: If reranker empty or failed to return anything, fallback to original top_k
-                if not reranked_chunks:
-                    logger.warning("Reranker returned empty list. Falling back to original chunks.")
-                    return original_chunks[:limit]
-                
-                return reranked_chunks
-            except Exception as e:
-                logger.warning(f"Reranking failed: {e}. Falling back to original chunks.")
-                return original_chunks[:limit]
-        else:
-            return original_chunks[:limit]
+        # Reranking is now handled during retrieval for efficiency
+        return original_chunks[:limit]
 
     def _build_context(self, chunks: List[Dict]) -> str:
         if not chunks:
@@ -532,7 +530,8 @@ class ChatService:
         query: str, 
         context: str, 
         chunks: List[Dict], 
-        important_words: List[str]
+        important_words: List[str],
+        chat_history: str = "No previous conversation history."
     ) -> Dict[str, Any]:
         # 1. Hallucination Block for PERSON queries
         titles = ["mr", "mrs", "ms", "dr"]
@@ -554,7 +553,8 @@ class ChatService:
         params.update({
             "retrieved_context": context, 
             "user_query": query,
-            "important_words": important_words
+            "important_words": important_words,
+            "chat_history": chat_history
         })
         
         if template_id == "rag":
@@ -786,8 +786,9 @@ class ChatService:
                 chunks, question, limit, reranking_enabled, reranker_type
             )
             context = self._build_context(chunks)
+            history_text = HistoryRepository.get_history_text(self.db, query_row.session_id, limit=5)
             answer_data = await self._generate_answer(
-                question, context, chunks, important_words
+                question, context, chunks, important_words, history_text
             )
             latency_ms = int((time.time() - start_time) * 1000)
             crud.update_response_content(

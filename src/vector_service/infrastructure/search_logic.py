@@ -52,19 +52,19 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     sql = text("""
         WITH docs_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
-                   ts_rank(fts_vector, websearch_to_tsquery('english', :query)) as raw_rank
+                   ts_rank(fts_vector, plainto_tsquery('simple', :query)) as raw_rank
             FROM docs_chunks
-            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
-              AND websearch_to_tsquery('english', :query) IS NOT NULL
+            WHERE fts_vector @@ plainto_tsquery('simple', :query)
+              AND plainto_tsquery('simple', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         ),
         book_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
-                   ts_rank(fts_vector, websearch_to_tsquery('english', :query)) as raw_rank
+                   ts_rank(fts_vector, plainto_tsquery('simple', :query)) as raw_rank
             FROM book_chunks
-            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
-              AND websearch_to_tsquery('english', :query) IS NOT NULL
+            WHERE fts_vector @@ plainto_tsquery('simple', :query)
+              AND plainto_tsquery('simple', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         )
@@ -241,21 +241,51 @@ def hybrid_retrieve(
                 "type": "hybrid"
             }
 
-    # Calculate final scores and prepare list
+    # Calculate final scores using Reciprocal Rank Fusion (RRF)
+    # Formula: score = sum(1 / (rank + k)) where k=60
+    K_RRF = 60
+    
+    # Sort individual lists to get ranks
+    dense_results.sort(key=lambda x: x["score"], reverse=True)
+    sparse_results.sort(key=lambda x: x["score"], reverse=True)
+
+    # Map for ranks
+    dense_ranks = {r["doc"]["id"]: i + 1 for i, r in enumerate(dense_results)}
+    sparse_ranks = {r["doc"]["id"]: i + 1 for i, r in enumerate(sparse_results)}
+
     raw_list: List[SearchResult] = []
     top_score = 0.0
     
-    # First pass: find top score for dynamic thresholding
     for uid, res in combined_map.items():
-        f_score = (weight_dense * res.get("dense_score", 0)) + (weight_sparse * res.get("sparse_score", 0))
-        res["score"] = f_score
-        if f_score > top_score:
-            top_score = f_score
+        # RRF Score
+        d_rank = dense_ranks.get(uid)
+        s_rank = sparse_ranks.get(uid)
+        
+        rrf_score = 0.0
+        if d_rank:
+            rrf_score += 1.0 / (K_RRF + d_rank)
+        if s_rank:
+            rrf_score += 1.0 / (K_RRF + s_rank)
+            
+        # Optional: Apply weights to RRF if desired, but 1.0 is standard
+        # res["score"] = (weight_dense * (1.0 / (K_RRF + d_rank) if d_rank else 0)) + \
+        #                (weight_sparse * (1.0 / (K_RRF + s_rank) if s_rank else 0))
+        
+        res["score"] = rrf_score
+        if rrf_score > top_score:
+            top_score = rrf_score
         raw_list.append(res)
 
-    # Determine dynamic threshold
-    threshold = get_threshold(top_score)
-    logger.info(f"Dynamic Threshold set to {threshold:.4f} (Top Score: {top_score:.4f})")
+    # Determine dynamic threshold (RRF scores are small, typically < 0.05)
+    # Adjust thresholds for RRF scale
+    if top_score >= 0.03:    # Strong match
+        threshold = 0.01
+    elif top_score >= 0.015: # Medium match
+        threshold = 0.005
+    else:                    # Weak match
+        threshold = 0.002
+        
+    logger.info(f"RRF Dynamic Threshold set to {threshold:.6f} (Top Score: {top_score:.6f})")
 
     # Second pass: apply threshold
     final_list: List[SearchResult] = []

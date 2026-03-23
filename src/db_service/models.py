@@ -6,34 +6,6 @@ import enum
 import hashlib
 
 # ============================================================================
-# DEPRECATED MODELS (Archival Only)
- # ============================================================================
-
-class DocumentChunk(Base):
-    """
-    DEPRECATED: Use DocsChunk or BookChunk instead.
-    Retained for legacy data access only.
-    """
-    __tablename__ = "document_chunks"
-
-    id = Column(Integer, primary_key=True, index=True)
-    chunk_text = Column(Text, nullable=False)
-    embedding = Column(Vector(384))
-    source_name = Column(String(500))
-    file_path = Column(String(1000))
-    page_number = Column(Integer)
-    chunk_index = Column(Integer)
-    section = Column(String(200))
-    file_type = Column(String(50))
-    folder_assignment = Column(String(50), nullable=True, index=True)  # GST, IT, ETC - Phase 2
-    ingested_at = Column(TIMESTAMP, server_default=func.now())
-    chunk_metadata = Column(JSON, name="metadata")  # may include "tags" array
-    search_vector = Column(Text, info={"skip_autogenerate": True}) # Handled by PostgreSQL Generated Column
-    # Alternatively use NullType or a custom type if needed, but for row mapping, Text is often sufficient if we don't query it via ORM but via text().
-
-
-
-# ============================================================================
 # ENUM CLASSES FOR CONSTRAINED VALUES
 # ============================================================================
 
@@ -217,4 +189,4 @@ class BookChunk(Base):
     chunk_hash = Column(String(64), index=True, nullable=True)
     file_hash = Column(String(200), nullable=True)
     source_file = Column(String(1000))
-    chunk_number = Column(Integer)
+    chunk_index = Column(Integer) # Renamed from chunk_number for unification

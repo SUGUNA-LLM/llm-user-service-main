@@ -13,21 +13,49 @@ class FollowupRewriter:
     using the LLM service.
     """
 
-    PROMPT_TEMPLATE = """SYSTEM: Context-Aware Query Rewriter.
-TASK: Rewrite the 'Current User Question' into a standalone, absolute question using the 'Conversation History'.
+    PROMPT_TEMPLATE = """You are a query rewriting assistant.
+
+Your job is to rewrite the user query ONLY if it is a follow-up.
 
 RULES:
-1. Replace pronouns (it, its, this, that, they, them) with the actual subject discussed.
-2. If the current question is broad (e.g., "tell me more"), make it specific to the previous topic.
-3. Return ONLY the rewritten question.
+
+1. If the query is already clear (e.g., "what is gst"):
+   → DO NOT modify it
+
+2. If the query is a follow-up (e.g., "tell me more", "eligibility"):
+   → Rewrite it using conversation context
+
+3. Keep the rewritten query:
+   - SHORT
+   - PRECISE
+   - WITHOUT adding new information
+
+4. DO NOT:
+   - Add extra topics
+   - Expand scope
+   - Assume details not mentioned
+   - Specifically, if the user asks for "types" after a broad topic, rewrite it as the types of THAT topic (e.g., "What are the types of GST?" rather than "GST registration types").
+
+EXAMPLES:
+
+Input: what is gst  
+Output: what is gst  
+
+Input: tell me more  
+Output: explain more about GST  
+
+Input: any types / types  
+Output: What are the types of GST?  
+
+INPUT:
+{query}
 
 CONVERSATION HISTORY:
 {history}
 
-CURRENT USER QUESTION:
+INPUT:
 {question}
-
-ABSOLUTE QUESTION:"""
+"""
 
     @classmethod
     def rewrite(cls, history_text: str, current_question: str) -> str:
@@ -40,7 +68,8 @@ ABSOLUTE QUESTION:"""
             
         prompt = cls.PROMPT_TEMPLATE.format(
             history=history_text, 
-            question=current_question
+            question=current_question,
+            query=current_question # For backward compatibility in template
         )
         
         # The rewrite model can be customized via REWRITE_MODEL, or default to OPENROUTER_MODEL
@@ -67,6 +96,7 @@ ABSOLUTE QUESTION:"""
             else:
                 logger.warning("No LLM API keys configured for follow-up rewriting")
                 return current_question
+            
             rewritten = response.get("content", "").strip()
             if rewritten:
                 return rewritten

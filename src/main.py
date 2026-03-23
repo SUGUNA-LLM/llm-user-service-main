@@ -188,7 +188,7 @@ async def lifespan(app: FastAPI):
             logger.info("✅ PostgreSQL connection successful")
 
             # Check required tables
-            required_tables = ["user_queries", "query_responses", "document_chunks", "sessions", "docs_chunks", "book_chunks"]
+            required_tables = ["user_queries", "query_responses", "sessions", "docs_chunks", "book_chunks"]
             tables_found = []
             tables_missing = []
             
@@ -216,8 +216,6 @@ async def lifespan(app: FastAPI):
                         model_cls = models.UserQuery
                     elif table == "query_responses":
                         model_cls = models.QueryResponse
-                    elif table == "document_chunks":
-                        model_cls = models.DocumentChunk
 
                     if model_cls is not None:
                         try:
