@@ -33,9 +33,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
     DB_POOL_PRE_PING: bool = True
-    # LLM (OpenRouter)
-    OPENROUTER_API_KEY: str = Field("", description="OpenRouter API Key")
-    OPENROUTER_MODEL: str = "mistralai/ministral-8b-2512"
+
     # LLM (MISTRAL)
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"

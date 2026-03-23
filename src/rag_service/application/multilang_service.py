@@ -27,21 +27,21 @@ def get_bilingual_response(
     if not request_tamil:
         return result
 
-    api_key = openrouter_api_key or settings.OPENROUTER_API_KEY
-    model = model or settings.OPENROUTER_MODEL
+    api_key = settings.MISTRAL_API_KEY
+    model = model or settings.MISTRAL_MODEL
 
     if not api_key:
-        logger.debug("Multilang: OPENROUTER_API_KEY not set; skipping Tamil translation")
+        logger.debug("Multilang: MISTRAL_API_KEY not set; skipping Tamil translation")
         return result
 
     try:
-        from ..infrastructure.openrouter import call_openrouter_chat
+        from ..infrastructure.mistral import call_mistral_chat
         prompt = (
             "Translate the following English text to Tamil. "
             "Return only the Tamil translation, no explanation. Keep technical terms (e.g. GST, IT) as-is if commonly used.\n\n"
             f"{result['english'][:3000]}"
         )
-        resp = call_openrouter_chat(prompt, api_key, model, timeout=15)
+        resp = call_mistral_chat(prompt, api_key, model, timeout=15)
         tamil = (resp.get("content") or "").strip()
         if tamil:
             result["tamil"] = tamil
