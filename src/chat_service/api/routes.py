@@ -189,6 +189,115 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
     return {"plan": plan, "user_db_id": int(u["id"]), "cfg": cfg}
 
 
+def _detect_all_categories_safe(question: str) -> list[str]:
+    """Detect all categories present in the question with fallback."""
+    try:
+        from src.subscription_service.dependencies import detect_all_categories
+
+        return detect_all_categories(question)
+    except Exception:
+        q = (question or "").lower()
+        found: list[str] = []
+        if "tds" in q:
+            found.append("TDS")
+        if ("roc" in q) or ("company filing" in q) or ("mca" in q):
+            found.append("ROC")
+        if "gst" in q:
+            found.append("GST")
+        if ("income tax" in q) or ("itr" in q) or ("tax rebate" in q):
+            found.append("INCOME_TAX")
+        return found or ["GENERAL"]
+
+
+def _enforce_category_and_language_or_403(question: str, plan: str, cfg: dict) -> dict:
+    """Evaluate category/language access and raise only for language blocks."""
+    categories_allowed = cfg.get("categories_allowed")
+    detected_categories = _detect_all_categories_safe(question)
+    access = {
+        "detected_categories": detected_categories,
+        "allowed_detected": [],
+        "blocked_categories": [],
+        "all_restricted": False,
+        "mixed": False,
+    }
+
+    # Enterprise-style unrestricted category access.
+    if categories_allowed == "all":
+        access["allowed_detected"] = list(detected_categories)
+    else:
+        allowed_upper = (
+            [str(c).strip().upper() for c in categories_allowed]
+            if isinstance(categories_allowed, list)
+            else ["GST", "INCOME_TAX", "GENERAL"]
+        )
+        blocked = [cat for cat in detected_categories if cat not in allowed_upper]
+        allowed_detected = [cat for cat in detected_categories if cat in allowed_upper]
+        access["allowed_detected"] = allowed_detected
+        access["blocked_categories"] = blocked
+        access["all_restricted"] = bool(blocked and not allowed_detected)
+        access["mixed"] = bool(blocked and allowed_detected)
+
+    # Language enforcement based on tier config (enterprise/pro can allow all or specific).
+    languages_allowed = cfg.get("languages")
+    if languages_allowed != "all":
+        q = question or ""
+        contains_tamil = any("\u0B80" <= ch <= "\u0BFF" for ch in q)
+        contains_devanagari = any("\u0900" <= ch <= "\u097F" for ch in q)
+        if contains_tamil or contains_devanagari:
+            if isinstance(languages_allowed, list):
+                tamil_ok = "ta" in languages_allowed
+                hindi_ok = "hi" in languages_allowed
+                if (contains_tamil and not tamil_ok) or (contains_devanagari and not hindi_ok):
+                    lang_name = "Tamil" if contains_tamil else "Hindi"
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "error": "language_blocked",
+                            "message": f"{lang_name} queries require an upgrade to Pro.",
+                            "detail": {"plan": plan, "upgrade_url": "/pricing"},
+                        },
+                    )
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "error": "language_blocked",
+                        "message": "Tamil/Hindi queries require an upgrade to Pro.",
+                        "detail": {"plan": plan, "upgrade_url": "/pricing"},
+                    },
+                )
+    return access
+
+
+def _build_blocked_only_message() -> str:
+    return "🔒 This content is locked. Upgrade to Pro to access this feature."
+
+
+def _build_access_controlled_answer(base_answer: str, access: dict) -> str:
+    """Format mixed-topic response with restricted-topic blocks."""
+    allowed_topics = [str(t).upper() for t in (access.get("allowed_detected") or [])]
+    blocked_topics = [str(t).upper() for t in (access.get("blocked_categories") or [])]
+
+    if access.get("all_restricted"):
+        return _build_blocked_only_message()
+
+    if not blocked_topics:
+        return base_answer
+
+    parts: list[str] = []
+    if allowed_topics:
+        if len(allowed_topics) == 1:
+            parts.append(f"[{allowed_topics[0]}]\n{base_answer}")
+        else:
+            parts.append(f"[{', '.join(allowed_topics)}]\n{base_answer}")
+    else:
+        parts.append(base_answer)
+
+    for t in blocked_topics:
+        parts.append(f"[{t}]\n⚠️ This topic is available in Pro plan. Please upgrade to continue.")
+    return "\n\n".join(parts)
+
+
 # Authenticated email is used as user_id app-wide (DB, sessions). Injected via get_current_user_email.
 
 # Initialize embedding model (shared across requests)
@@ -233,6 +342,28 @@ async def chat(
         # LIMITS CHECK (MUST BE FIRST) — stop execution before RAG/LLM
         # ------------------------------------------------------------------
         lim = _enforce_limits_or_429(db, current_user_id)
+        access = _enforce_category_and_language_or_403(
+            question=question,
+            plan=str(lim.get("plan") or "free"),
+            cfg=dict(lim.get("cfg") or {}),
+        )
+
+        # If every detected topic is restricted, return a soft locked response (no hard error).
+        if access.get("all_restricted"):
+            return {
+                "status": "success",
+                "answer": _build_blocked_only_message(),
+                "reply": _build_blocked_only_message(),
+                "important_words": [],
+                "language_response": None,
+                "tags": [],
+                "query_id": None,
+                "response_id": None,
+                "message_id": None,
+                "session_id": payload.get("session_id"),
+                "category": (access.get("detected_categories") or ["GENERAL"])[0],
+                "tokens_used": 0,
+            }
 
         # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
         # If provided and valid → continue; else create new session.
@@ -250,6 +381,18 @@ async def chat(
             session_id=session_id_from_frontend,
             is_temporary=is_temporary,
             user_id=user_id,
+            query_metadata={
+                "access_control": access,
+                "llm_question_override": (
+                    (
+                        f"{question}\n\n"
+                        f"Answer ONLY about these allowed topics: {', '.join(access.get('allowed_detected') or [])}. "
+                        f"Do NOT explain restricted topics: {', '.join(access.get('blocked_categories') or [])}."
+                    )
+                    if access.get("mixed")
+                    else question
+                ),
+            },
         )
         
         service = ChatService(db, embedding_model, tier_config=dict(tier_cfg))
@@ -261,6 +404,10 @@ async def chat(
             hybrid_retrieval_enabled=hybrid_retrieval_enabled,
             query_expansion_enabled=True # Default for chat endpoint
         )
+
+        # Add restricted topic blocks for mixed queries in strict format.
+        if access.get("mixed"):
+            result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
 
         # -------------------------------------------------------------
         # Subscription usage tracking (atomic SQL update, no race)

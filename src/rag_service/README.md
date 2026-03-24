@@ -7,7 +7,7 @@ The **RAG Service** provides query enhancement, LLM orchestration, and response 
 ## Purpose
 
 - Query expansion with multiple strategies
-- LLM integration (OpenRouter, OpenAI, Google AI)
+- LLM integration (Mistral API; optional other providers in docs)
 - Result reranking for improved relevance
 - Prompt template management
 - Multi-language support
@@ -25,7 +25,7 @@ rag_service/
 │   └── tagging_service.py          # Key term extraction
 └── infrastructure/
     ├── llm_service.py              # LLM orchestration
-    ├── openrouter.py               # OpenRouter integration
+    ├── mistral.py               # mistral integration
     ├── reranking_service.py        # Result reranking
     └── prompt_templates.py         # Prompt management
 ```
@@ -38,7 +38,7 @@ rag_service/
 - **Smart Expansion** - Context-aware query enhancement
 
 ### 2. LLM Integration
-- **Multi-Provider** - OpenRouter, OpenAI, Google AI
+- **Primary provider** - Mistral API (`mistral.py`)
 - **Retry Logic** - Automatic retry with exponential backoff
 - **Timeout Handling** - Configurable timeouts
 - **Error Recovery** - Graceful degradation
@@ -134,14 +134,13 @@ if expansion_service.is_available():
 
 #### Supported Providers
 
-##### OpenRouter
 ```python
-from src.rag_service.infrastructure.openrouter import call_openrouter_chat
+from src.rag_service.infrastructure.mistral import call_mistral_chat
 
-response = call_openrouter_chat(
+response = call_mistral_chat(
     prompt="What is RAG?",
-    api_key=settings.OPENROUTER_API_KEY,
-    model="mistralai/mistral-7b-instruct",
+    api_key=settings.mistral_API_KEY,
+    model="mistralai/mistral-8b-instruct",
     timeout=20
 )
 ```
@@ -334,9 +333,9 @@ else:
 ### Environment Variables
 
 ```python
-# LLM Configuration
-OPENROUTER_API_KEY: str = ""
-OPENROUTER_MODEL: str = "mistralai/mistral-7b-instruct"
+# LLM Configuration (Mistral)
+MISTRAL_API_KEY: str = ""
+MISTRAL_MODEL: str = "ministral-8b-2512"
 OPENAI_API_KEY: str = ""
 GOOGLE_API_KEY: str = ""
 COHERE_API_KEY: str = ""

@@ -10,9 +10,22 @@ Kept:
 # ── Standard library imports ──────────────────────────────────────────────────
 import re                          # Regular expressions — text pattern matching
 import logging                     # Server logs — info, warning, error messages
+from enum import Enum
 
 # ── Type hints ────────────────────────────────────────────────────────────────
-from typing import List, Dict, Optional   # Python type hints for clarity
+from typing import List, Dict, Optional, Union   # Python type hints for clarity
+
+
+class RerankerType(str, Enum):
+    """
+    Reranker backends exposed by the API (query param reranker_type).
+    Only cross-encoder is fully implemented locally; other values gracefully
+    fall back to the same pipeline until optional integrations are enabled.
+    """
+    cross_encoder = "cross-encoder"
+    cohere = "cohere"
+    bge = "bge"
+    llm = "llm"
 
 # ── Logger setup ──────────────────────────────────────────────────────────────
 logger = logging.getLogger("fintax")
@@ -68,8 +81,8 @@ class RerankingService:
             # Load model — first time downloads from HuggingFace
             # After that, loads from: ~/.cache/huggingface/hub/
             self._model = CrossEncoder(
-                model_name = 'cross-encoder/ms-marco-MiniLM-L-6-v2',
-                device     = 'cpu',   # Use CPU (no GPU needed for this model)
+                model_name_or_path='cross-encoder/ms-marco-MiniLM-L-6-v2',
+                device='cpu',   # Use CPU (no GPU needed for this model)
             )
 
             # Mark as ready
@@ -103,6 +116,15 @@ class RerankingService:
         """
         return self._is_ready and self._model is not None
 
+    def get_available_types(self) -> List[str]:
+        """
+        Types advertised to health/admin endpoints.
+        Cross-encoder is listed when the neural model loaded; heuristic-only
+        path still runs inside rerank() when the model is unavailable.
+        """
+        if self._is_ready and self._model is not None:
+            return [RerankerType.cross_encoder.value]
+        return []
 
     def rerank(
         self,
@@ -110,6 +132,7 @@ class RerankingService:
         chunks       : List[Dict],
         top_k        : int = 5,
         initial_limit: int = 20,
+        reranker_type: Optional[Union[RerankerType, str]] = None,
     ) -> List[Dict]:
         """
         Main reranking function.
@@ -133,6 +156,24 @@ class RerankingService:
         # Safety: return empty if no chunks given
         if not chunks:
             return []
+
+        # Normalize reranker_type (API may pass string; callers may pass enum)
+        if isinstance(reranker_type, str) and reranker_type.strip():
+            try:
+                reranker_type = RerankerType(reranker_type.strip().lower())
+            except ValueError:
+                logger.warning("Unknown reranker_type=%r; using cross-encoder pipeline", reranker_type)
+                reranker_type = RerankerType.cross_encoder
+        elif reranker_type is None:
+            pass
+        elif not isinstance(reranker_type, RerankerType):
+            reranker_type = RerankerType.cross_encoder
+
+        if reranker_type is not None and reranker_type != RerankerType.cross_encoder:
+            logger.debug(
+                "Reranker type %s requested; using cross-encoder + advanced scoring pipeline (enterprise fallback).",
+                reranker_type.value,
+            )
 
         # Safety: fix invalid top_k / initial_limit values
         top_k         = max(1, int(top_k or 1))

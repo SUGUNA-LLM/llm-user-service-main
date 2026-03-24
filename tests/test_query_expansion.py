@@ -72,7 +72,7 @@ class TestQueryExpansionService:
         assert result[0] == query
         assert result[1] == []
 
-    @patch("src.rag_service.application.query_expansion_service.call_openrouter_chat")
+    @patch("src.rag_service.infrastructure.mistral.call_mistral_chat")
     def test_expand_llm_calls_api(self, mock_llm, mock_settings):
         mock_llm.return_value = {"content": "GST Goods and Services Tax input tax credit ITC eligible", "usage": {}}
         service = self._get_service()

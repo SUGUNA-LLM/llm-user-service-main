@@ -1677,10 +1677,10 @@
             } else if (type === "blocked") {
                 title = "🔒 Pro Plan Required";
                 if (String(category || "").toUpperCase() === "LANGUAGE") {
-                    body = `Tamil/Hindi queries need Pro plan.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 Tamil + Hindi 🔓 TDS 🔓 ROC`;
+                    body = `Tamil/Hindi related questions are available on Pro plan.<br><br>Please upgrade to continue.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 Tamil + Hindi 🔓 TDS 🔓 ROC`;
                 } else {
                     const c = String(category || "TDS").toUpperCase();
-                    body = `${c} questions need Pro plan.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 TDS 🔓 ROC 🔓 Tamil + Hindi`;
+                    body = `${c} related questions are available on Pro plan.<br><br>Please upgrade to continue.<br><br>Free plan covers: ✅ GST ✅ Income Tax ✅ General<br>Pro plan adds: 🔓 TDS 🔓 ROC 🔓 Tamil + Hindi`;
                 }
                 cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro →</a>`;
             } else {
@@ -2629,7 +2629,7 @@
                     const assistantMsg = messageEl.nextElementSibling;
                     if (assistantMsg && assistantMsg.classList.contains('assistant') && data.answer != null) {
                         const asstBody = assistantMsg.querySelector('.message-body');
-                        if (asstBody) asstBody.innerHTML = formatMessageContent(data.answer);
+                        if (asstBody) asstBody.innerHTML = `${formatMessageContent(data.answer)}${buildUpgradeCtaForBlockedMessage(data.answer)}`;
                         const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && assistantMsg.getAttribute('data-query-id') == queryId);
                         if (asstIdx !== -1) messageHistory[asstIdx].content = data.answer;
                     }
@@ -2683,7 +2683,7 @@
                 }
                 const body = messageEl.querySelector('.message-body');
                 if (body && data.answer != null) {
-                    body.innerHTML = formatMessageContent(data.answer);
+                    body.innerHTML = `${formatMessageContent(data.answer)}${buildUpgradeCtaForBlockedMessage(data.answer)}`;
                     const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && (m.queryId == queryId || messageEl.getAttribute('data-query-id') == queryId));
                     if (asstIdx !== -1) messageHistory[asstIdx].content = data.answer;
                 }
@@ -2857,6 +2857,7 @@
             const bodyContent = (options && options.rawHtml)
                 ? String(content || '')
                 : formatMessageContent(content);
+            const upgradeCtaHtml = (role === 'assistant') ? buildUpgradeCtaForBlockedMessage(content) : '';
 
             // Category badge for user messages
             let categoryBadge = '';
@@ -2875,10 +2876,11 @@
                         <div class="message-body">
                             ${categoryBadge}
                             ${bodyContent}
+                            ${upgradeCtaHtml}
                         </div>
                         ${controlsHtml}${editedLabel}
                    </div>`
-                : bodyContent;
+                : `${bodyContent}${upgradeCtaHtml}`;
 
             // Emoji picker below each bot message; one active emoji per message
             let actionsHtml = '';
@@ -2909,6 +2911,25 @@
                 role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited,
                 category: role === 'user' ? (options.category || null) : undefined
             });
+        }
+
+        function buildUpgradeCtaForBlockedMessage(text) {
+            const raw = String(text || "");
+            if (!raw) return "";
+            const normalized = raw.toLowerCase();
+            const isRestrictedTopicMsg =
+                (/\[[a-z_ ,]+\]/i.test(raw) && normalized.includes("available in pro plan"))
+                || normalized.includes("please upgrade to continue")
+                || normalized.includes("this content is locked")
+                || normalized.includes("upgrade to pro to access this feature");
+            if (!isRestrictedTopicMsg) return "";
+            return `
+              <div style="margin-top:12px;">
+                <a href="/pricing" style="display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">
+                  Upgrade to Pro →
+                </a>
+              </div>
+            `;
         }
 
         function formatMessageContent(text) {
@@ -3132,10 +3153,27 @@
 
                 // Subscription/limits error handling (added)
                 if (!response.ok) {
-                    const errCode = (data && data.error) ? String(data.error) : "";
-                    const detail = (data && data.detail) ? data.detail : {};
+                    // Supports both:
+                    // 1) { error, message, detail } and
+                    // 2) FastAPI HTTPException shape { detail: { error, message, detail } }
+                    const apiErr = (
+                        data &&
+                        typeof data === "object" &&
+                        data.detail &&
+                        typeof data.detail === "object" &&
+                        ("error" in data.detail || "message" in data.detail || "detail" in data.detail)
+                    ) ? data.detail : data;
+
+                    const errCode = (apiErr && apiErr.error) ? String(apiErr.error) : "";
+                    const errMessage = (apiErr && typeof apiErr.message === "string") ? apiErr.message : "";
+                    const detail = (apiErr && apiErr.detail && typeof apiErr.detail === "object") ? apiErr.detail : {};
+
                     if (response.status === 403 && errCode === "category_blocked") {
-                        showSystemLimitCard("blocked", detail && detail.category ? detail.category : "TDS");
+                        const blocked = Array.isArray(detail.blocked_categories) ? detail.blocked_categories : [];
+                        const blockedLabel = blocked.length > 0
+                            ? blocked.join(" and ")
+                            : (detail && detail.category ? detail.category : "TDS");
+                        showSystemLimitCard("blocked", blockedLabel);
                         await loadAndUpdateStatus();
                         return;
                     }
@@ -3158,7 +3196,7 @@
                         return;
                     }
                     // fallback
-                    addMessage('assistant', `Error: ${data.message || data.detail || 'Request blocked'}`);
+                    addMessage('assistant', errMessage || 'Please upgrade to continue.');
                     await loadAndUpdateStatus();
                     return;
                 }

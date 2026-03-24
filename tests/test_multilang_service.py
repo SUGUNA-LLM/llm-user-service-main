@@ -37,8 +37,9 @@ class TestGetBilingualResponse:
         result = get_bilingual_response("", request_tamil=False)
         assert result["english"] == ""
 
-    @patch("src.rag_service.application.multilang_service.call_openrouter_chat")
+    @patch("src.rag_service.infrastructure.mistral.call_mistral_chat")
     def test_tamil_translation_via_llm(self, mock_llm, mock_settings):
+        mock_settings.MISTRAL_API_KEY = "test-key"
         mock_llm.return_value = {"content": "ஜிஎஸ்டி விகிதம் 18%"}
         from src.rag_service.application.multilang_service import get_bilingual_response
         result = get_bilingual_response("GST rate is 18%", request_tamil=True)
@@ -46,7 +47,7 @@ class TestGetBilingualResponse:
         assert result["tamil"] == "ஜிஎஸ்டி விகிதம் 18%"
 
     def test_no_api_key_skips_tamil(self, mock_settings):
-        mock_settings.OPENROUTER_API_KEY = ""
+        mock_settings.MISTRAL_API_KEY = ""
         from src.rag_service.application.multilang_service import get_bilingual_response
         result = get_bilingual_response("Test", request_tamil=True)
         assert result["english"] == "Test"

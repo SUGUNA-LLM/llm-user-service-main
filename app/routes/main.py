@@ -68,7 +68,7 @@ def health(request: Request):
         "langchain_available": vectorstore_initialized,
         "query_expansion_available": getattr(state, "QUERY_EXPANSION_AVAILABLE", False),
         "reranking_available": getattr(state, "RERANKER_AVAILABLE", False),
-        "llm_configured": bool(getattr(state, "OPENROUTER_API_KEY", "")),
+        "llm_configured": bool(getattr(state, "MISTRAL_API_KEY", "")),
     }
 
 
@@ -214,7 +214,7 @@ def diagnostics(request: Request):
             "database": {"connected": state.DB_AVAILABLE, "type": "PostgreSQL (pgvector)"},
             "reranker": {"available": state.RERANKER_AVAILABLE},
             "query_expansion": {"available": state.QUERY_EXPANSION_AVAILABLE},
-            "llm": {"provider": "OpenRouter", "model": state.OPENROUTER_MODEL},
+            "llm": {"provider": "Mistral", "model": getattr(state, "MISTRAL_MODEL", "")},
         },
         "cache": state.response_cache.summary() if hasattr(state, "response_cache") else {},
     }

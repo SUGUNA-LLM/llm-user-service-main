@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Subscription Service — Workflow Analysis</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,sans-serif;background:#0d1117;color:#e6edf3;line-height:1.75;font-size:15px}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 24px}
+h1{font-size:1.85rem;font-weight:700;color:#f0f6fc;border-bottom:2px solid #21262d;padding-bottom:14px;margin-bottom:6px}
+h2{font-size:1.2rem;font-weight:700;color:#79c0ff;margin:36px 0 10px;border-left:4px solid #1f6feb;padding-left:12px}
+h3{font-size:1rem;font-weight:600;color:#ffa657;margin:18px 0 8px}
+p{margin-bottom:10px;color:#c9d1d9}
+.sub{color:#8b949e;font-size:.88rem;margin-bottom:24px}
+a{color:#58a6ff;text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:"JetBrains Mono",monospace;background:#161b22;border:1px solid #30363d;border-radius:4px;padding:1px 6px;font-size:.82em;color:#ff7b72}
+pre{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;overflow-x:auto;margin:10px 0;font-family:"JetBrains Mono",monospace;font-size:.84rem;color:#e6edf3}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.875rem}
+th{background:#161b22;color:#79c0ff;font-weight:600;padding:10px 14px;text-align:left;border:1px solid #30363d}
+td{padding:9px 14px;border:1px solid #21262d;color:#c9d1d9}
+tr:nth-child(even) td{background:#0d1117}
+tr:nth-child(odd) td{background:#161b22}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:18px;margin:14px 0}
+.mwrap{background:#0a1628;border:1px solid #1f6feb;border-radius:10px;padding:20px;margin:14px 0;overflow-x:auto}
+.formula{background:#0d1b0d;border:1px solid #1a4731;border-radius:8px;padding:14px;margin:10px 0}
+.flabel{color:#3fb950;font-weight:700;font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+.info{background:#0d2240;border:1px solid #1f6feb;border-radius:8px;padding:13px;margin:10px 0;color:#79c0ff;font-size:.9rem}
+.warn{background:#3d1500;border:1px solid #9e3400;border-radius:8px;padding:12px;margin:10px 0;color:#ffa657;font-size:.9rem}
+.fn{font-family:"JetBrains Mono",monospace;font-size:.79rem;color:#d2a8ff;background:#1e1533;padding:2px 7px;border-radius:4px;border:1px solid #3d2e7c}
+hr{border:none;border-top:1px solid #21262d;margin:28px 0}
+.toc{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px 22px;margin:20px 0}
+.toc ol{padding-left:20px}.toc li{padding:3px 0;color:#58a6ff;font-size:.9rem}
+.steps{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.step{background:#0d2240;border:1px solid #1f6feb;border-radius:7px;padding:8px 12px;font-size:.82rem;color:#79c0ff;font-weight:600}
+.sn{background:#1f6feb;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:.7rem;margin-right:4px}
+.arr{color:#484f58;font-size:1.2rem}
+.g{color:#3fb950}.o{color:#ffa657}.p{color:#d2a8ff}.r{color:#ff7b72}.b{color:#79c0ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>&#128260; Subscription Service &mdash; Workflow Analysis</h1>
+<p class="sub">
+  Source: <code>src/subscription_service/</code> &nbsp;&bull;&nbsp;
+  Router prefix: <code>/api/user/subscription</code> &nbsp;&bull;&nbsp;
+  Auth: JWT Cookie / Bearer &rarr; <code>get_current_user_email()</code> &nbsp;&bull;&nbsp;
+  DB: PostgreSQL (AsyncSession)
+</p>
+
+<div class="toc">
+  <h3>&#128203; Table of Contents</h3>
+  <ol>
+    <li><a href="#overview">Overview &amp; Module Structure</a></li>
+    <li><a href="#arch">Architecture Diagram</a></li>
+    <li><a href="#tiers">Subscription Tiers &amp; All Limits</a></li>
+    <li><a href="#tokens">Token Size, Limitations &amp; Calculation Formulas</a></li>
+    <li><a href="#cost">Pricing &amp; Cost Explanation</a></li>
+    <li><a href="#endpoints">API Endpoints — Deep Reference</a></li>
+    <li><a href="#wf1">Workflow 1: Payment &amp; Plan Upgrade</a></li>
+    <li><a href="#wf2">Workflow 2: Token Tracking (RAG Pipeline)</a></li>
+    <li><a href="#wf3">Workflow 3: Category Access Control</a></li>
+    <li><a href="#wf4">Workflow 4: Subscription Cancellation</a></li>
+    <li><a href="#wf5">Workflow 5: Daily &amp; Monthly Reset</a></li>
+    <li><a href="#functions">Function Call Reference with Hyperlinks</a></li>
+    <li><a href="#db">Database Tables</a></li>
+    <li><a href="#schemas">Pydantic Schemas Reference</a></li>
+    <li><a href="#enterprise">Enterprise Features Summary</a></li>
+  </ol>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="overview">1. Overview &amp; Module Structure</h2>
+<p>The <strong>Subscription Service</strong> is the billing and access-control engine. It manages three concerns:</p>
+<ul style="margin:8px 0 12px 20px;color:#c9d1d9;line-height:2">
+  <li><strong style="color:#ffa657">Plan Tiers</strong> — free &rarr; pro &rarr; enterprise, each with enforced hard limits</li>
+  <li><strong style="color:#58a6ff">Payment Orders</strong> — create &rarr; confirm &rarr; activate (mock gateway)</li>
+  <li><strong style="color:#3fb950">Token Budgets</strong> — daily request caps + monthly token caps with atomic counters &amp; calendar-month resets</li>
+</ul>
+
+<div class="card">
+  <h3>&#128194; File Structure</h3>
+  <pre>src/subscription_service/
+├── constants.py                    ← TIER_CONFIG, PLAN_PRICING_PAISE, next_calendar_month_start_utc()
+├── schemas.py                      ← All Pydantic request/response models
+├── dependencies.py                 ← UsageSnapshot, limit enforcement
+├── models.py                       ← SQLAlchemy models (if any)
+├── api/
+│   └── routes.py                   ← FastAPI router, 6 endpoints
+└── application/
+    ├── subscription_service.py     ← SubscriptionService class + check_category()
+    └── token_service.py            ← TokenService class (track + reset)</pre>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="arch">2. Architecture Diagram</h2>
+<div class="mwrap">
+<div class="mermaid">
+graph TB
+  subgraph CLIENT["&#127760; Client"]
+    UI["Browser / API Client"]
+  end
+  subgraph AUTHZ["&#128272; Auth Layer"]
+    JWT["get_current_user_email()<br/>src/shared/security.py"]
+  end
+  subgraph ROUTER["&#128260; Subscription Router<br/>api/routes.py  /api/user/subscription"]
+    R1["GET /plans"]
+    R2["GET /status"]
+    R3["GET /history"]
+    R4["POST /create-order"]
+    R5["POST /confirm"]
+    R6["POST /cancel"]
+  end
+  subgraph APP["&#9881; Application Layer"]
+    SS["SubscriptionService<br/>subscription_service.py"]
+    TS["TokenService<br/>token_service.py"]
+    CC["check_category()<br/>subscription_service.py"]
+  end
+  subgraph CONST["&#128230; Constants"]
+    TC["TIER_CONFIG"]
+    PP["PLAN_PRICING_PAISE"]
+    NM["next_calendar_month_start_utc()"]
+  end
+  subgraph DB["&#128451; PostgreSQL"]
+    U["users"]
+    P["payments"]
+    S["subscriptions"]
+    TU["token_usage"]
+  end
+  UI -->|"JWT header/cookie"| JWT
+  JWT --> ROUTER
+  R1 -->|"no auth"| TC
+  R2 --> SS
+  R3 --> DB
+  R4 --> SS
+  R5 --> SS
+  R6 --> SS
+  SS --> PP
+  SS --> NM
+  SS --> DB
+  TS --> TU
+  TS --> U
+  CC --> TC
+</div>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="tiers">3. Subscription Tiers &amp; All Limits</h2>
+<p>Defined in <a href="../src/subscription_service/constants.py" class="fn">constants.py → TIER_CONFIG</a></p>
+<table>
+  <tr><th>Feature</th><th class="g">&#x1F193; Free</th><th class="o">&#11088; Pro</th><th class="p">&#x1F3E2; Enterprise</th></tr>
+  <tr><td>Price / month</td><td>&#8377;0</td><td>&#8377;499</td><td>&#8377;1,999</td></tr>
+  <tr><td>Amount (paise)</td><td>0</td><td>49,900</td><td>1,99,900</td></tr>
+  <tr><td>Requests / day</td><td>20</td><td>200</td><td class="p">Unlimited (-1)</td></tr>
+  <tr><td>Tokens / month</td><td>3,000,000</td><td>15,000,000</td><td class="p">50,000,000</td></tr>
+  <tr><td>Max RAG chunks</td><td>3</td><td>6</td><td class="p">8</td></tr>
+  <tr><td>Max output tokens</td><td>2,048</td><td>8,192</td><td class="p">16,000</td></tr>
+  <tr><td>Max context chars</td><td>18,000</td><td>36,000</td><td class="p">60,000</td></tr>
+  <tr><td>History retention</td><td>30 days</td><td>365 days</td><td class="p">Unlimited (-1)</td></tr>
+  <tr><td>Continue chat</td><td class="r">&#x274C;</td><td class="g">&#x2705;</td><td class="g">&#x2705;</td></tr>
+  <tr><td>Version history</td><td class="r">&#x274C;</td><td class="g">&#x2705;</td><td class="g">&#x2705;</td></tr>
+  <tr><td>Edit costs request</td><td class="g">Yes</td><td class="g">Yes</td><td class="p">No (free edits)</td></tr>
+  <tr><td>Tax categories</td><td>GST, INCOME_TAX, GENERAL</td><td>+ TDS, ROC</td><td class="p">ALL</td></tr>
+  <tr><td>Languages</td><td>English only</td><td>EN, Tamil, Hindi</td><td class="p">ALL</td></tr>
+</table>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="tokens">4. Token Size, Limitations &amp; Calculation</h2>
+
+<h3>4.1 What is a Token?</h3>
+<p>A token is the fundamental unit of text the LLM (Mistral <code>ministral-8b-2512</code>) processes.</p>
+<div class="info">&#x2139;&#xfe0f; &nbsp; The system uses a consistent approximation: <strong>1 token ≈ 4 characters</strong> (English text). This is the <code>CHAR_PER_TOKEN = 4.0</code> constant used in <code>chat.py</code> and <code>main.py</code>.</div>
+
+<h3>4.2 Token Calculation Formulas</h3>
+<div class="formula">
+  <div class="flabel">Formula — Prompt Tokens (Input)</div>
+  <pre>prompt_tokens = len(full_prompt_string) / 4.0
+
+Full prompt = system_instructions + language_instruction
+            + context_section (KB chunks) + user_question + format_instructions</pre>
+</div>
+
+<div class="formula">
+  <div class="flabel">Formula — Completion Tokens (Output)</div>
+  <pre>completion_tokens = len(response_text) / 4.0</pre>
+</div>
+
+<div class="formula">
+  <div class="flabel">Formula — Total Tokens per Request</div>
+  <pre>total_tokens = prompt_tokens + completion_tokens
+             = (len(prompt) + len(answer)) / 4.0</pre>
+</div>
+
+<h3>4.3 Worked Example</h3>
+<table>
+  <tr><th>Component</th><th>Characters</th><th>Est. Tokens</th></tr>
+  <tr><td>System + language instructions</td><td>~1,400</td><td>~350</td></tr>
+  <tr><td>KB context (3 chunks × 2,000 chars)</td><td>~6,000</td><td>~1,500</td></tr>
+  <tr><td>User question</td><td>~120</td><td>~30</td></tr>
+  <tr><td>Format instructions</td><td>~800</td><td>~200</td></tr>
+  <tr><td><strong>Total Prompt</strong></td><td><strong>~8,320</strong></td><td><strong>~2,080</strong></td></tr>
+  <tr><td>LLM answer (completion)</td><td>~800</td><td>~200</td></tr>
+  <tr><td><strong>Total per Request</strong></td><td><strong>~9,120</strong></td><td><strong>~2,280</strong></td></tr>
+</table>
+
+<h3>4.4 Monthly Token Budget</h3>
+<div class="formula">
+  <div class="flabel">Remaining Tokens Formula</div>
+  <pre>tokens_remaining = tokens_limit_month - token_used_month
+
+# Example (Pro user, 2.5M used):
+tokens_remaining = 15,000,000 - 2,500,000 = 12,500,000
+
+pct_tokens_used  = (token_used_month / tokens_limit_month) * 100
+                 = (2,500,000 / 15,000,000) * 100 = 16.67%</pre>
+</div>
+
+<div class="formula">
+  <div class="flabel">Budget Warning Trigger</div>
+  <pre>budget_warning = (tokens_remaining &lt; 20_000)
+# True when fewer than 20,000 tokens remain in the monthly budget</pre>
+</div>
+
+<h3>4.5 Estimated Queries per Month per Tier</h3>
+<table>
+  <tr><th>Tier</th><th>Monthly Tokens</th><th>Avg tokens/request</th><th>Est. queries/month</th></tr>
+  <tr><td class="g">Free</td><td>3,000,000</td><td>~2,000</td><td>~1,500</td></tr>
+  <tr><td class="o">Pro</td><td>15,000,000</td><td>~2,000</td><td>~7,500</td></tr>
+  <tr><td class="p">Enterprise</td><td>50,000,000</td><td>~2,000</td><td>~25,000</td></tr>
+</table>
+
+<h3>4.6 Context Character Limits Applied in RAG Pipeline</h3>
+<pre><code># chat.py line 161
+MAX_CONTEXT_CHARS = 6000   # global cap currently applied
+
+# Per-tier limits (TIER_CONFIG / constants.py)
+free       → max_context_chars = 18,000 chars ≈ 4,500 tokens
+pro        → max_context_chars = 36,000 chars ≈ 9,000 tokens
+enterprise → max_context_chars = 60,000 chars ≈ 15,000 tokens</code></pre>
+
+<h3>4.7 KB vs LLM Contribution Heuristic</h3>
+<div class="formula">
+  <div class="flabel">Contribution Calculation (chat.py lines 241–250)</div>
+  <pre>CHAR_PER_TOKEN = 4.0
+chunks_count   = len(retrieved_chunks)
+response_chars = len(answer)
+llm_equiv      = response_chars / CHAR_PER_TOKEN   # token-equivalent weight
+
+total_weight   = chunks_count + llm_equiv
+kb_pct         = (chunks_count / total_weight) * 100
+llm_pct        = 100 - kb_pct
+
+# Example: 5 chunks retrieved, 1200-char answer
+llm_equiv = 1200 / 4 = 300
+total     = 5 + 300 = 305
+kb_pct    = (5/305)*100 = 1.6%     llm_pct = 98.4%</pre>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="cost">5. Pricing &amp; Cost Explanation</h2>
+<p>All monetary amounts are stored in <strong>paise</strong> (1 INR = 100 paise) to avoid floating-point errors.</p>
+
+<div class="formula">
+  <div class="flabel">Price in INR Formula</div>
+  <pre>price_inr = PLAN_PRICING_PAISE[plan] / 100
+
+Pro:        49,900 / 100 = &#8377;499.00
+Enterprise: 1,99,900 / 100 = &#8377;1,999.00</pre>
+</div>
+
+<div class="formula">
+  <div class="flabel">Approximate LLM API Cost per Request (Mistral ministral-8b)</div>
+  <pre>Mistral pricing: ~$0.10 per 1M tokens (input + output)
+USD to INR:      83.5  (illustrative)
+
+cost_per_token_inr   = (0.10 / 1,000,000) * 83.5 = &#8377;0.00000835
+cost_paise_per_token = 0.00000835 * 100 = 0.000835 paise
+
+For a 2,280-token request:
+cost_paise = 2,280 * 0.000835 = 1.90 paise ≈ &#8377;0.019</pre>
+</div>
+
+<div class="formula">
+  <div class="flabel">Plan Expiry Formula — next_calendar_month_start_utc() [constants.py line 94]</div>
+  <pre>if month == 12:
+    expires_at = datetime(year + 1, 1, 1, 0, 0, 0)
+else:
+    expires_at = datetime(year, month + 1, 1, 0, 0, 0)
+
+# Signed up March 15, 2026 → expires_at = April 1, 2026 00:00:00 UTC
+# Signed up March 31, 2026 → expires_at = April 1, 2026 00:00:00 UTC</pre>
+</div>
+<div class="info">&#x1F4A1; Plans expire on the <strong>1st of the next calendar month at 00:00 UTC</strong>, not 30 days from signup. This ensures all users on the same plan share the same reset boundary.</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="endpoints">6. API Endpoints — Deep Reference</h2>
+<table>
+  <tr><th>Method</th><th>Endpoint</th><th>Auth</th><th>Function</th><th>Description</th></tr>
+  <tr><td><span class="b">GET</span></td><td><code>/plans</code></td><td>&#10060; Public</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">list_plans()</a></td>
+      <td>Returns full plan catalog from TIER_CONFIG</td></tr>
+  <tr><td><span class="b">GET</span></td><td><code>/status</code></td><td>&#x2705; JWT</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">subscription_status()</a></td>
+      <td>Current plan + daily/monthly quota remaining</td></tr>
+  <tr><td><span class="b">GET</span></td><td><code>/history</code></td><td>&#x2705; JWT</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">subscription_history()</a></td>
+      <td>All past subscription records for user</td></tr>
+  <tr><td><span class="g">POST</span></td><td><code>/create-order</code></td><td>&#x2705; JWT</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">create_order()</a></td>
+      <td>Create payment order row, return order_id</td></tr>
+  <tr><td><span class="g">POST</span></td><td><code>/confirm</code></td><td>&#x2705; JWT</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">confirm_order()</a></td>
+      <td>Confirm payment, activate plan, reset counters</td></tr>
+  <tr><td><span class="r">POST</span></td><td><code>/cancel</code></td><td>&#x2705; JWT</td>
+      <td><a href="../src/subscription_service/api/routes.py" class="fn">cancel_subscription()</a></td>
+      <td>Downgrade user to free plan</td></tr>
+</table>
+
+<h3>Request / Response Examples</h3>
+<div class="card">
+  <h3>POST /create-order</h3>
+  <pre><code>Request:  { "plan": "pro" }
+Response: { "order_id": "order_a1b2c3d4e5f6", "amount": 49900, "currency": "INR", "plan": "pro" }</code></pre>
+  <p style="margin-top:8px">Order ID format: <code>order_</code> + 12 random hex chars using <code>uuid.uuid4().hex[:12]</code></p>
+</div>
+<div class="card">
+  <h3>POST /confirm</h3>
+  <pre><code>Request:  { "order_id": "order_a1b2c3d4e5f6" }
+Response: { "status": "activated", "plan": "pro", "payment_id": "pay_abc123...",
+            "expires_at": "2026-04-01T00:00:00", "message": "Pro plan activated successfully!" }</code></pre>
+</div>
+<div class="card">
+  <h3>GET /status (sample)</h3>
+  <pre><code>{ "plan": "pro", "req_used_today": 42, "req_limit_day": 200, "req_remaining": 158,
+  "tokens_used_month": 2500000, "tokens_limit_month": 15000000, "tokens_remaining": 12500000,
+  "pct_tokens_used": 16.67, "plan_expires_at": "2026-04-01T00:00:00",
+  "budget_warning": false, "categories_allowed": ["GST","INCOME_TAX","TDS","ROC","GENERAL"],
+  "languages": ["en","ta","hi"] }</code></pre>
+</div>
+
+<h3>Error Response Format</h3>
+<pre><code>{ "error": "order_not_found", "message": "Order not found.", "detail": {"order_id": "..."}}</code></pre>
+<table>
+  <tr><th>HTTP</th><th>Code</th><th>Meaning</th></tr>
+  <tr><td>401</td><td><code>auth_required</code></td><td>No JWT token provided</td></tr>
+  <tr><td>401</td><td><code>user_not_found</code></td><td>Email not found in users table</td></tr>
+  <tr><td>400</td><td><code>invalid_plan</code></td><td>Plan must be "pro" or "enterprise"</td></tr>
+  <tr><td>404</td><td><code>order_not_found</code></td><td>Order ID does not exist</td></tr>
+  <tr><td>400</td><td><code>already_paid</code></td><td>Order already confirmed (duplicate guard)</td></tr>
+  <tr><td>400</td><td><code>payment_error</code></td><td>General payment failure</td></tr>
+</table>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="wf1">7. Workflow 1: Payment &amp; Plan Upgrade</h2>
+<p>This is the <strong>primary subscription flow</strong>. It spans two HTTP requests: <em>create-order</em> then <em>confirm</em>.</p>
+<div class="card">
+  <h3>Step-by-Step</h3>
+  <div class="steps">
+    <div class="step"><span class="sn">1</span>User clicks Upgrade</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">2</span>POST /create-order</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">3</span>JWT validated</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">4</span>_get_user_id_and_plan()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">5</span>SubscriptionService.create_order()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">6</span>INSERT payments(status=created)</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">7</span>Return order_id</div>
+  </div>
+  <div class="steps" style="margin-top:12px">
+    <div class="step"><span class="sn">8</span>POST /confirm</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">9</span>SubscriptionService.confirm_order()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">10</span>Check status != paid</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">11</span>next_calendar_month_start_utc()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">12</span>UPDATE payments(paid)</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">13</span>INSERT subscriptions(active)</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">14</span>UPDATE users(plan, reset counters)</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">15</span>Return activated</div>
+  </div>
+</div>
+<div class="mwrap">
+<div class="mermaid">
+sequenceDiagram
+    actor User
+    participant FE as Frontend
+    participant R as routes.py
+    participant SS as SubscriptionService
+    participant NC as next_calendar_month_start_utc
+    participant DB as PostgreSQL
+
+    User->>FE: Click Upgrade to Pro
+    FE->>R: POST /create-order {plan:pro}
+    R->>R: get_current_user_email() JWT validate
+    R->>DB: SELECT users WHERE email=?
+    DB-->>R: {subscription:free}
+    R->>SS: create_order(email, "pro")
+    SS->>SS: order_id = "order_" + uuid.hex[:12]
+    SS->>SS: amount = PLAN_PRICING_PAISE["pro"] = 49900
+    SS->>DB: INSERT payments(order_id, plan, amount=49900, status=created)
+    DB-->>SS: OK committed
+    SS-->>R: CreateOrderResult
+    R-->>FE: {order_id, amount:49900, currency:INR}
+    Note over FE,User: User completes mock payment
+    FE->>R: POST /confirm {order_id}
+    R->>SS: confirm_order(email, order_id)
+    SS->>DB: SELECT payments WHERE order_id=?
+    DB-->>SS: {plan:pro, amount:49900, status:created}
+    SS->>SS: Guard check status != paid
+    SS->>NC: next_calendar_month_start_utc(now)
+    NC-->>SS: expires_at = 2026-04-01 00:00:00
+    SS->>DB: UPDATE payments SET status=paid paid_at=NOW()
+    SS->>DB: INSERT subscriptions(plan=pro, status=active, expires_at)
+    SS->>DB: UPDATE users SET subscription=pro req_used_today=0 token_used_month=0 plan_expires_at=expires_at
+    DB-->>SS: All committed atomically
+    SS-->>R: {status:activated, plan:pro, expires_at}
+    R-->>FE: 200 OK activated
+    FE-->>User: Pro plan is now active!
+</div>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="wf2">8. Workflow 2: Token Tracking (Full RAG Pipeline)</h2>
+<p>Every query through <code>/api/user/chat</code> or <code>/api/user/query</code> runs this 9-step pipeline and increments usage counters atomically at the end.</p>
+<div class="card">
+  <h3>Step-by-Step</h3>
+  <div class="steps">
+    <div class="step"><span class="sn">1</span>POST /chat {question}</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">2</span>crud.create_query()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">3</span>SentenceTransformer.encode() → 384-dim vector</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">4</span>semantic_search() pgvector ⟺</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">5</span>rerank_chunks() CrossEncoder</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">6</span>Build context (MAX 6000 chars)</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">7</span>create_prompt()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">8</span>call_mistral_chat()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">9</span>crud.create_response()</div><span class="arr">&#8594;</span>
+    <div class="step"><span class="sn">10</span>TokenService.track_usage()</div>
+  </div>
+</div>
+<div class="mwrap">
+<div class="mermaid">
+flowchart TD
+    A["&#127922; User sends query\nPOST /api/user/chat"] --> B["chat() route\napp/routes/chat.py"]
+    B --> C["query_rag()\napp/routes/chat.py"]
+    C --> D["1&#65039;&#8419; crud.create_query()\nSave to user_queries table"]
+    D --> E["2&#65039;&#8419; embedding_model.encode()\nSentenceTransformer all-MiniLM-L6-v2\n384-dimensional dense vector"]
+    E --> F["3&#65039;&#8419; semantic_search()\napp/vector_search.py\npgvector cosine similarity ORDER BY embedding <=> query"]
+    F --> G["4&#65039;&#8419; rerank_chunks()\nCrossEncoder ms-marco-MiniLM-L-6-v2\nScore and sort chunks"]
+    G --> H["5&#65039;&#8419; Build context string\nMAX_CONTEXT_CHARS = 6000 chars"]
+    H --> I["6&#65039;&#8419; create_prompt()\napp/services/llm_service.py\nSystem + Language + Context + Question"]
+    I --> J["7&#65039;&#8419; call_mistral_chat()\nsrc/rag_service/infrastructure/mistral.py\nPOST ministral-8b-2512"]
+    J --> K["8&#65039;&#8419; Receive answer\nresponse_chars = len(answer)"]
+    K --> L["9&#65039;&#8419; crud.create_response()\nSave to query_responses table"]
+    L --> M["&#128290; Token Calculation\ntotal_tokens = response_chars / 4.0"]
+    M --> N["TokenService.track_usage()\nsrc/subscription_service/application/token_service.py"]
+    N --> O["ATOMIC UPDATE users\nreq_used_today += 1\ntoken_used_month += total_tokens"]
+    O --> P["UPSERT token_usage\n(user_id, date, requests+=1, tokens_in, tokens_out, cost_paise)"]
+    P --> Q["&#x2705; Return answer + kb/llm contribution"]
+</div>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="wf3">9. Workflow 3: Category Access Control</h2>
+<p>The <code>check_category()</code> function gates access to tax categories based on the user's subscription plan.</p>
+<div class="mwrap">
+<div class="mermaid">
+flowchart LR
+    A["User Query\ne.g. TDS rate question"] --> B["Category Detection\ncategory_service.py"]
+    B --> C{"Detected Category"}
+    C -->|GST / INCOME_TAX / GENERAL| D["check_category()\nsubscription_service.py"]
+    C -->|TDS| D
+    C -->|ROC| D
+    D --> E{"User Plan?"}
+    E -->|free| F{"In allowed list?\nGST, INCOME_TAX, GENERAL"}
+    E -->|pro| G{"In allowed list?\nGST, INCOME_TAX, TDS, ROC, GENERAL"}
+    E -->|enterprise| H["categories_allowed = all\nALL pass through"]
+    F -->|Yes| OK["&#x2705; Proceed to RAG pipeline"]
+    F -->|No TDS/ROC| BLOCK["&#x274C; CategoryBlockedError\n'TDS questions require Pro plan.'\nupgrade_url: /pricing"]
+    G -->|Yes| OK
+    G -->|No| BLOCK
+    H --> OK
+</div>
+</div>
+<div class="warn">&#x26A0;&#xfe0f; <strong>CategoryBlockedError</strong> returns HTTP 403 with <code>{"error":"category_blocked","category":"TDS","plan":"free","upgrade_url":"/pricing"}</code></div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="wf4">10. Workflow 4: Subscription Cancellation</h2>
+<div class="mwrap">
+<div class="mermaid">
+sequenceDiagram
+    actor User
+    participant R as cancel_subscription()
+    participant SS as SubscriptionService.cancel()
+    participant DB as PostgreSQL
+
+    User->>R: POST /api/user/subscription/cancel
+    R->>R: get_current_user_email() validate JWT
+    R->>DB: SELECT users WHERE email=?
+    DB-->>R: {subscription: pro}
+    R->>SS: cancel(user_email)
+    SS->>DB: UPDATE users SET subscription=free plan_expires_at=NULL
+    SS->>DB: INSERT subscriptions(plan=free, status=cancelled, amount=0)
+    DB-->>SS: committed
+    SS-->>R: void
+    R-->>User: 200 OK {status:cancelled, plan:free}
+</div>
+</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="wf5">11. Workflow 5: Daily &amp; Monthly Counter Reset</h2>
+<div class="mwrap">
+<div class="mermaid">
+flowchart LR
+    A["&#x23F0; Daily Cron\n00:00 UTC every day"] --> B["TokenService.reset_daily_all_users()\ntoken_service.py line 84"]
+    B --> C["UPDATE users\nSET req_used_today = 0\n    req_reset_at = CURRENT_DATE"]
+    C --> D["&#x2705; All users daily count reset"]
+
+    E["&#x1F5D3;&#xfe0f; Monthly Cron\n1st of each month 00:00 UTC"] --> F["TokenService.reset_monthly_all_users()\ntoken_service.py line 98"]
+    F --> G["UPDATE users\nSET token_used_month = 0\n    token_reset_at = date_trunc('month', NOW())::date"]
+    G --> H["&#x2705; All users monthly tokens reset"]
+</div>
+</div>
+<div class="info">&#x1F4A1; The <code>plan_expires_at</code> field on the <code>users</code> table is set to <code>next_calendar_month_start_utc()</code> at subscription creation. The monthly reset cron should align with this boundary so token budgets reset on the 1st.</div>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="functions">12. Function Call Reference</h2>
+<table>
+  <tr><th>Function</th><th>File</th><th>Lines</th><th>Description</th></tr>
+  <tr><td><a href="../src/subscription_service/application/subscription_service.py" class="fn">SubscriptionService.create_order()</a></td><td><code>subscription_service.py</code></td><td>42–68</td><td>Generates order_id, INSERTs payment row, returns CreateOrderResult</td></tr>
+  <tr><td><a href="../src/subscription_service/application/subscription_service.py" class="fn">SubscriptionService.confirm_order()</a></td><td><code>subscription_service.py</code></td><td>70–170</td><td>Validates order, computes expiry, activates plan, resets counters atomically</td></tr>
+  <tr><td><a href="../src/subscription_service/application/subscription_service.py" class="fn">SubscriptionService.cancel()</a></td><td><code>subscription_service.py</code></td><td>172–194</td><td>Downgrades user to free, inserts cancelled subscription record</td></tr>
+  <tr><td><a href="../src/subscription_service/application/subscription_service.py" class="fn">check_category()</a></td><td><code>subscription_service.py</code></td><td>205–229</td><td>Raises CategoryBlockedError if plan does not allow detected category</td></tr>
+  <tr><td><a href="../src/subscription_service/application/token_service.py" class="fn">TokenService.track_usage()</a></td><td><code>token_service.py</code></td><td>34–82</td><td>Atomic increment of req_used_today + token_used_month; upserts token_usage ledger</td></tr>
+  <tr><td><a href="../src/subscription_service/application/token_service.py" class="fn">TokenService.reset_daily_all_users()</a></td><td><code>token_service.py</code></td><td>84–96</td><td>Resets req_used_today = 0 for ALL users</td></tr>
+  <tr><td><a href="../src/subscription_service/application/token_service.py" class="fn">TokenService.reset_monthly_all_users()</a></td><td><code>token_service.py</code></td><td>98–110</td><td>Resets token_used_month = 0 for ALL users</td></tr>
+  <tr><td><a href="../src/subscription_service/constants.py" class="fn">next_calendar_month_start_utc()</a></td><td><code>constants.py</code></td><td>94–107</td><td>Returns 1st of next calendar month (UTC naive) for plan expiry</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">_get_user_id_and_plan()</a></td><td><code>routes.py</code></td><td>43–65</td><td>Resolves authenticated email to full user row (subscription, quotas)</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">_error()</a></td><td><code>routes.py</code></td><td>35–40</td><td>Returns standardised JSONResponse error in {error, message, detail} format</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">list_plans()</a></td><td><code>routes.py</code></td><td>277–290</td><td>Public catalog — builds PlansResponse from TIER_CONFIG &amp; PLAN_PRICING_PAISE</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">subscription_status()</a></td><td><code>routes.py</code></td><td>155–204</td><td>Computes remaining/pct quotas; returns SubscriptionStatusResponse</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">subscription_history()</a></td><td><code>routes.py</code></td><td>207–250</td><td>SELECT all subscriptions for user ordered by created_at DESC</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">create_order() [route]</a></td><td><code>routes.py</code></td><td>87–112</td><td>Route handler — validates auth, delegates to SubscriptionService.create_order()</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">confirm_order() [route]</a></td><td><code>routes.py</code></td><td>115–152</td><td>Route handler — validates auth, delegates to SubscriptionService.confirm_order()</td></tr>
+  <tr><td><a href="../src/subscription_service/api/routes.py" class="fn">cancel_subscription() [route]</a></td><td><code>routes.py</code></td><td>253–274</td><td>Route handler — delegates to SubscriptionService.cancel()</td></tr>
+  <tr><td><a href="../app/services/llm_service.py" class="fn">create_prompt()</a></td><td><code>llm_service.py</code></td><td>26–128</td><td>Builds full Mistral prompt from context, question, and language preference</td></tr>
+  <tr><td><a href="../app/services/llm_service.py" class="fn">detect_language()</a></td><td><code>llm_service.py</code></td><td>10–23</td><td>Detects Tamil (Unicode 0B80–0BFF) vs English in query text</td></tr>
+  <tr><td><a href="../app/routes/chat.py" class="fn">query_rag()</a></td><td><code>chat.py</code></td><td>93–282</td><td>Full RAG pipeline: save → embed → search → rerank → prompt → LLM → save response</td></tr>
+  <tr><td><a href="../app/vector_search.py" class="fn">semantic_search()</a></td><td><code>vector_search.py</code></td><td>9–52</td><td>pgvector cosine similarity: ORDER BY embedding &lt;=&gt; query::vector LIMIT top_k</td></tr>
+  <tr><td><a href="../app/routes/chat.py" class="fn">rerank_chunks()</a></td><td><code>chat.py</code></td><td>26–43</td><td>Cross-encoder reranking; falls back to original order if CrossEncoder unavailable</td></tr>
+  <tr><td><a href="../app/crud.py" class="fn">crud.create_query()</a></td><td><code>crud.py</code></td><td>8–23</td><td>Persists user query text + metadata to user_queries table</td></tr>
+  <tr><td><a href="../app/crud.py" class="fn">crud.create_response()</a></td><td><code>crud.py</code></td><td>26–39</td><td>Persists LLM response + retrieved_context_ids + latency to query_responses</td></tr>
+</table>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="db">13. Database Tables</h2>
+<h3>users (subscription-relevant columns)</h3>
+<table>
+  <tr><th>Column</th><th>Type</th><th>Description</th></tr>
+  <tr><td><code>email</code></td><td>VARCHAR</td><td>Primary auth identifier (used as user_id in payments/subscriptions)</td></tr>
+  <tr><td><code>subscription</code></td><td>VARCHAR</td><td>Current plan: <code>free</code> | <code>pro</code> | <code>enterprise</code></td></tr>
+  <tr><td><code>req_used_today</code></td><td>INTEGER</td><td>Daily request counter — atomically incremented by TokenService.track_usage()</td></tr>
+  <tr><td><code>req_reset_at</code></td><td>DATE</td><td>Date of last daily reset (set by reset_daily_all_users)</td></tr>
+  <tr><td><code>token_used_month</code></td><td>BIGINT</td><td>Monthly cumulative token counter</td></tr>
+  <tr><td><code>token_reset_at</code></td><td>DATE</td><td>Date of last monthly reset</td></tr>
+  <tr><td><code>plan_started_at</code></td><td>TIMESTAMP</td><td>When the current plan was activated (set on confirm_order)</td></tr>
+  <tr><td><code>plan_expires_at</code></td><td>TIMESTAMP</td><td>Plan expiry = 1st of next calendar month (UTC)</td></tr>
+</table>
+<h3>payments</h3>
+<table>
+  <tr><th>Column</th><th>Type</th><th>Description</th></tr>
+  <tr><td><code>order_id</code></td><td>VARCHAR</td><td><code>order_</code> + 12 random hex chars</td></tr>
+  <tr><td><code>user_id</code></td><td>VARCHAR</td><td>User email</td></tr>
+  <tr><td><code>plan</code></td><td>VARCHAR</td><td><code>pro</code> or <code>enterprise</code></td></tr>
+  <tr><td><code>amount</code></td><td>INTEGER</td><td>In paise (49900 = ₹499)</td></tr>
+  <tr><td><code>currency</code></td><td>VARCHAR</td><td>Always <code>INR</code></td></tr>
+  <tr><td><code>status</code></td><td>VARCHAR</td><td><code>created</code> → <code>paid</code></td></tr>
+  <tr><td><code>gateway</code></td><td>VARCHAR</td><td><code>mock</code> (current); replace for Razorpay/Stripe</td></tr>
+  <tr><td><code>payment_id</code></td><td>VARCHAR</td><td><code>pay_</code> + 16 hex chars (generated on confirm)</td></tr>
+  <tr><td><code>paid_at</code></td><td>TIMESTAMP</td><td>Set by UPDATE on confirm</td></tr>
+</table>
+<h3>subscriptions</h3>
+<table>
+  <tr><th>Column</th><th>Type</th><th>Description</th></tr>
+  <tr><td><code>user_id</code></td><td>INTEGER</td><td>FK to users.id</td></tr>
+  <tr><td><code>plan</code></td><td>VARCHAR</td><td>Plan name at time of record</td></tr>
+  <tr><td><code>status</code></td><td>VARCHAR</td><td><code>active</code> or <code>cancelled</code></td></tr>
+  <tr><td><code>amount</code></td><td>INTEGER</td><td>Amount paid in paise</td></tr>
+  <tr><td><code>started_at</code></td><td>TIMESTAMP</td><td>Plan activation time</td></tr>
+  <tr><td><code>expires_at</code></td><td>TIMESTAMP</td><td>1st of next month (UTC)</td></tr>
+</table>
+<h3>token_usage (daily ledger)</h3>
+<table>
+  <tr><th>Column</th><th>Type</th><th>Description</th></tr>
+  <tr><td><code>user_id</code></td><td>VARCHAR</td><td>User email</td></tr>
+  <tr><td><code>date</code></td><td>DATE</td><td>Usage date — unique upsert key with user_id</td></tr>
+  <tr><td><code>requests</code></td><td>INTEGER</td><td>Number of LLM requests that day</td></tr>
+  <tr><td><code>tokens_in</code></td><td>BIGINT</td><td>Cumulative prompt tokens</td></tr>
+  <tr><td><code>tokens_out</code></td><td>BIGINT</td><td>Cumulative completion tokens</td></tr>
+  <tr><td><code>cost_paise</code></td><td>INTEGER</td><td>Estimated cost in paise for that day</td></tr>
+</table>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="schemas">14. Pydantic Schemas Reference</h2>
+<p>Source: <a href="../src/subscription_service/schemas.py" class="fn">schemas.py</a></p>
+<table>
+  <tr><th>Schema</th><th>Direction</th><th>Endpoint</th><th>Key Fields</th></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">CreateOrderRequest</a></td><td>&#x2193; Request body</td><td>POST /create-order</td><td><code>plan: PlanUpgradable</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">CreateOrderResponse</a></td><td>&#x2191; Response</td><td>POST /create-order</td><td><code>order_id, amount, currency, plan</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">ConfirmOrderRequest</a></td><td>&#x2193; Request body</td><td>POST /confirm</td><td><code>order_id: str</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">ConfirmOrderResponse</a></td><td>&#x2191; Response</td><td>POST /confirm</td><td><code>status, plan, payment_id, expires_at, message</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">SubscriptionStatusResponse</a></td><td>&#x2191; Response</td><td>GET /status</td><td><code>plan, req_used_today, tokens_remaining, pct_tokens_used, budget_warning</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">SubscriptionHistoryItem</a></td><td>&#x2191; Array item</td><td>GET /history</td><td><code>id, plan, status, amount, order_id, started_at, expires_at</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">CancelSubscriptionResponse</a></td><td>&#x2191; Response</td><td>POST /cancel</td><td><code>status: "cancelled", plan: "free"</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">PlanInfo</a></td><td>&#x2191; Array item</td><td>GET /plans</td><td><code>plan, amount, currency, features</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">PlansResponse</a></td><td>&#x2191; Response</td><td>GET /plans</td><td><code>plans: List[PlanInfo]</code></td></tr>
+  <tr><td><a href="../src/subscription_service/schemas.py" class="fn">UsageSnapshot</a></td><td>Internal</td><td>dependency injection</td><td><code>user_id, plan, req_remaining, tokens_remaining, budget_warning</code></td></tr>
+  <tr><td><a href="../src/subscription_service/application/subscription_service.py" class="fn">CreateOrderResult</a></td><td>Dataclass</td><td>SubscriptionService</td><td><code>order_id, amount, currency, plan</code></td></tr>
+  <tr><td><a href="../src/subscription_service/application/token_service.py" class="fn">TokenUsageUpdate</a></td><td>Dataclass</td><td>TokenService</td><td><code>user_email, total_tokens, prompt_tokens, completion_tokens, cost_paise</code></td></tr>
+</table>
+<hr/>
+
+<!-- ============================================================ -->
+<h2 id="enterprise">15. Enterprise Features Summary</h2>
+<table>
+  <tr><th>Feature</th><th class="g">Free</th><th class="o">Pro</th><th class="p">Enterprise</th></tr>
+  <tr><td>Daily Requests</td><td>20</td><td>200</td><td class="p"><strong>Unlimited</strong></td></tr>
+  <tr><td>Monthly Tokens</td><td>3M</td><td>15M</td><td class="p"><strong>50M</strong></td></tr>
+  <tr><td>RAG Chunks Retrieved</td><td>3</td><td>6</td><td class="p"><strong>8</strong></td></tr>
+  <tr><td>Max Output Tokens</td><td>2,048</td><td>8,192</td><td class="p"><strong>16,000</strong></td></tr>
+  <tr><td>Context Window</td><td>18K chars</td><td>36K chars</td><td class="p"><strong>60K chars</strong></td></tr>
+  <tr><td>Chat History</td><td>30 days</td><td>365 days</td><td class="p"><strong>Forever</strong></td></tr>
+  <tr><td>Chat Continuation</td><td class="r">No</td><td class="g">Yes</td><td class="g">Yes</td></tr>
+  <tr><td>Version History</td><td class="r">No</td><td class="g">Yes</td><td class="g">Yes</td></tr>
+  <tr><td>TDS + ROC Categories</td><td class="r">Blocked</td><td class="g">Unlocked</td><td class="g">Unlocked</td></tr>
+  <tr><td>Languages</td><td>EN</td><td>EN, TA, HI</td><td class="p"><strong>All languages</strong></td></tr>
+  <tr><td>Edit Costs Request</td><td>Yes</td><td>Yes</td><td class="p"><strong>Free edits</strong></td></tr>
+</table>
+<div class="warn" style="margin-top:14px">&#x26A0;&#xfe0f; <strong>Note:</strong> The current gateway is <code>mock</code>. To integrate Razorpay or Stripe, replace the INSERT/UPDATE SQL inside <code>SubscriptionService.create_order()</code> and <code>confirm_order()</code> with real gateway API calls — the route and schema layer requires no changes.</div>
+
+<hr/>
+<p style="color:#484f58;font-size:.82rem;text-align:center">Generated 2026-03-24 &mdash; LLM User Service &mdash; Subscription Service Workflow Analysis</p>
+</div>
+
+<script>
+mermaid.initialize({startOnLoad:true, theme:'dark', themeVariables:{
+  primaryColor:'#1f6feb', primaryTextColor:'#e6edf3', primaryBorderColor:'#30363d',
+  lineColor:'#58a6ff', secondaryColor:'#161b22', tertiaryColor:'#0d1117',
+  background:'#0d1117', mainBkg:'#161b22', nodeBorder:'#30363d',
+  clusterBkg:'#0d1117', titleColor:'#e6edf3', edgeLabelBackground:'#161b22',
+  actorBkg:'#1f6feb', actorBorder:'#58a6ff', actorTextColor:'#e6edf3',
+  actorLineColor:'#58a6ff', signalColor:'#e6edf3', signalTextColor:'#e6edf3',
+  labelBoxBkgColor:'#161b22', labelBoxBorderColor:'#30363d', labelTextColor:'#e6edf3',
+  loopTextColor:'#e6edf3', noteBorderColor:'#ffa657', noteBkgColor:'#3d2200', noteTextColor:'#ffa657'
+}});
+</script>
+</body>
+</html>

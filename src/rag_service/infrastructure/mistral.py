@@ -15,7 +15,6 @@ logger = logging.getLogger("fintax")
 
 # ── ENDPOINT ────────────────────────────────────────────────────────────────
 MISTRAL_CHAT_COMPLETIONS_URL = "https://api.mistral.ai/v1/chat/completions"
-OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # ── RETRY CONFIG ─────────────────────────────────────────────────────────────
 MAX_RETRIES = 5
@@ -406,38 +405,3 @@ Your response must be 100% in Tamil when the question is in Tamil."""
         )
     
     return result
-
-
-def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: int = 60) -> Dict[str, Any]:
-    """Call OpenRouter API with the given prompt."""
-    if not api_key:
-        raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is missing")
-
-    headers = {
-        "Authorization": "Bearer {}".format(api_key),
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://fintax.ai", # Optional
-        "X-Title": "FinTax Tax Assistant", # Optional
-    }
-
-    data = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt_text}]
-    }
-
-    try:
-        resp = _session.post(OPENROUTER_CHAT_COMPLETIONS_URL, headers=headers, json=data, timeout=timeout)
-        resp.raise_for_status()
-        response_data = resp.json()
-        
-        if "choices" not in response_data or not response_data["choices"]:
-            raise HTTPException(status_code=502, detail="Invalid OpenRouter response")
-
-        return {
-            "content": response_data["choices"][0]["message"]["content"],
-            "usage": response_data.get("usage", {}),
-            "model": response_data.get("model", model)
-        }
-    except Exception as e:
-        logger.error(f"OpenRouter LLM failed: {e}")
-        raise HTTPException(status_code=502, detail=f"OpenRouter LLM failed: {e}")

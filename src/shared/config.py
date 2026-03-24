@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # LLM (MISTRAL)
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"
-    REWRITE_MODEL: str = Field("mistralai/ministral-8b-2512", description="Model for rewriting follow-up questions")
+    REWRITE_MODEL: str = Field("ministral-8b-2512", description="Mistral model id for rewriting follow-up questions")
     MISTRAL_ENABLED: bool = True
 
     

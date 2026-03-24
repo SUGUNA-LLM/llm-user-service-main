@@ -79,7 +79,7 @@ class TestPrepareContent:
 
 
 class TestGenerateChatTitle:
-    @patch("src.chat_service.application.chat_service.call_openrouter_chat")
+    @patch("src.chat_service.application.chat_service.call_mistral_chat")
     def test_generates_title(self, mock_llm, mock_settings, mock_db):
         mock_llm.return_value = {"content": "GST Rate Query"}
         from src.chat_service.application.chat_service import ChatService
@@ -94,7 +94,7 @@ class TestGenerateChatTitle:
         title = service.generate_chat_title("")
         assert title is None
 
-    @patch("src.chat_service.application.chat_service.call_openrouter_chat")
+    @patch("src.chat_service.application.chat_service.call_mistral_chat")
     def test_fallback_on_llm_failure(self, mock_llm, mock_settings, mock_db):
         mock_llm.side_effect = Exception("API Error")
         from src.chat_service.application.chat_service import ChatService

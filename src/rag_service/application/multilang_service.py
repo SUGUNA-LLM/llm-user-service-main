@@ -13,7 +13,6 @@ logger = logging.getLogger("fintax")
 def get_bilingual_response(
     english_text: str,
     request_tamil: bool = True,
-    openrouter_api_key: Optional[str] = None,
     model: Optional[str] = None,
 ) -> Dict[str, str]:
     """

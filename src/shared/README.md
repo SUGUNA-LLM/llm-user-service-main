@@ -47,9 +47,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     DB_POOL_SIZE: int = 5
     
-    # LLM
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "mistralai/mistral-7b-instruct"
+    # LLM (Mistral official API)
+    MISTRAL_API_KEY: str = ""
+    MISTRAL_MODEL: str = "ministral-8b-2512"
     
     # Feature Flags
     ENABLE_HYBRID_SEARCH: bool = True
@@ -254,7 +254,7 @@ from src.shared.config import settings
 
 # Access configuration
 database_url = settings.DATABASE_URL
-llm_model = settings.OPENROUTER_MODEL
+llm_model = settings.MISTRAL_MODEL
 
 # Check feature flags
 if settings.ENABLE_HYBRID_SEARCH:

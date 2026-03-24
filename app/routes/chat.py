@@ -13,7 +13,7 @@ from app.database import get_db
 from app import schemas, crud
 from app.vector_search import semantic_search
 from app.services.llm_service import create_prompt
-from app.services.openrouter import call_openrouter_chat
+from src.rag_service.infrastructure.mistral import call_mistral_chat
 
 logger = logging.getLogger("fintax")
 
@@ -186,13 +186,13 @@ async def query_rag(
     answer = ""
     llm_model = None
     try:
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        model = os.getenv("OPENROUTER_MODEL", "mistralai/mistral-7b-instruct")
+        api_key = os.getenv("MISTRAL_API_KEY", "")
+        model = os.getenv("MISTRAL_MODEL", "ministral-8b-2512")
         
         if api_key:
             logger.info(f"🔑 Using LLM model: {model}")
             try:
-                result = call_openrouter_chat(prompt, api_key, model)
+                result = call_mistral_chat(prompt, api_key, model)
                 answer = result.get("content", "")
                 llm_model = result.get("model", model)
                 logger.info(f"✅ LLM response received ({len(answer)} chars)")
@@ -201,7 +201,7 @@ async def query_rag(
                 raise http_err
         else:
             answer = f"Based on documents:\n{context[:2000]}"
-            logger.warning("⚠️ OPENROUTER_API_KEY not set. Using fallback answer.")
+            logger.warning("⚠️ MISTRAL_API_KEY not set. Using fallback answer.")
     except HTTPException:
         raise
     except Exception as e:

@@ -2,7 +2,7 @@
 import logging
 from typing import Optional
 
-from src.rag_service.infrastructure.mistral import call_openrouter_chat, call_mistral_chat
+from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.shared.config import settings
 
 logger = logging.getLogger("fintax")
@@ -79,21 +79,12 @@ Current User Question:
             question=current_question
         )
         
-        # The rewrite model can be customized via REWRITE_MODEL, or default to OPENROUTER_MODEL
-        model_setting = getattr(settings, "REWRITE_MODEL", settings.OPENROUTER_MODEL)
-        model = str(model_setting) if model_setting else str(settings.OPENROUTER_MODEL)
+        # Model: REWRITE_MODEL if set, else default chat model (Mistral API id, e.g. ministral-8b-2512)
+        model_setting = getattr(settings, "REWRITE_MODEL", None) or settings.MISTRAL_MODEL
+        model = str(model_setting).strip() if model_setting else str(settings.MISTRAL_MODEL)
         
         try:
-            if settings.OPENROUTER_API_KEY:
-                response = call_openrouter_chat(
-                    prompt_text=prompt,
-                    api_key=str(settings.OPENROUTER_API_KEY),
-                    model=model,
-                    timeout=10 
-                )
-            elif settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
-                # Fallback to Mistral if OpenRouter is not configured
-                model = settings.MISTRAL_MODEL
+            if settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
                 response = call_mistral_chat(
                     prompt_text=prompt,
                     api_key=str(settings.MISTRAL_API_KEY),
@@ -101,7 +92,7 @@ Current User Question:
                     timeout=10
                 )
             else:
-                logger.warning("No LLM API keys configured for follow-up rewriting")
+                logger.warning("MISTRAL_API_KEY not configured for follow-up rewriting")
                 return current_question
             rewritten = response.get("content", "").strip()
             if rewritten:

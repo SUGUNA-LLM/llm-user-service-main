@@ -59,11 +59,9 @@ def init_app_state(app: FastAPI):
     except Exception:
         pass
 
-    # LLM config
-    app.state.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-    app.state.OPENROUTER_MODEL = os.getenv(
-        "OPENROUTER_MODEL", "openai/gpt-3.5-turbo"
-    )
+    # LLM config (Mistral official API)
+    app.state.MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")
+    app.state.MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "ministral-8b-2512")
 
 # -------------------------------------------------
 # APP LIFESPAN
@@ -303,7 +301,7 @@ def health(request: Request):
         "langchain_available": vectorstore_initialized,
         "query_expansion_available": state.QUERY_EXPANSION_AVAILABLE,
         "reranking_available": state.RERANKER_AVAILABLE,
-        "llm_configured": bool(state.OPENROUTER_API_KEY),
+        "llm_configured": bool(getattr(state, "MISTRAL_API_KEY", "")),
     }
 
 # -------------------------------------------------

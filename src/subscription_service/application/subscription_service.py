@@ -202,26 +202,49 @@ class CategoryBlockedError(Exception):
         super().__init__(payload.get("message") or "Category blocked")
 
 
-def check_category(category: str, user_subscription: str) -> None:
-    """Check if the plan allows the detected category.
+_CATEGORY_DISPLAY: dict[str, str] = {
+    "TDS": "TDS",
+    "ROC": "ROC / company filing",
+    "GST": "GST",
+    "INCOME_TAX": "Income Tax",
+    "GENERAL": "General",
+}
 
-    Raises CategoryBlockedError for blocked categories.
+
+def check_category(categories: str | list[str], user_subscription: str) -> None:
+    """Check whether the plan allows all detected categories.
+
+    Accepts either a single category string (backward-compatible) or a list
+    of category strings from multi-category detection.
     """
     plan = (user_subscription or "free").strip().lower()
     cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
-    allowed = cfg.get("categories_allowed", [])
+    categories_allowed = cfg.get("categories_allowed", [])
 
-    if allowed == "all":
+    # Enterprise (or any plan with unrestricted categories)
+    if categories_allowed == "all":
         return
 
-    cat = (category or "GENERAL").strip().upper()
-    allowed_list = [str(x).strip().upper() for x in allowed] if isinstance(allowed, list) else []
+    # Normalise input to category list while preserving backward compatibility.
+    if isinstance(categories, str):
+        cats = [categories.strip().upper()] if categories.strip() else ["GENERAL"]
+    else:
+        cats = [str(c).strip().upper() for c in categories] if categories else ["GENERAL"]
 
-    if cat not in allowed_list:
-        msg = "TDS questions require Pro plan." if cat == "TDS" else "ROC questions require Pro plan."
+    if isinstance(categories_allowed, list):
+        allowed_list = [str(x).strip().upper() for x in categories_allowed]
+    else:
+        # Unknown config shape: default to conservative allow-list.
+        allowed_list = ["GENERAL"]
+
+    blocked = [c for c in cats if c not in allowed_list]
+    if blocked:
+        blocked_display = [_CATEGORY_DISPLAY.get(c, c) for c in blocked]
+        blocked_str = " and ".join(blocked_display)
+        msg = f"{blocked_str} questions are available on the Pro plan and above. Please upgrade to continue."
         payload = {
             "error": "category_blocked",
-            "category": cat,
+            "blocked_categories": blocked,
             "plan": plan,
             "message": msg,
             "upgrade_url": "/pricing",

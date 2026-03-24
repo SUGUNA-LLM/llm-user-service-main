@@ -53,7 +53,7 @@ def detect_category(question: str) -> str:
 
     # ── INCOME TAX ────────────────────────────────────────────────────────────
     income_tax_keywords = [
-        "income tax", "itr", "itr-1", "itr-2", "itr-3", "itr-4",
+        "income tax", "incometax" "itr", "itr-1", "itr-2", "itr-3", "itr-4",
         "tax rebate", "tax return", "tax filing", "tax refund",
         "tax slab", "tax deduction", "tax exemption", "tax saving",
         "80c", "80d", "80g", "80gg", "80e", "80ee", "80tta", "80ttb",

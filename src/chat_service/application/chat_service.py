@@ -91,6 +91,11 @@ class ChatService:
         """
         start_time = time.time()
         question = payload.get_question_text()
+        llm_question_override = None
+        if isinstance(payload.query_metadata, dict):
+            llm_question_override = payload.query_metadata.get("llm_question_override")
+        if isinstance(llm_question_override, str) and llm_question_override.strip():
+            question = llm_question_override.strip()
         
         if not question:
             raise HTTPException(status_code=400, detail="Missing question text")
@@ -120,11 +125,13 @@ class ChatService:
         payload.category = _detect_category_safe(question)
 
         # Structured query_metadata for analytics, evaluation, debugging (no new tables)
+        existing_metadata = payload.query_metadata if isinstance(payload.query_metadata, dict) else {}
         payload.query_metadata = {
             "language": (payload.language or "english").strip() or "english",
             "category": payload.category or "GENERAL",
             "query_length": len(question or ""),
             "timestamp": datetime.utcnow().isoformat() + "Z",
+            **existing_metadata,
         }
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
@@ -401,10 +408,18 @@ class ChatService:
                 if reranker_type:
                     try:
                         r_type = RerankerType(reranker_type.lower())
-                    except:
+                    except Exception:
                         pass
                 
-                valid_chunks = service.rerank(query, valid_chunks, limit, r_type)
+                # Align with retrieval: search_limit = limit * 2 when reranking is on
+                initial_limit = min(len(valid_chunks), max(limit * 2, 20))
+                valid_chunks = service.rerank(
+                    query,
+                    valid_chunks,
+                    top_k=limit,
+                    initial_limit=initial_limit,
+                    reranker_type=r_type,
+                )
             except Exception as e:
                 logger.warning(f"Reranking failed: {e}")
                 valid_chunks = valid_chunks[:limit]
