@@ -1787,6 +1787,7 @@
                 setPlanBadge(st.plan);
                 updateSidebarUsage(st);
                 setCategoryLocks(st.plan);
+                syncUpgradeCtaVisibility();
                 clearBanners();
 
                 const reqLim = Number(st.req_limit_day || 0);
@@ -2417,9 +2418,14 @@
                     const isEdited = !!(m.query_metadata && m.query_metadata.edited);
                     const category = (m.category || 'GENERAL');
                     const opts = { queryId: m.query_id, responseId: m.response_id, isEdited, category };
+                    const access = (m.query_metadata && m.query_metadata.access_control && typeof m.query_metadata.access_control === 'object')
+                        ? m.query_metadata.access_control
+                        : {};
+                    const blockedCats = Array.isArray(access.blocked_categories) ? access.blocked_categories : [];
+                    const forceUpgradeCta = blockedCats.length > 0 && String(currentPlanName || "free").toLowerCase() === "free";
                     addMessage('user', m.query_text || '', [], null, 'no_react', opts);
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
-                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
+                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, { ...opts, forceUpgradeCta });
                 });
 
                 // Restored session with messages → hide toggle (ChatGPT-style)
@@ -2857,7 +2863,9 @@
             const bodyContent = (options && options.rawHtml)
                 ? String(content || '')
                 : formatMessageContent(content);
-            const upgradeCtaHtml = (role === 'assistant') ? buildUpgradeCtaForBlockedMessage(content) : '';
+            const upgradeCtaHtml = (role === 'assistant')
+                ? buildUpgradeCtaForBlockedMessage(content, !!(options && options.forceUpgradeCta))
+                : '';
 
             // Category badge for user messages
             let categoryBadge = '';
@@ -2913,23 +2921,39 @@
             });
         }
 
-        function buildUpgradeCtaForBlockedMessage(text) {
+        function buildUpgradeCtaForBlockedMessage(text, forceShow = false) {
+            if (String(currentPlanName || "free").toLowerCase() !== "free") return "";
             const raw = String(text || "");
-            if (!raw) return "";
+            if (!raw && !forceShow) return "";
             const normalized = raw.toLowerCase();
             const isRestrictedTopicMsg =
                 (/\[[a-z_ ,]+\]/i.test(raw) && normalized.includes("available in pro plan"))
                 || normalized.includes("please upgrade to continue")
                 || normalized.includes("this content is locked")
                 || normalized.includes("upgrade to pro to access this feature");
-            if (!isRestrictedTopicMsg) return "";
+            if (!forceShow && !isRestrictedTopicMsg) return "";
             return `
-              <div style="margin-top:12px;">
-                <a href="/pricing" style="display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">
+              <div data-upgrade-cta-wrap="1" style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.25);">
+                <div data-upgrade-cta-msg="1" style="color:#9ca3af;font-size:14px;line-height:1.5;margin-bottom:10px;">
+                  This content is locked. Upgrade to Pro to access this feature.
+                </div>
+                <a data-upgrade-cta="1" href="/pricing" style="display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">
                   Upgrade to Pro →
                 </a>
               </div>
             `;
+        }
+
+        function syncUpgradeCtaVisibility() {
+            const isFree = String(currentPlanName || "free").toLowerCase() === "free";
+            document.querySelectorAll('[data-upgrade-cta-wrap="1"]').forEach((wrap) => {
+                wrap.style.display = isFree ? "block" : "none";
+            });
+            document.querySelectorAll('a[data-upgrade-cta="1"]').forEach((el) => {
+                if (!el.closest('[data-upgrade-cta-wrap="1"]')) {
+                    el.style.display = isFree ? "inline-block" : "none";
+                }
+            });
         }
 
         function formatMessageContent(text) {
@@ -3243,7 +3267,10 @@
                 }
 
                 // Add assistant message with query_id/response_id for regenerate + copy controls
-                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
+                const ac = (data && data.access_control && typeof data.access_control === 'object') ? data.access_control : {};
+                const blockedCats = Array.isArray(ac.blocked_categories) ? ac.blocked_categories : [];
+                const forceUpgradeCta = blockedCats.length > 0 && String(currentPlanName || "free").toLowerCase() === "free";
+                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id, forceUpgradeCta });
                 // Patch the user message we added earlier (no query_id yet) with ids and controls
                 patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null);
 

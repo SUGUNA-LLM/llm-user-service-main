@@ -206,6 +206,12 @@ def _detect_all_categories_safe(question: str) -> list[str]:
             found.append("GST")
         if ("income tax" in q) or ("itr" in q) or ("tax rebate" in q):
             found.append("INCOME_TAX")
+        # Heuristic parity with subscription dependency detector.
+        if "INCOME_TAX" not in found:
+            has_income_hint = ("incometax" in q) or ("income-tax" in q) or ("income" in q)
+            has_tax_context = any(k in q for k in ("tax", "itr", "gst", "tds", "roc"))
+            if has_income_hint and has_tax_context:
+                found.append("INCOME_TAX")
         return found or ["GENERAL"]
 
 
@@ -298,6 +304,19 @@ def _build_access_controlled_answer(base_answer: str, access: dict) -> str:
     return "\n\n".join(parts)
 
 
+def _build_llm_question_override(question: str, access: dict) -> str:
+    """Constrain generation to allowed topics for mixed-topic free-plan queries."""
+    if not access.get("mixed"):
+        return question
+    allowed = [str(x).upper() for x in (access.get("allowed_detected") or [])]
+    blocked = [str(x).upper() for x in (access.get("blocked_categories") or [])]
+    return (
+        f"{question}\n\n"
+        f"Answer ONLY about these allowed topics: {', '.join(allowed)}. "
+        f"Do NOT explain restricted topics: {', '.join(blocked)}."
+    )
+
+
 # Authenticated email is used as user_id app-wide (DB, sessions). Injected via get_current_user_email.
 
 # Initialize embedding model (shared across requests)
@@ -363,6 +382,7 @@ async def chat(
                 "session_id": payload.get("session_id"),
                 "category": (access.get("detected_categories") or ["GENERAL"])[0],
                 "tokens_used": 0,
+                "access_control": access,
             }
 
         # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
@@ -473,6 +493,7 @@ async def chat(
             "category": result.get("category"),
             # Pass through usage fields for UI if needed
             "tokens_used": result.get("tokens_used", 0),
+            "access_control": access,
         }
 
     except HTTPException:
@@ -702,7 +723,41 @@ async def chat_edit(
         raise HTTPException(status_code=400, detail="Query has no session")
     # 2. Mark all messages after this query in session as hidden (no physical delete)
     service.hide_future_messages(session_id, data.query_id, current_user_id)
-    # 3. Regenerate answer for edited query; update existing query_responses row
+    # 3. Enforce limits + category/language for edited question
+    lim = _enforce_limits_or_429(db, current_user_id)
+    access = _enforce_category_and_language_or_403(
+        question=data.new_text.strip(),
+        plan=str(lim.get("plan") or "free"),
+        cfg=dict(lim.get("cfg") or {}),
+    )
+
+    # 4a. Fully restricted: persist locked message directly
+    if access.get("all_restricted"):
+        response_row = crud.get_response_by_query_id(db, data.query_id)
+        if not response_row:
+            raise HTTPException(status_code=404, detail="Response not found for this query")
+        locked_answer = _build_blocked_only_message()
+        crud.update_response_content(
+            db,
+            response_id=response_row.id,
+            response_text=locked_answer,
+            tags=["access_control_blocked"],
+            language_response={},
+        )
+        row_after = crud.get_query_by_id(db, data.query_id)
+        new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
+        return {
+            "status": "success",
+            "answer": locked_answer,
+            "query_text": data.new_text.strip(),
+            "query_id": data.query_id,
+            "response_id": response_row.id,
+            "edited": True,
+            "category": new_category,
+            "access_control": access,
+        }
+
+    # 4b. Allowed/mixed: regenerate with allowed-topic override
     result = await service.regenerate_response(
         data.query_id,
         reranking_enabled=reranking_enabled,
@@ -710,7 +765,20 @@ async def chat_edit(
         limit=limit,
         hybrid_retrieval_enabled=hybrid_retrieval_enabled,
         query_expansion_enabled=True,
+        question_override=_build_llm_question_override(data.new_text.strip(), access),
     )
+    if access.get("mixed"):
+        result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
+        # persist mixed formatted answer so reload shows same safe output
+        response_row = crud.get_response_by_query_id(db, data.query_id)
+        if response_row:
+            crud.update_response_content(
+                db,
+                response_id=response_row.id,
+                response_text=result["answer"],
+                tags=result.get("tags"),
+                language_response=result.get("language_response"),
+            )
     # Category is always recomputed from new question text in update_query_text_and_metadata (not reused).
     row_after = crud.get_query_by_id(db, data.query_id)
     new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
@@ -722,6 +790,7 @@ async def chat_edit(
         "response_id": result["response_id"],
         "edited": True,
         "category": new_category,
+        "access_control": access,
     }
 
 
@@ -748,6 +817,34 @@ async def chat_regenerate(
     session = crud.get_chat_session_by_session_id(db, query_row.session_id or "")
     if not session or session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only regenerate your own messages")
+    lim = _enforce_limits_or_429(db, current_user_id)
+    raw_question = (query_row.query_text or "").strip()
+    access = _enforce_category_and_language_or_403(
+        question=raw_question,
+        plan=str(lim.get("plan") or "free"),
+        cfg=dict(lim.get("cfg") or {}),
+    )
+
+    if access.get("all_restricted"):
+        response_row = crud.get_response_by_query_id(db, data.query_id)
+        if not response_row:
+            raise HTTPException(status_code=404, detail="Response not found for this query")
+        locked_answer = _build_blocked_only_message()
+        crud.update_response_content(
+            db,
+            response_id=response_row.id,
+            response_text=locked_answer,
+            tags=["access_control_blocked"],
+            language_response={},
+        )
+        return {
+            "status": "success",
+            "answer": locked_answer,
+            "query_id": data.query_id,
+            "response_id": response_row.id,
+            "access_control": access,
+        }
+
     service = ChatService(db, embedding_model)
     result = await service.regenerate_response(
         data.query_id,
@@ -756,12 +853,25 @@ async def chat_regenerate(
         limit=limit,
         hybrid_retrieval_enabled=hybrid_retrieval_enabled,
         query_expansion_enabled=True,
+        question_override=_build_llm_question_override(raw_question, access),
     )
+    if access.get("mixed"):
+        result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
+        response_row = crud.get_response_by_query_id(db, data.query_id)
+        if response_row:
+            crud.update_response_content(
+                db,
+                response_id=response_row.id,
+                response_text=result["answer"],
+                tags=result.get("tags"),
+                language_response=result.get("language_response"),
+            )
     return {
         "status": "success",
         "answer": result["answer"],
         "query_id": result["query_id"],
         "response_id": result["response_id"],
+        "access_control": access,
     }
 
 

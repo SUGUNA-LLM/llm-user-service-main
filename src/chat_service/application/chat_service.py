@@ -691,6 +691,7 @@ class ChatService:
         hybrid_retrieval_enabled: bool = True,
         query_expansion_enabled: bool = True,
         expansion_strategy: Optional[str] = None,
+        question_override: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Fetch updated query, run retrieval pipeline, generate new answer, update existing
@@ -702,7 +703,7 @@ class ChatService:
         response_row = crud.get_response_by_query_id(self.db, query_id)
         if not response_row:
             raise HTTPException(status_code=404, detail="Response not found for this query")
-        question = query_row.query_text or ""
+        question = (question_override or query_row.query_text or "").strip()
         if not question:
             raise HTTPException(status_code=400, detail="Query has no text")
         start_time = time.time()

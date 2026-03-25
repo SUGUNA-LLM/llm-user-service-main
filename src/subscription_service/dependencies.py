@@ -116,6 +116,16 @@ def detect_all_categories(question: str) -> list[str]:
     """Return all tax categories found in the input question."""
     q = question or ""
     found = [cat for cat in _CATEGORY_PRECEDENCE if _CATEGORY_PATTERNS[cat].search(q)]
+
+    # Heuristic: treat "income"/"incometax" as Income Tax in tax-context questions.
+    # This fixes mixed prompts like "income and roc" while avoiding generic non-tax usage.
+    ql = q.lower()
+    if "INCOME_TAX" not in found:
+        has_income_hint = ("incometax" in ql) or ("income-tax" in ql) or bool(re.search(r"\bincome\b", ql))
+        has_tax_context = any(k in ql for k in ("tax", "itr", "gst", "tds", "roc"))
+        if has_income_hint and has_tax_context:
+            found.append("INCOME_TAX")
+
     return found if found else ["GENERAL"]
 
 
