@@ -213,7 +213,7 @@ class ChatService:
                 }
 
             # ✅ STEP 3 — RERANKING (ADD THIS)
-            from src.reranking_service import get_reranking_service
+            from src.rag_service.infrastructure.reranking_service import get_reranking_service
 
             reranker = get_reranking_service()
             chunks = reranker.rerank(
