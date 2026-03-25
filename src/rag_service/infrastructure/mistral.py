@@ -33,8 +33,8 @@ MODEL_MAX_OUTPUT_TOKENS = 16_000
 # production budget to avoid latency/cost spikes and truncation edge cases.
 MAX_MODEL_TOKENS = 32_000
 SAFETY_BUFFER = 500
-MIN_OUTPUT_TOKENS = 1_024
-MAX_OUTPUT_TOKENS = 8_192
+MIN_OUTPUT_TOKENS = 300
+MAX_OUTPUT_TOKENS = 1500
 
 # ── RAG CHUNKING SAFETY (guard rails; prompt builders may exceed) ─────────────
 MAX_CONTEXT_CHARS = 60_000
@@ -90,14 +90,14 @@ def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int =
         "Content-Type": "application/json",
         # Official Mistral API doesn't require HTTP-Referer / X-Title
     }
-
-    # Detect language from prompt to add system message if needed
-    question_lang = detect_language(prompt_text)
     
     # Parse prompt to extract system role and user content for better chat model integration
     messages = []
     system_content = None
     user_content = prompt_text
+
+    #now detect the language 
+    question_lang = detect_language(user_content)
     
     # Check if prompt contains SYSTEM ROLE section (from enterprise prompt template)
     if "SYSTEM ROLE:" in prompt_text:
@@ -151,7 +151,7 @@ def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int =
 
             # Enterprise safety: cap very large context blocks (prevents runaway prompts)
             if context_section and len(context_section) > MAX_CONTEXT_CHARS:
-                context_section = context_section[:MAX_CONTEXT_CHARS]
+                context_section = context_section[:MAX_CONTEXT_CHARS].rsplit("\n", 1)[0]
                 logger.debug("🧱 Context capped to %d chars", MAX_CONTEXT_CHARS)
             
             # Extract user question
@@ -212,18 +212,18 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     
     # Dynamic max token control: keep a stable production budget.
     # KEY FIX: compute with MAX_MODEL_TOKENS=32,000 so available_tokens doesn't collapse to near-zero.
-    approx_prompt_tokens = len(prompt_text) // 4
+    approx_prompt_tokens = len(user_content + (system_content or "")) // 4
     available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
-    max_tokens = max(
-        MIN_OUTPUT_TOKENS,
-        min(MAX_OUTPUT_TOKENS, available_tokens, MODEL_MAX_OUTPUT_TOKENS),
-    )
-    if max_tokens <= 0:
-        max_tokens = MIN_OUTPUT_TOKENS
-    logger.debug(
-        "🔢 Token budget: prompt_chars=%d approx_tokens=%d available=%d max_tokens=%d",
-        len(prompt_text), approx_prompt_tokens, available_tokens, max_tokens
-    )
+
+    # ✅ FIXED TOKEN LOGIC
+    max_tokens = min(MAX_OUTPUT_TOKENS, available_tokens)
+
+    if max_tokens < 100:
+        max_tokens = 100  # minimum safe output
+        logger.debug(
+            "🔢 Token budget: prompt_chars=%d approx_tokens=%d available=%d max_tokens=%d",
+            len(prompt_text), approx_prompt_tokens, available_tokens, max_tokens
+        )
  
     data = {
         "model": model,

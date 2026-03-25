@@ -1,3 +1,4 @@
+import logging
 from collections import Counter
 from typing import Optional
 
@@ -5,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from src.db_service import models
 from src.category_service.application.category_service import normalize_category, ChatCategory
+
+logger = logging.getLogger("fintax")
 
 
 def calculate_session_badge(db: Session, session_id: str) -> str:
@@ -45,9 +48,11 @@ def calculate_session_badge(db: Session, session_id: str) -> str:
             normalize_category(detect_category(q.query_text or ""))
             for q in queries
         ]
-    except Exception:
-        # Fallback: trust stored categories if detection import fails.
+    except Exception as e:
+        # FIX: Log the actual error so it's not silently swallowed
+        logger.warning(f"detect_category failed, falling back to stored categories: {e}")
         normalized_categories = [normalize_category(q.category) for q in queries]
+
     counts = Counter(normalized_categories)
 
     if not counts:
@@ -90,4 +95,3 @@ def get_session_category_counts_sql() -> str:
         "WHERE session_id = :session_id "
         "GROUP BY norm_category"
     )
-

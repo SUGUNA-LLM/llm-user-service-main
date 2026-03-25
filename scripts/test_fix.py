@@ -26,13 +26,16 @@ async def test():
     
     TEST_QUERIES = [
         "what is GST",
-        "what is 2017 act",
+        "types",
+        "explain more",
+        "eligibility",
         "who is bhaaskar",
-        "what do you have",
-        "what is the GST on moon exploration?"
+        "tell me about him",
+        "what is the input tax credit",
+        "conditions for it"
     ]
     
-    with open("scripts/verified_results.txt", "w", encoding="utf-8") as f:
+    with open("scripts/final_verified_results.txt", "w", encoding="utf-8") as f:
         for q in TEST_QUERIES:
             f.write(f"\n>>> TESTING QUERY: {q}\n")
             payload = schemas.QueryCreate(
@@ -55,6 +58,7 @@ async def test():
                 f.write(f"CONTEXT PREVIEW: {context_str[:500]}...\n")
                 
                 result = await service.process_chat(payload, hybrid_retrieval_enabled=True)
+                f.write(f"REWRITTEN QUERY: {result.get('rewritten_query', 'N/A')}\n")
                 f.write(f"SUCCESS: {result['answer']}\n")
             except Exception as e:
                 f.write(f"FAILED: {e}\n")

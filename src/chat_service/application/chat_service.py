@@ -17,10 +17,10 @@ from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
-    build_prompt_from_template,
-    get_rag_template_ids_note
+    build_prompt_from_template
 )
 from src.followup_service.infrastructure.history_repository import HistoryRepository
+from src.rag_service.application.query_rewriter import get_query_rewriter
 from src.rag_service.domain.intent_classifier import IntentClassifier
 
 logger = logging.getLogger("fintax")
@@ -61,11 +61,11 @@ def _is_truncation_suspected(text: str) -> bool:
     if not text:
         return False
     stripped = text.strip()
-    
+
     # Do not treat explicit knowledge base rejections as truncations
     if "The provided knowledge base does not contain the answer" in stripped:
         return False
-        
+
     if stripped.endswith("Applies") or stripped.endswith("|"):
         return True
     if len(stripped.split()) < 50:
@@ -75,7 +75,8 @@ def _is_truncation_suspected(text: str) -> bool:
 
 def clean_markdown_formatting(text: str) -> str:
     """Removes basic markdown formatting for a cleaner response."""
-    if not text: return ""
+    if not text:
+        return ""
     return text.replace("**", "").replace("__", "").strip()
 
 
@@ -86,15 +87,16 @@ def highlight_answer_with_keywords(text: str, keywords: list) -> str:
 
 def is_high_quality_content(text: str) -> bool:
     """Filters out noisy, low-quality, or meta-data heavy chunks."""
-    if not text: return False
+    if not text:
+        return False
     text_lower = text.lower()
 
     return (
         len(text) > 100 and                     # avoid very short noise
-        not text.isupper() and                 # avoid OCR blocks
-        "form gst" not in text_lower and       # remove form-related text
-        "section" not in text_lower and        # avoid raw legal clauses
-        "preface" not in text_lower and        # avoid book metadata
+        not text.isupper() and                   # avoid OCR blocks
+        "form gst" not in text_lower and         # remove form-related text
+        "section" not in text_lower and          # avoid raw legal clauses
+        "preface" not in text_lower and          # avoid book metadata
         any(keyword in text_lower for keyword in ["gst", "tax", "bhaaskar"])
     )
 
@@ -112,10 +114,12 @@ def score_document(text: str) -> int:
 
     return score
 
+
 def normalize_query(query: str) -> str:
     query = query.lower()
     query = re.sub(r'[^a-z0-9\s]', '', query)
     return query.strip()
+
 
 def extract_keywords(query: str) -> str:
     stop_words = {"what", "is", "the", "do", "you", "have", "about", "tell"}
@@ -128,6 +132,8 @@ class ChatService:
     def __init__(self, db: Session, embedding_model=None):
         self.db = db
         self.embedding_model = embedding_model
+        if embedding_model is None:
+            logger.warning("ChatService initialised without an embedding model — vector search will be skipped.")
 
     async def process_chat(
         self,
@@ -141,7 +147,7 @@ class ChatService:
     ) -> Dict[str, Any]:
         start_time = time.time()
         question = payload.get_question_text()
-        
+
         if not question:
             raise HTTPException(status_code=400, detail="Missing question text")
 
@@ -156,14 +162,10 @@ class ChatService:
         intent = IntentClassifier.classify(question)
         last_query = chat_history_list[-1]["content"] if chat_history_list else None
 
-        def rewrite_query(query: str, intent: str, last_query: str = None) -> str:
-            if intent == "FOLLOW_UP" and last_query:
-                return last_query
-            return query
-            
-        rewritten_question = rewrite_query(question, intent, last_query)
-        retrieval_query = rewritten_question
-        
+        rewriter = get_query_rewriter()
+        rewritten_question = rewriter.rewrite(question, chat_history_list)
+        search_queries = [question, rewritten_question]
+
         payload.category = _detect_category_safe(question)
 
         payload.query_metadata = {
@@ -178,7 +180,7 @@ class ChatService:
         chunks: List[Dict[str, Any]] = []
         important_words: List[str] = []
         answer_data: Optional[Dict[str, Any]] = None
-        
+
         try:
             expanded_query, important_words = self._expand_query(
                 rewritten_question,
@@ -188,16 +190,41 @@ class ChatService:
 
             chunks = await self._retrieve_documents(
                 question,
-                retrieval_query,
+                rewritten_question,
                 limit,
                 reranking_enabled,
                 hybrid_retrieval_enabled,
                 intent=intent
             )
+            # ✅ STEP 2 — HANDLE NO_CONTEXT
+            if chunks and chunks[0].get("doc", {}).get("content") == "NO_CONTEXT":
+                return {
+                    "answer": "No relevant information found in the knowledge base.",
+                    "reply": "No relevant information found in the knowledge base.",
+                    "important_words": [],
+                    "language_response": {},
+                    "tags": [],
+                    "query_id": query_row.id,
+                    "response_id": None,
+                    "message_id": None,
+                    "session_id": payload.session_id,
+                    "category": payload.category,
+                    "rewritten_query": rewritten_question,
+                }
+
+            # ✅ STEP 3 — RERANKING (ADD THIS)
+            from src.reranking_service import get_reranking_service
+
+            reranker = get_reranking_service()
+            chunks = reranker.rerank(
+                query=rewritten_question,
+                chunks=chunks[:20],   # performance limit
+                top_k=limit
+            )
 
             chunks = self._prepare_content(
                 chunks,
-                retrieval_query,
+                rewritten_question,
                 limit,
                 reranking_enabled,
                 reranker_type,
@@ -227,13 +254,25 @@ class ChatService:
             }
 
         if answer_data is None:
-            answer_data = {"answer": "System temporary issue. Please try again.", "usage": {}, "model": None, "tags": [], "language_response": {}}
+            answer_data = {
+                "answer": "System temporary issue. Please try again.",
+                "usage": {},
+                "model": None,
+                "tags": [],
+                "language_response": {},
+            }
 
-        response_row = self._save_response(query_row, answer_data, chunks, start_time, retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense")
+        response_row = self._save_response(
+            query_row, answer_data, chunks, start_time,
+            retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense"
+        )
 
         chat_message = None
         try:
-            chat_message = self._create_chat_message(payload.session_id, query_row.id, response_row.id, answer_data.get("tags"), payload.user_id)
+            chat_message = self._create_chat_message(
+                payload.session_id, query_row.id, response_row.id,
+                answer_data.get("tags"), payload.user_id
+            )
         except Exception as e:
             logger.warning(f"ChatMessage creation failed: {e}")
 
@@ -248,6 +287,7 @@ class ChatService:
             "message_id": chat_message.id if chat_message else None,
             "session_id": payload.session_id,
             "category": payload.category,
+            "rewritten_query": rewritten_question,
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
@@ -304,10 +344,10 @@ class ChatService:
             return query, []
 
     async def _retrieve_documents(
-        self, 
-        original_query: str, 
-        search_query: str, 
-        limit: int, 
+        self,
+        original_query: str,
+        search_query: str,
+        limit: int,
         reranking_enabled: bool,
         hybrid_retrieval_enabled: bool,
         intent: str = "GENERAL"
@@ -318,63 +358,107 @@ class ChatService:
         - Vector Weight: 0.3
         """
         # 1. Normalize Query for FTS
-        clean_search_query = normalize_query(search_query) 
-        search_term = extract_keywords(clean_search_query) or clean_search_query
+        search_terms = []
+
+        for q in [original_query, search_query]:
+            clean_q = normalize_query(q)
+            if clean_q:
+                search_terms.append(clean_q)
+
+        search_terms = list(set(search_terms))
         search_limit = limit * 2 if reranking_enabled else limit
 
         print(f"[QUERY DEBUG] Original: {original_query}")
-        print(f"[QUERY DEBUG] Search Term: {search_term}")
+        print(f"[QUERY DEBUG] Queries: {search_terms}")
 
         # 2. Generate Query Embedding
         query_embedding = None
         if self.embedding_model:
             try:
-                query_embedding = self.embedding_model.encode(search_term).tolist()
+                query_embedding = self.embedding_model.encode(search_query).tolist()
             except Exception as e:
                 logger.error(f"Embedding generation failed: {e}")
 
         combined_results = {}
         tables = ["docs_chunks", "book_chunks"]
-        
-        # 3. Hybrid Search Execution
-        for table in tables:
-            try:
-                # --- STAGE A: FTS Search (Keyword - 0.7) ---
-                stmt_fts = text(f"""
-                    SELECT id, chunk_text as content, 
-                           ts_rank(fts_vector, plainto_tsquery('english', :k)) as score
+
+        if not hybrid_retrieval_enabled:
+            logger.info("Vector-only mode")
+
+            if not query_embedding:
+                return []
+
+            combined_results = {}
+
+            for table in tables:
+                stmt_vec = text(f"""
+                    SELECT id, chunk_text as content,
+                           (1 / (1 + (embedding <=> CAST(:e AS vector)))) as score
                     FROM {table}
-                    WHERE fts_vector @@ plainto_tsquery('english', :k)
-                    ORDER BY score DESC
+                    WHERE embedding IS NOT NULL
+                    ORDER BY embedding <=> CAST(:e AS vector)
                     LIMIT :limit
                 """)
-                fts_rows = self.db.execute(stmt_fts, {"k": search_term, "limit": search_limit}).fetchall()
-                
-                for r in fts_rows:
-                    doc_id = f"{table}_{r.id}"
-                    combined_results[doc_id] = {
+
+                vec_rows = self.db.execute(stmt_vec, {"e": query_embedding, "limit": limit}).fetchall()
+
+                for r in vec_rows:
+                    combined_results[f"{table}_{r.id}"] = {
                         "text": r.content,
-                        "score": float(r.score or 0) * 0.7,
+                        "score": float(r.score or 0),
                         "id": r.id,
                         "source": table
                     }
 
-                # --- STAGE B: Vector Search (Semantic - 0.3) ---
+            return sorted(combined_results.values(), key=lambda d: d["score"], reverse=True)[:limit]
+
+        for table in tables:
+            try:
+                # --- FTS (0.7) ---
+                for term in search_terms:
+                    stmt_fts = text(f"""
+                        SELECT id, chunk_text as content,
+                               ts_rank(fts_vector, websearch_to_tsquery('english', :k)) as score
+                        FROM {table}
+                        WHERE fts_vector @@ websearch_to_tsquery('english', :k)
+                        ORDER BY score DESC
+                        LIMIT :limit
+                    """)
+
+                    fts_rows = self.db.execute(
+                        stmt_fts,
+                        {"k": term, "limit": search_limit}
+                    ).fetchall()
+
+                    for r in fts_rows:
+                        doc_id = f"{table}_{r.id}"
+                        combined_results[doc_id] = {
+                            "text": r.content,
+                            "score": float(r.score or 0) * 0.7,
+                            "id": r.id,
+                            "source": table
+                        }
+
+                # --- VECTOR (0.3) ---
                 if query_embedding:
-                    # FIX: Explicitly CAST numeric[] to vector for pgvector compatibility
                     stmt_vec = text(f"""
                         SELECT id, chunk_text as content,
-                               1 - (embedding <=> CAST(:e AS vector)) as score
+                               (1 / (1 + (embedding <=> CAST(:e AS vector)))) as score
                         FROM {table}
                         WHERE embedding IS NOT NULL
                         ORDER BY embedding <=> CAST(:e AS vector)
                         LIMIT :limit
                     """)
-                    vec_rows = self.db.execute(stmt_vec, {"e": query_embedding, "limit": search_limit}).fetchall()
-                    
+
+                    vec_rows = self.db.execute(
+                        stmt_vec,
+                        {"e": query_embedding, "limit": search_limit}
+                    ).fetchall()
+
                     for r in vec_rows:
                         doc_id = f"{table}_{r.id}"
                         v_score = float(r.score or 0) * 0.3
+
                         if doc_id in combined_results:
                             combined_results[doc_id]["score"] += v_score
                         else:
@@ -384,59 +468,60 @@ class ChatService:
                                 "id": r.id,
                                 "source": table
                             }
+
             except Exception as e:
                 logger.error(f"Hybrid search failed for {table}: {e}")
-                self.db.rollback() # MANDATORY: Prevent transaction abort cascade
+                self.db.rollback()
 
         # 4. Fallback if result-less
         final_chunks = list(combined_results.values())
         if not final_chunks:
             logger.info("Hybrid search yielded 0 results, attempting FTS fallback...")
-            # Simple FTS-only fallback should be safe since it's already tried above,
-            # but this block ensures we don't return early if one of the tables failed.
-            pass
 
         print(f"[RETRIEVAL DEBUG] Candidates: {len(final_chunks)}")
 
         # 5. Filter and Rank
         filtered_docs = sorted(
             final_chunks,
-            key=lambda d: (score_document(d.get("text", "")), d.get("score", 0)),
+            key=lambda d: d.get("score", 0),
             reverse=True
         )
-        filtered_docs = filtered_docs[:3]
 
-        if reranking_enabled and filtered_docs:
-            try:
-                from src.rag_service.infrastructure.reranking_service import get_reranking_service
-                reranker = get_reranking_service()
-                if reranker.is_available():
-                    filtered_docs = reranker.rerank(original_query, filtered_docs, top_k=limit)
-            except Exception as e:
-                logger.error(f"Reranking failed: {e}")
+        filtered_docs = filtered_docs[:limit * 3]
 
-        logger.info(f"[RETRIEVAL] Hybrid query '{search_term}' -> Candidates: {len(final_chunks)}, Filtered: {len(filtered_docs)}")
         return filtered_docs
+
 
     def _prepare_content(self, chunks: List[Dict], query: str, limit: int, reranking_enabled: bool, reranker_type: Optional[str]) -> List[Dict]:
         return chunks[:limit]
 
     def _build_context(self, chunks: List[Dict]) -> str:
-        if not chunks: return "No specific context available."
+        if not chunks:
+            return "No specific context available."
         context_parts = []
         for idx, c in enumerate(chunks[:MAX_CHUNKS_FOR_CONTEXT]):
-            text = (c.get("text") or "").strip()
-            if not text: continue
-            if len(text) > MAX_CHUNK_CHARS: text = text[:MAX_CHUNK_CHARS]
-            context_parts.append(f"[Source: {c.get('source', 'unknown')}]\n{text}\n\n")
+            text_val = (c.get("text") or "").strip()
+            if not text_val:
+                continue
+            if len(text_val) > MAX_CHUNK_CHARS:
+                text_val = text_val[:MAX_CHUNK_CHARS]
+            context_parts.append(f"[Source: {c.get('source', 'unknown')}]\n{text_val}\n\n")
         return "".join(context_parts)
 
-    async def _generate_answer(self, query: str, context: str, chunks, important_words, chat_history="", original_query="", llm_category="GENERAL") -> Dict[str, Any]:
+    async def _generate_answer(
+        self,
+        query: str,
+        context: str,
+        chunks,
+        important_words,
+        chat_history="",
+        original_query="",
+        llm_category="GENERAL"
+    ) -> Dict[str, Any]:
         template_id, params = detect_template_from_question(query)
-        # FIX: Align with template expectations (gst_expert expects retrieved_chunks)
         params.update({
             "retrieved_context": context,
-            "retrieved_chunks": context,  # ADDED for gst_expert
+            "retrieved_chunks": context,
             "user_query": query,
             "chat_history": chat_history,
             "original_query": original_query,
@@ -453,8 +538,16 @@ class ChatService:
                 logger.error(f"LLM failed: {e}")
                 answer = f"Fallback context:\n{context[:500]}"
         else:
-             answer = f"Fallback context:\n{context[:500]}"
-        return {"answer": answer, "usage": {}, "model": llm_model}
+            answer = f"Fallback context:\n{context[:500]}"
+
+        # FIX: Always return tags and language_response so callers never get KeyError
+        return {
+            "answer": answer,
+            "usage": {},
+            "model": llm_model,
+            "tags": [],
+            "language_response": {},
+        }
 
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method="dense"):
         retrieved_context_ids = [str(c.get("id")) for c in chunks if c.get("id")]
@@ -472,24 +565,52 @@ class ChatService:
         return crud.create_response(self.db, response_create)
 
     def _create_chat_message(self, session_id, query_id, response_id, tags, user_id=None):
-        if not user_id: return None
-        return crud.create_chat_message(self.db, schemas.ChatMessageCreate(session_id=session_id, query_id=query_id, response_id=response_id, tags=tags))
+        if not user_id:
+            return None
+        return crud.create_chat_message(
+            self.db,
+            schemas.ChatMessageCreate(
+                session_id=session_id,
+                query_id=query_id,
+                response_id=response_id,
+                tags=tags
+            )
+        )
 
     def _record_failure(self, query, start_time, error, session_id):
-        monitoring.record_request(query_text=query, latency_ms=int((time.time()-start_time)*1000), success=False, error=str(error), session_id=session_id)
+        monitoring.record_request(
+            query_text=query,
+            latency_ms=int((time.time() - start_time) * 1000),
+            success=False,
+            error=str(error),
+            session_id=session_id
+        )
 
     async def regenerate_response(self, query_id: int, **kwargs) -> Dict[str, Any]:
         query_row = crud.get_query_by_id(self.db, query_id)
         response_row = crud.get_response_by_query_id(self.db, query_id)
-        if not query_row or not response_row: raise HTTPException(status_code=404)
-        chunks = await self._retrieve_documents(query_row.query_text, query_row.query_text, 5, True, True)
+        if not query_row or not response_row:
+            raise HTTPException(status_code=404)
+        chunks = await self._retrieve_documents(
+            query_row.query_text, query_row.query_text, 5, True, True
+        )
         context = self._build_context(chunks)
         answer_data = await self._generate_answer(query_row.query_text, context, chunks, [])
-        crud.update_response_content(self.db, response_id=response_row.id, response_text=answer_data["answer"], retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")])
-        return {"answer": answer_data["answer"], "query_id": query_id}
+        crud.update_response_content(
+            self.db,
+            response_id=response_row.id,
+            response_text=answer_data["answer"],
+            retrieved_context_ids=[c.get("id") for c in chunks if c.get("id")]
+        )
+        # FIX: include response_id so /chat/regenerate route doesn't get a KeyError
+        return {
+            "answer": answer_data["answer"],
+            "query_id": query_id,
+            "response_id": response_row.id,
+        }
 
     # =============================================================================
-    # Session & History Service Methods (Restored)
+    # Session & History Service Methods
     # =============================================================================
 
     def ensure_session_exists(self, user_id: str):
@@ -497,26 +618,41 @@ class ChatService:
         return _ensure(self.db, user_id)
 
     def store_first_message(self, session_id: str, question: str) -> None:
-        if not session_id or not (question or "").strip(): return
+        if not session_id or not (question or "").strip():
+            return
         session = crud.get_chat_session_by_session_id(self.db, session_id)
-        if not session: return
+        if not session:
+            return
         existing = (session.history or {}) if isinstance(session.history, dict) else {}
-        if existing.get("title"): return
+        if existing.get("title"):
+            return
         title = self.generate_chat_title(question)
-        crud.update_chat_session_history(self.db, session_id, {"title": title or "New chat", "first_question": (question or "").strip()[:1000]})
+        crud.update_chat_session_history(
+            self.db, session_id,
+            {"title": title or "New chat", "first_question": (question or "").strip()[:1000]}
+        )
 
     def get_user_history(self, user_id: str, limit: int = 100):
         sessions = crud.get_chat_sessions_by_user(self.db, user_id, limit=limit)
+        calculate_session_badge = None
         try:
             from src.chat_service.application.session_badge_service import calculate_session_badge
-        except: calculate_session_badge = None
+        except Exception as e:
+            logger.warning(f"session_badge_service unavailable: {e}")
+
         out = []
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
             title = hist.get("title") or "New chat"
-            if not title: continue
+            if not title:
+                continue
             category = calculate_session_badge(self.db, s.session_id) if calculate_session_badge else "GENERAL"
-            out.append({"session_id": s.session_id, "title": title, "category": category, "updated_at": s.updated_at.isoformat() if s.updated_at else None})
+            out.append({
+                "session_id": s.session_id,
+                "title": title,
+                "category": category,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None
+            })
         return out
 
     def get_session_messages(self, session_id: str, limit: int = 500):
@@ -524,7 +660,8 @@ class ChatService:
 
     def update_session_title(self, session_id: str, title: str, user_id: str):
         session = crud.get_chat_session_by_session_id(self.db, session_id)
-        if not session or session.user_id != user_id: return False
+        if not session or session.user_id != user_id:
+            return False
         existing = (session.history or {}) if isinstance(session.history, dict) else {}
         updated = {**existing, "title": (title or "").strip()[:200] or "New chat"}
         crud.update_chat_session_history(self.db, session_id, updated)
@@ -532,20 +669,31 @@ class ChatService:
 
     def delete_session(self, session_id: str, user_id: str):
         session = crud.get_chat_session_by_session_id(self.db, session_id)
-        if not session or session.user_id.strip() != user_id.strip(): return "not_owned"
+        if not session:
+            return "not_found"
+        if session.user_id.strip() != user_id.strip():
+            return "not_owned"
         return crud.delete_chat_session(self.db, session_id)
 
     def generate_chat_title(self, first_question: str) -> Optional[str]:
-        if not first_question: return "New chat"
+        if not first_question:
+            return "New chat"
         prompt = f"Generate a short 4-word title for this chat: {first_question[:500]}"
         try:
-            if not settings.MISTRAL_ENABLED: return " ".join(first_question.split()[:4])
+            if not settings.MISTRAL_ENABLED:
+                return " ".join(first_question.split()[:4])
             response = call_mistral_chat(prompt, settings.MISTRAL_API_KEY, settings.MISTRAL_MODEL)
             return response.get("content", "New chat").strip()[:100]
-        except: return "New chat"
+        except Exception as e:
+            logger.warning(f"generate_chat_title failed: {e}")
+            return "New chat"
 
     def set_message_reaction(self, message_id: int, user_id: str, emoji: str):
         return crud.set_message_reaction(self.db, message_id, user_id, emoji)
 
     def get_message_reaction(self, message_id: int) -> str:
         return crud.get_message_reaction(self.db, message_id)
+
+
+def get_chat_service(db: Session, embedding_model=None):
+    return ChatService(db, embedding_model)

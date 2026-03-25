@@ -1,24 +1,9 @@
-from typing import List, Dict, Optional, Any, TypedDict, Union, cast
+from typing import List, Dict, Optional, Any, TypedDict
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 import logging
-import os
 
 logger = logging.getLogger("fintax")
-
-# ---------------------------
-# Optional Libraries
-# ---------------------------
-try:
-    import numpy as np
-    NUMPY_AVAILABLE = True
-except ImportError:
-    NUMPY_AVAILABLE = False
-    logger.warning("numpy not available. Hybrid retrieval normalization will be limited.")
-
-# rank_bm25 removed as we now use PostgreSQL FTS
-
-
 # ---------------------------
 # Type Definitions
 # ---------------------------
@@ -52,19 +37,19 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     sql = text("""
         WITH docs_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
-                   ts_rank(fts_vector, plainto_tsquery('simple', :query)) as raw_rank
+                   ts_rank(fts_vector,websearch_to_tsquery('english', :query)) as raw_rank
             FROM docs_chunks
-            WHERE fts_vector @@ plainto_tsquery('simple', :query)
-              AND plainto_tsquery('simple', :query) IS NOT NULL
+            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
+              AND websearch_to_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         ),
         book_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
-                   ts_rank(fts_vector, plainto_tsquery('simple', :query)) as raw_rank
+                   ts_rank(fts_vector,websearch_to_tsquery('english', :query)) as raw_rank
             FROM book_chunks
-            WHERE fts_vector @@ plainto_tsquery('simple', :query)
-              AND plainto_tsquery('simple', :query) IS NOT NULL
+            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
+              AND websearch_to_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
             LIMIT :k
         )
@@ -182,38 +167,33 @@ def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5)
         })
     return results
 
-
-# --------------------------------------------------
-# 🔹 Hybrid Retrieval
-# --------------------------------------------------
-def get_threshold(top_score: float) -> float:
-    """Dynamic threshold based on top score to balance precision and recall."""
-    if top_score >= 0.75:
-        return 0.25   # Very strong match -> be strict
-    elif top_score >= 0.50:
-        return 0.18   # Medium -> balanced
-    elif top_score >= 0.30:
-        return 0.12   # Weak -> allow more
-    else:
-        return 0.15   # Increased from 0.08 to be more aggressive against noise
-
 def hybrid_retrieve(
     db: Session,
     query: str,
     query_embedding: List[float],
-    sparse_retriever: Any = None, 
-    k: int = 5,
-    weight_dense: float = 0.7,
-    weight_sparse: float = 0.3,
+    k: int = 5
 ) -> List[SearchResult]:
     """
     Hybrid search combining Dense (0.7) and Sparse (0.3).
     Deduplication via chunk_hash. Safe fallbacks and thresholding included.
     """
     logger.info(f"🚀 Starting Hybrid Retrieval: '{query}'")
-    
+
+    # ✅ Prevent low-context / irrelevant queries
+    clean_query = query.lower().strip()
+
+    STOP_WORDS = ["what", "is", "who", "define", "tell", "about"]
+
+    tokens = [w for w in clean_query.split() if w not in STOP_WORDS]
+
+    if tokens:
+        search_query = " ".join(tokens)
+    else:
+        search_query = clean_query
+
+    logger.info(f"🔍 FINAL SEARCH QUERY: {search_query}")    
     dense_results = dense_search_pgvector(db, query_embedding, k * 2)
-    sparse_results = sparse_search_postgres(db, query, k * 2)
+    sparse_results = sparse_search_postgres(db, search_query, k * 2)
 
     # Combine results
     combined_map: Dict[str, SearchResult] = {}
@@ -278,12 +258,12 @@ def hybrid_retrieve(
 
     # Determine dynamic threshold (RRF scores are small, typically < 0.05)
     # Adjust thresholds for RRF scale
-    if top_score >= 0.03:    # Strong match
+    if top_score >= 0.03:
         threshold = 0.01
-    elif top_score >= 0.015: # Medium match
-        threshold = 0.005
-    else:                    # Weak match
-        threshold = 0.002
+    elif top_score >= 0.015:
+        threshold = 0.007   # slightly stricter
+    else:
+        threshold = 0.005   # much safer
         
     logger.info(f"RRF Dynamic Threshold set to {threshold:.6f} (Top Score: {top_score:.6f})")
 
@@ -336,7 +316,11 @@ def hybrid_retrieve(
     # Fallback safety
     if not final_top_k:
         logger.warning(f"⚠️ No results met the dynamic threshold {threshold:.4f} for query: {query}. Returning empty list.")
-        return []
+        return [{
+            "doc": {"content": "NO_CONTEXT"},
+            "score": 0,
+            "type": "none"
+        }]
 
     return final_top_k
 

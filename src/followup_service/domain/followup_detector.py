@@ -68,7 +68,7 @@ class FollowupDetector:
             
             # The query contains pronouns referring to previous context
             for token in doc:
-                if token.pos_ == "PRON":
+                if token.pos_ == "PRON" and token.text.lower() not in cls.FIRST_PERSON_PRONOUNS:
                     return True
                     
             # The query shares named entities with the previous query

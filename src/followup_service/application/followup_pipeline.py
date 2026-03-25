@@ -8,9 +8,10 @@ from ..infrastructure.history_repository import HistoryRepository
 
 logger = logging.getLogger("fintax")
 
+
 class FollowupPipeline:
     """
-    Orchestrates the follow-up rewriting process by coordinating the detector, 
+    Orchestrates the follow-up rewriting process by coordinating the detector,
     history repository, and LLM rewriter.
     """
 
@@ -18,38 +19,43 @@ class FollowupPipeline:
     def process(cls, db: Session, session_id: str, question: str) -> tuple[str, bool]:
         """
         Executes the follow-up rewriting pipeline.
-        
+
         Args:
             db: SQLAlchemy Session
             session_id: The session ID indicating the conversation thread context
             question: The user's input question
-            
+
         Returns:
             A tuple of (rewritten_question: str, is_followup: bool)
         """
         if not question or not session_id:
             return question, False
-            
+
         # 1. Fetch the last query to improve detection precision
         prev_query = HistoryRepository.get_last_query(db, session_id)
-        
+
         # 2. Detect if it's a follow-up (using prev_query for entity-overlap)
         is_followup = FollowupDetector.is_followup(question, previous_query=prev_query)
         if not is_followup:
             return question, False
-            
-        # 2. Extract conversation history
+
+        # 3. Extract conversation history
         # (Only fetch if it is indeed a follow-up to save overhead)
         try:
             history = HistoryRepository.get_history_text(db, session_id, limit=3)
             if not history:
-                return question, True  # Follow-up detected but no history available
+                # Follow-up detected but no history available — preserve the detection result
+                return question, True
         except Exception as e:
             logger.error(f"Failed to fetch interaction history: {e}")
             return question, True
-            
-        # 3. Rewrite using history context
+
+        # 4. Rewrite using history context
         rewritten = FollowupRewriter.rewrite(history, question)
-        
-        # 4. Return result
+
+        # If LLM returned the same question unchanged, still mark it as a follow-up
+        # because detection already confirmed it — just skip the rewrite
+        if not rewritten or rewritten.strip().lower() == question.strip().lower():
+            return question, True
+
         return rewritten, True

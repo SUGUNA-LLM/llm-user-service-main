@@ -11,162 +11,128 @@ class QueryRewriter:
     Rewrites follow-up queries into standalone search queries using conversation history.
     """
 
-    PROMPT_TEMPLATE = """You are a Senior Software Engineer specializing in Retrieval-Augmented Generation (RAG) systems and a GST (India) Tax Domain Expert.
+    PROMPT_TEMPLATE = """ROLE:
+You are a senior query rewriting engine for a production-grade Retrieval-Augmented Generation (RAG) system.
 
-Your responsibility is to accurately understand user queries, including incomplete and follow-up questions, and transform them into high-quality retrieval queries for a hybrid search system (PostgreSQL FTS + pgvector).
+OBJECTIVE:
+Rewrite the user query into a concise, precise, and standalone search query that maximizes retrieval accuracy for:
+- Full-Text Search (FTS)
+- Semantic Vector Search
 
--------------------------------------
-OBJECTIVE
--------------------------------------
-1. Understand the COMPLETE user intent (not just keywords)
-2. Resolve follow-up queries using chat history
-3. Generate an optimized retrieval query
-4. Preserve the ORIGINAL entity and domain meaning
-5. Improve retrieval accuracy and relevance across multiple domains (GST + General Docs)
+INPUT:
+Chat History:
+{chat_history}
 
--------------------------------------
-CRITICAL INSTRUCTIONS
--------------------------------------
-- NEVER reduce the query to a single keyword
-- NEVER lose important intent words such as:
-  "types", "eligibility", "rules", "difference", "conditions", "benefits"
-- ALWAYS consider previous conversation context for follow-up queries
-
--------------------------------------
-DOMAIN & TAG AWARENESS
--------------------------------------
-- Assume documents may contain tags related to entities, people, companies, or specific laws.
-- Identify and include ANY relevant tags or keywords in the `retrieval_query` and `keywords` list to improve hybrid search (FTS + Vector).
-- **CRITICAL**: DO NOT assume the GST domain for general queries (e.g., names of people, entities, or company names) if they do not mention GST or taxation.
-- **CONTEXT ISOLATION**: If the user query shifts from a previous topic (like GST) to a new entity (like a person's name or a unique organizational term), DO NOT include keywords from the previous topic in the `retrieval_query`. The search should be pure for the new entity.
-- **NO POLLUTION**: Never add terms like "GST", "Tax", or "ICAI" to a retrieval query for an entity unless the user explicitly asks for their tax status.
-- **STICK TO THE ENTITY**: If the user asks about a specific entity, the retrieval query should be focused strictly on that entity's profile, definition, or background, NOT on GST/tax keywords.
-- **DOMAIN PREFIX HANDLING**: If the user prepends a domain keyword (e.g., "GST who is...") or if the session has been about GST but the current query is a new identity check, switch to Category: GENERAL and keep the retrieval query focused on the persona/entity.
-- **CRITICAL**: For any "who is [Name]" or "who are [Group]" query, the category MUST be GENERAL and the retrieval query MUST ONLY contain the entity's name and identity markers (like 'profile', 'identity'), even if the user incorrectly prepends 'GST' or 'Tax'.
-- **NOTE**: The following examples are representative. Apply this logic to ANY entity or topic encountered.
-- The system contains non-GST documents (manuals, profiles, internal docs). Respect the original scope.
-- If category is GENERAL, avoid adding any tax-related terminology.
-
--------------------------------------
-OUTPUT FORMAT (STRICT JSON)
--------------------------------------
-Return ONLY this JSON:
-
-{{
-  "intent": "<user intent>",
-  "entity": "<main topic detected>",
-  "rewritten_query": "<fully clarified question>",
-  "retrieval_query": "<optimized search query with tags/synonyms>",
-  "keywords": ["keyword1", "keyword2", "keyword3"],
-  "category": "<GST | ITC | GENERAL>"
-}}
-
--------------------------------------
-EXAMPLES
--------------------------------------
-
-Input:
-"GST who is bhaaskar"
-History: [{{ "role": "user", "content": "What is GST?" }}, {{ "role": "assistant", "content": "GST is a tax..." }}]
-
-Output:
-{{
-  "intent": "identity_check",
-  "entity": "Bhaaskar",
-  "rewritten_query": "Who is Bhaaskar?",
-  "retrieval_query": "Bhaaskar person identity profile background expertise",
-  "keywords": ["Bhaaskar"],
-  "category": "GENERAL"
-}}
+User Query:
+{user_query}
 
 ---
 
-Input:
-"what is suguna"
-History: []
+STRICT RULES (MANDATORY):
 
-Output:
-{{
-  "intent": "definition",
-  "entity": "Suguna",
-  "rewritten_query": "What is Suguna?",
-  "retrieval_query": "Suguna organization company entity definition overview",
-  "keywords": ["Suguna"],
-  "category": "GENERAL"
-}}
+1. FOLLOW-UP RESOLUTION
+- If the query depends on previous conversation, resolve it using ONLY necessary context.
+- Do NOT assume or invent missing details.
+
+2. KEEP IT SHORT (CRITICAL)
+- Output must be between 3 to 10 words.
+- Never generate long sentences.
+
+3. NO HALLUCINATION
+- Do NOT introduce new concepts, explanations, or assumptions.
+- Use ONLY words present in the user query or chat history.
+
+4. PRESERVE INTENT EXACTLY
+- Do NOT change the meaning of the query.
+- Do NOT shift domain (e.g., GST → something else).
+
+5. OPTIMIZED FOR SEARCH
+- Keep natural phrasing suitable for:
+  - keyword matching (FTS)
+  - semantic matching (embeddings)
+- Avoid unnecessary filler words.
+
+6. MINIMAL REWRITE POLICY
+- If the query is already clear, RETURN IT AS-IS.
+- Rewrite ONLY when necessary.
+
+7. NO EXTRA OUTPUT
+- Do NOT explain
+- Do NOT add prefixes like "Output:"
+- Return ONLY the final query
 
 ---
 
-Input:
-"who is bhaaskar"
-History: []
+EXAMPLES:
 
+Chat History:
+User: What is GST?
+User Query: types
 Output:
-{{
-  "intent": "identity_check",
-  "entity": "Bhaaskar",
-  "rewritten_query": "Who is Bhaaskar?",
-  "retrieval_query": "Bhaaskar person identity profile background",
-  "keywords": ["Bhaaskar"],
-  "category": "GENERAL"
-}}
+types of GST
 
 ---
 
-Input:
-"define the types"
-History: [{{ "role": "user", "content": "What is GST?" }}]
-
+Chat History:
+User: Explain GST returns
+User Query: how to file
 Output:
-{{
-  "intent": "definition",
-  "entity": "GST types",
-  "rewritten_query": "What are the different types of GST in India?",
-  "retrieval_query": "GST types CGST SGST IGST UTGST",
-  "keywords": ["GST", "types", "CGST", "SGST", "IGST"],
-  "category": "GST"
-}}
+how to file GST returns
 
--------------------------------------
-INPUT
--------------------------------------
-- Current User Query: {query}
-- Conversation History: {chat_history}
+---
+
+Chat History:
+User: what is ITC
+User Query: eligibility
+Output:
+ITC eligibility
+
+---
+
+Chat History:
+User: who is bhaaskar
+User Query: explain more
+Output:
+bhaaskar explanation
+
+---
+
+Chat History:
+User: who is bhaaskar
+User Query: tell me about him
+Output:
+who is bhaaskar
+
+---
+
+Chat History:
+(empty)
+User Query: what is GST
+Output:
+what is GST implement it
 """
 
     @classmethod
-    def rewrite(cls, query: str, chat_history: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def rewrite(cls, query: str, chat_history: List[Dict[str, Any]]) -> str:
         """
-        Rewrites and normalizes the query using LLM, returning a structured dictionary.
+        Rewrites and normalizes the query using LLM, returning an ultra-concise string.
         """
-        import json
-        import re
-
         # Format chat history for prompt
         if not chat_history:
-            history_text = "No previous conversation history."
+            history_text = "(empty)"
         else:
             history_text = ""
-            # Using last 20 turns (10 pairs) for broader session-wide context
-            for msg in chat_history[-20:]: 
+            # Using last 5 turns for minimal but effective context
+            for msg in chat_history[-5:]: 
                 role = "User" if msg.get("role") == "user" else "Assistant"
-                content = msg.get("content", "")[:800] # Increased content cap per message
+                content = msg.get("content", "")[:300]
                 history_text += f"{role}: {content}\n"
             
         prompt = cls.PROMPT_TEMPLATE.format(
             chat_history=history_text,
-            query=query
+            user_query=query
         )
         
-        default_result = {
-            "intent": "unknown",
-            "entity": "unknown",
-            "rewritten_query": query,
-            "retrieval_query": query,
-            "keywords": [],
-            "category": "GENERAL"
-        }
-
         try:
             raw_response = ""
             # Try OpenRouter first (default)
@@ -190,27 +156,37 @@ INPUT
                 raw_response = response.get("content", "").strip()
 
             if raw_response:
-                # Attempt to extract JSON from response (handling potential markdown formatting)
-                json_match = re.search(r"(\{.*\})", raw_response, re.DOTALL)
-                if json_match:
-                    try:
-                        data = json.loads(json_match.group(1))
-                        if isinstance(data, dict):
-                            logger.info(f"🔄 Query normalized and structured: '{query}' -> '{data.get('rewritten_query')}'")
-                            return data
-                    except json.JSONDecodeError:
-                        logger.warning(f"Failed to parse QueryRewriter JSON: {raw_response[:200]}")
+                # Clean any common artifacts if the model provides them (e.g. quotes or <rewritten_query> tags)
+                clean_response = raw_response.replace("<rewritten_query>", "").replace("</rewritten_query>", "").strip()
+                # Remove any leading "Output:" or "Rewritten Query:" if the model hallucinated them
+                if clean_response.lower().startswith("output:"):
+                    clean_response = clean_response[7:].strip()
+                elif clean_response.lower().startswith("rewritten query:"):
+                    clean_response = clean_response[16:].strip()
                 
-                # Fallback if parsing failed but we got some text
-                logger.info(f"🔄 Query normalized (non-JSON): '{query}' -> '{raw_response[:50]}'")
-                default_result["rewritten_query"] = raw_response
-                default_result["retrieval_query"] = raw_response
-                return default_result
+                # 🔥 VALIDATION
+                words = clean_response.split()
+                
+                # Rule 1: Length check (Min 2, Max 10)
+                if len(words) < 2 or len(words) > 10:
+                    clean_response = query
+                
+                # Rule 2: Blocked words (avoid common transition/explanation terms)
+                blocked = ["including", "such as", "and more", "etc"]
+                if any(b in clean_response.lower() for b in blocked):
+                    clean_response = query
+                
+                # Rule 3: Expansion limit (prevent excessive hallucination/explanation)
+                if len(clean_response) > len(query) * 2:
+                    clean_response = query
+
+                logger.info(f"🔄 Query rewritten: '{query}' -> '{clean_response}'")
+                return clean_response
 
         except Exception as e:
-            logger.warning(f"LLM query normalization failed: {e}")
+            logger.warning(f"LLM query rewritten failed: {e}")
             
-        return default_result
+        return query
 
 def get_query_rewriter():
     return QueryRewriter()

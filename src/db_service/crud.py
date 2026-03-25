@@ -120,7 +120,12 @@ def update_query_text_and_metadata(
     if metadata_merge:
         current.update(metadata_merge)
     q.query_metadata = current
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(q)
     return q
 
@@ -210,7 +215,7 @@ def create_response(db: Session, response: schemas.ResponseCreate):
     # Ensure types match DB (String[], JSON); avoid insert failure on 2nd/3rd request
     context_ids = _safe_context_ids(response.retrieved_context_ids or [])
     tags = list(response.tags) if response.tags else []
-    lang_resp = dict(response.language_response) if response.language_response else {}
+    lang_resp = response.language_response if isinstance(response.language_response, dict) else {}
 
     try:
         db_response = models.QueryResponse(
@@ -224,9 +229,14 @@ def create_response(db: Session, response: schemas.ResponseCreate):
             response_metadata=metadata,
         )
         db.add(db_response)
-        print("Before commit")
-        db.commit()
-        print("After commit")
+        logger.debug("Before commit")
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("❌ Update failed: %s", e)
+            return None
+        logger.debug("After commit")
         db.refresh(db_response)
         logger.info("✅ QueryResponse inserted: id=%s query_id=%s", db_response.id, db_response.query_id)
         return db_response
@@ -269,7 +279,7 @@ def update_response_content(
         return None
     r.response_text = response_text
     if retrieved_context_ids is not None:
-        r.retrieved_context_ids = retrieved_context_ids
+        r.retrieved_context_ids = _safe_context_ids(retrieved_context_ids)
     if llm_model is not None:
         r.llm_model = llm_model
     if latency_ms is not None:
@@ -278,7 +288,12 @@ def update_response_content(
         r.tags = tags
     if language_response is not None:
         r.language_response = language_response
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(r)
     return r
 
@@ -297,7 +312,12 @@ def create_chat_session(db: Session, data: schemas.ChatSessionCreate, session_id
         session_id=session_id,
     )
     db.add(chat_session)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(chat_session)
     return chat_session
 
@@ -327,7 +347,12 @@ def update_chat_session(db: Session, session_id: str, data: schemas.ChatSessionU
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
         return None
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(chat)
     return chat
 
@@ -341,41 +366,49 @@ def update_chat_session_history(db: Session, session_id: str, history: dict) -> 
     if not chat:
         return None
     chat.history = history if history is not None else {}
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(chat)
     return chat
 
 
 def delete_chat_session(db: Session, session_id: str) -> bool:
-    """
-    Delete a chat session and all its associated messages and queries.
-    Ensures no orphaned data remains in the database.
-    """
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
         return False
     
     try:
-        # 1. Get all UserQuery IDs for this session
-        query_ids = [q[0] for q in db.query(models.UserQuery.id).filter(models.UserQuery.session_id == session_id).all()]
+        # 1. Delete associated ChatMessages
+        db.query(models.ChatMessage).filter(
+            models.ChatMessage.session_id == session_id
+        ).delete(synchronize_session=False)
         
-        # 2. Delete associated ChatMessages first (they point to both queries and responses)
-        db.query(models.ChatMessage).filter(models.ChatMessage.session_id == session_id).delete(synchronize_session=False)
+        # 2. Delete associated QueryResponses (🔥 FIXED HERE)
+        db.query(models.QueryResponse).filter(
+            models.QueryResponse.query_id.in_(
+                db.query(models.UserQuery.id).filter(models.UserQuery.session_id == session_id)
+            )
+        ).delete(synchronize_session=False)
         
-        # 3. Delete associated QueryResponses (linked to UserQueries)
-        if query_ids:
-            db.query(models.QueryResponse).filter(models.QueryResponse.query_id.in_(query_ids)).delete(synchronize_session=False)
+        # 3. Delete associated UserQueries
+        db.query(models.UserQuery).filter(
+            models.UserQuery.session_id == session_id
+        ).delete(synchronize_session=False)
         
-        # 4. Delete associated UserQueries
-        db.query(models.UserQuery).filter(models.UserQuery.session_id == session_id).delete(synchronize_session=False)
+        # 4. Delete FileUploads
+        db.query(models.FileUpload).filter(
+            models.FileUpload.session_id == session_id
+        ).delete(synchronize_session=False)
         
-        # 4b. Delete associated FileUploads
-        db.query(models.FileUpload).filter(models.FileUpload.session_id == session_id).delete(synchronize_session=False)
-        
-        # 5. Delete the ChatSession itself
+        # 5. Delete ChatSession
         db.delete(chat)
         db.commit()
         return True
+
     except Exception as e:
         db.rollback()
         logger.error(f"❌ Failed to delete session {session_id}: {e}", exc_info=True)
@@ -410,7 +443,12 @@ def create_chat_message(db: Session, data: schemas.ChatMessageCreate) -> models.
     )
     try:
         db.add(msg)
-        db.commit()
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("❌ Update failed: %s", e)
+            return None
         db.refresh(msg)
         return msg
     except Exception as e:
@@ -452,7 +490,12 @@ def set_message_metadata_merge(db: Session, message_id: int, merge: dict) -> Opt
     current = (msg.message_metadata or {}) if isinstance(msg.message_metadata, dict) else {}
     current.update(merge)
     msg.message_metadata = current
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(msg)
     return msg
 
@@ -485,7 +528,12 @@ def hide_messages_after_query(db: Session, session_id: str, query_id: int) -> in
         current["hidden"] = True
         msg.message_metadata = current
     if future:
-        db.commit()
+        try:
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error("❌ Update failed: %s", e)
+            return None
         for m in future:
             db.refresh(m)
     return len(future)
@@ -578,7 +626,12 @@ def verify_message_ownership(db: Session, message_id: int, user_id: str) -> bool
         # Update session with actual user_id for future requests
         try:
             session.user_id = user_id
-            db.commit()
+            try:
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.error("❌ Update failed: %s", e)
+                return None
             db.refresh(session)
             return True
         except Exception:
@@ -597,7 +650,12 @@ def update_chat_message(db: Session, message_id: int, data: schemas.ChatMessageU
         msg.tags = data.tags
     if data.feedback is not None:
         msg.feedback = data.feedback
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(msg)
     return msg
 
@@ -607,7 +665,12 @@ def delete_chat_message(db: Session, message_id: int) -> bool:
     if not msg:
         return False
     db.delete(msg)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     return True
 
 
@@ -624,7 +687,12 @@ def create_subscription(db: Session, data: schemas.SubscriptionCreate) -> models
         expires_at=data.expires_at,
     )
     db.add(sub)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(sub)
     return sub
 
@@ -645,7 +713,12 @@ def update_subscription(db: Session, user_id: str, data: schemas.SubscriptionUpd
         sub.usage_limits = data.usage_limits
     if data.expires_at is not None:
         sub.expires_at = data.expires_at
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(sub)
     return sub
 
@@ -655,7 +728,12 @@ def delete_subscription(db: Session, user_id: str) -> bool:
     if not sub:
         return False
     db.delete(sub)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     return True
 
 
@@ -672,7 +750,12 @@ def create_file_upload(db: Session, data: schemas.FileUploadCreate) -> models.Fi
         tags=data.tags,
     )
     db.add(fu)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(fu)
     return fu
 
@@ -696,7 +779,12 @@ def update_file_upload(db: Session, file_id: int, data: schemas.FileUploadUpdate
         return None
     if data.tags is not None:
         fu.tags = data.tags
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(fu)
     return fu
 
@@ -706,7 +794,12 @@ def delete_file_upload(db: Session, file_id: int) -> bool:
     if not fu:
         return False
     db.delete(fu)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     return True
 
 
@@ -725,7 +818,12 @@ def set_message_reaction(db: Session, message_id: int, user_id: str, emoji: str)
     if not msg:
         return None
     msg.react = _normalize_react(emoji)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ Update failed: %s", e)
+        return None
     db.refresh(msg)
     return msg
 
