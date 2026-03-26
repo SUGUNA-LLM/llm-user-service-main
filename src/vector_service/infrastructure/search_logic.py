@@ -180,7 +180,10 @@ def hybrid_retrieve(
     logger.info(f"🚀 Starting Hybrid Retrieval: '{query}'")
 
     # ✅ Prevent low-context / irrelevant queries
-    clean_query = query.lower().strip()
+    # Strip markdown bolding and special characters that interfere with tokenization
+    import re
+    # Keep alphanumeric characters, spaces, and hyphens
+    clean_query = re.sub(r'[^a-zA-Z0-9\s\-]', '', query).lower().strip()
 
     STOP_WORDS = ["what", "is", "who", "define", "tell", "about"]
 
@@ -191,7 +194,8 @@ def hybrid_retrieve(
     else:
         search_query = clean_query
 
-    logger.info(f"🔍 FINAL SEARCH QUERY: {search_query}")    
+    logger.info(f"🔍 FINAL SEARCH QUERY: {search_query}")
+    
     dense_results = dense_search_pgvector(db, query_embedding, k * 2)
     sparse_results = sparse_search_postgres(db, search_query, k * 2)
 
@@ -264,7 +268,6 @@ def hybrid_retrieve(
         threshold = 0.007   # slightly stricter
     else:
         threshold = 0.005   # much safer
-        
     logger.info(f"RRF Dynamic Threshold set to {threshold:.6f} (Top Score: {top_score:.6f})")
 
     # Second pass: apply threshold

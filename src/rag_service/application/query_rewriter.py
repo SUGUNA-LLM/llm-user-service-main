@@ -51,6 +51,8 @@ STRICT RULES (MANDATORY):
   - keyword matching (FTS)
   - semantic matching (embeddings)
 - Avoid unnecessary filler words.
+- NEVER use markdown formatting like **bold**, __italics__, or # headings.
+
 
 6. MINIMAL REWRITE POLICY
 - If the query is already clear, RETURN IT AS-IS.
@@ -109,7 +111,7 @@ Chat History:
 (empty)
 User Query: what is GST
 Output:
-what is GST implement it
+what is GST
 """
 
     @classmethod

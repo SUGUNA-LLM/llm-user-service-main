@@ -77,7 +77,8 @@ def clean_markdown_formatting(text: str) -> str:
     """Removes basic markdown formatting for a cleaner response."""
     if not text:
         return ""
-    return text.replace("**", "").replace("__", "").strip()
+    return text.strip()
+
 
 
 def highlight_answer_with_keywords(text: str, keywords: list) -> str:

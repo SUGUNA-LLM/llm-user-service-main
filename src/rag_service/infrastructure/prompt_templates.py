@@ -83,9 +83,10 @@ PROMPT_LIBRARY = [
             "* Do NOT repeat previous answers\n"
             "* Keep the response concise and relevant (max 6–8 points)\n\n"
             "OUTPUT FORMAT:\n\n"
-            "* Start with a short heading\n"
-            "* Use bullet points\n"
-            "* Add example only if helpful\n\n"
+            "* Start with a **BOLD HEADING** representing the core answer\n"
+            "* Use bullet points for all detailed points\n"
+            "* Ensure each bullet point is clear and standalone\n"
+            "* Add an example only if it helps clarify a complex rule\n\n"
             "## FINAL ANSWER:"
         ),
         "default_params": {
@@ -109,8 +110,9 @@ PROMPT_LIBRARY = [
             "USER QUESTION:\n{user_query}\n\n"
             "FINANCIAL DATA:\n{financial_data}\n\n"
             "INSTRUCTIONS:\n\n"
-            "* Show step-by-step breakdown of the calculation\n"
-            "* Include the final result clearly highlighted\n"
+            "* Start with a **BOLD SUMMARY** of the result\n"
+            "* Use bullet points to show the step-by-step breakdown of the calculation\n"
+            "* Include the final result clearly highlighted at the end\n"
             "* Provide ONLY the calculation and direct result; no unnecessary explanation\n\n"
             "## CALCULATION BREAKDOWN:"
         ),
