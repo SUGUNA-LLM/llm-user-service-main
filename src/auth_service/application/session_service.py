@@ -1,9 +1,10 @@
 import uuid
 import logging
-from typing import Tuple
+from typing import Any, Tuple
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timedelta
 from src.db_service.models import Session as SessionModel, ChatSession
+from src.subscription_service.constants import TIER_CONFIG
 
 logger = logging.getLogger("fintax")
 
@@ -155,6 +156,169 @@ def create_new_session(db: Session, user_id: str) -> ChatSession:
     db.commit()
     db.refresh(chat_session)
     return chat_session
+
+
+def enforce_session_limits(
+    db: Session,
+    *,
+    user_id: str,
+    plan_type: str,
+    max_sessions: int | None = None,
+    retention_days: int,
+) -> dict[str, Any]:
+    """
+    Enforce retention + max sessions for a user.
+
+    Priority:
+      Step 1) retention cleanup (non-enterprise only)
+      Step 2) session limit enforcement (non-enterprise only)
+    """
+    plan = (plan_type or "free").strip().lower()
+
+    cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+    cfg_max_sessions = cfg.get("max_sessions", -1)
+    cfg_history_days = cfg.get("history_days", -1)
+    # Enterprise: no retention deletion and no session cap deletion
+    if int(cfg_max_sessions) == -1 and int(cfg_history_days) == -1:
+        return {"status": "skipped", "deleted_sessions": 0}
+
+    deleted_sessions = 0
+
+    # Step 1: retention cleanup (use TIER_CONFIG history_days; ignore caller-provided retention_days)
+    try:
+        eff_days = int(cfg_history_days)
+    except Exception:
+        eff_days = 0
+    if eff_days and int(eff_days) > 0:
+        # Protect latest non-temporary session from deletion (critical safety rule).
+        latest = (
+            db.query(ChatSession.session_id)
+            .filter(ChatSession.user_id == user_id, ChatSession.is_temporary.is_(False))
+            .order_by(ChatSession.updated_at.desc(), ChatSession.created_at.desc())
+            .first()
+        )
+        latest_session_id = latest[0] if latest else None
+
+        cutoff = datetime.utcnow() - timedelta(days=int(eff_days))
+        q = (
+            db.query(ChatSession.session_id)
+            .filter(
+                ChatSession.user_id == user_id,
+                ChatSession.is_temporary.is_(False),
+                ChatSession.created_at < cutoff,
+            )
+            .order_by(ChatSession.created_at.asc())
+        )
+        if latest_session_id:
+            q = q.filter(ChatSession.session_id != latest_session_id)
+        old = q.all()
+        if old:
+            from src.db_service import crud
+
+            for (sid,) in old:
+                try:
+                    deleted_sessions += int(crud.delete_chat_session_cascade(db, sid) or 0)
+                except Exception as e:
+                    logger.warning("Retention delete failed for %s: %s", sid, e, exc_info=True)
+
+    # Step 2: max sessions enforcement (delete oldest until under limit)
+    # Source of truth: TIER_CONFIG (ignore hardcoded defaults)
+    try:
+        max_s = int(cfg_max_sessions)
+    except Exception:
+        max_s = 0
+
+    if max_s > 0:
+        current = (
+            db.query(ChatSession.session_id)
+            .filter(ChatSession.user_id == user_id, ChatSession.is_temporary.is_(False))
+            .order_by(ChatSession.created_at.asc())
+            .all()
+        )
+        if len(current) > max_s:
+            from src.db_service import crud
+
+            to_delete = len(current) - max_s
+            for i in range(max(0, to_delete)):
+                sid = current[i][0]
+                try:
+                    deleted_sessions += int(crud.delete_chat_session_cascade(db, sid) or 0)
+                except Exception as e:
+                    logger.warning("Session limit delete failed for %s: %s", sid, e, exc_info=True)
+
+    if deleted_sessions > 0:
+        return {"status": "success", "deleted_sessions": deleted_sessions}
+
+    return {"status": "no_action", "deleted_sessions": 0}
+
+
+def enforce_retention_cleanup(
+    db: Session,
+    *,
+    user_id: str,
+    plan_type: str,
+    retention_days: int,
+) -> dict[str, Any]:
+    """
+    Production retention cleanup (standalone, spec-compliant).
+
+    - FREE: 30 days
+    - PRO: 365 days
+    - ENTERPRISE: skip (no deletion)
+    """
+    plan = (plan_type or "free").strip().lower()
+    if plan == "enterprise":
+        return {"status": "skipped", "message": "Enterprise plan - no retention applied"}
+
+    try:
+        days = int(retention_days)
+    except Exception:
+        days = 0
+    if days <= 0:
+        return {"status": "no_action", "message": "No sessions to clean"}
+
+    # Latest non-temporary session must never be deleted.
+    latest = (
+        db.query(ChatSession.session_id)
+        .filter(ChatSession.user_id == user_id, ChatSession.is_temporary.is_(False))
+        .order_by(ChatSession.updated_at.desc(), ChatSession.created_at.desc())
+        .first()
+    )
+    latest_session_id = latest[0] if latest else None
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    q = (
+        db.query(ChatSession.session_id)
+        .filter(
+            ChatSession.user_id == user_id,
+            ChatSession.is_temporary.is_(False),
+            ChatSession.created_at < cutoff,
+        )
+        .order_by(ChatSession.created_at.asc())
+    )
+    if latest_session_id:
+        q = q.filter(ChatSession.session_id != latest_session_id)
+
+    old = q.all()
+    if not old:
+        return {"status": "no_action", "message": "No sessions to clean"}
+
+    from src.db_service import crud
+
+    deleted_sessions = 0
+    for (sid,) in old:
+        try:
+            deleted_sessions += int(crud.delete_chat_session_cascade(db, sid) or 0)
+        except Exception as e:
+            logger.warning("Retention delete failed for %s: %s", sid, e, exc_info=True)
+
+    if deleted_sessions > 0:
+        return {
+            "status": "success",
+            "deleted_sessions": deleted_sessions,
+            "message": "Old sessions cleaned successfully",
+        }
+    return {"status": "no_action", "message": "No sessions to clean"}
 
 
 def track_session(db: Session, session_id: str) -> SessionModel:

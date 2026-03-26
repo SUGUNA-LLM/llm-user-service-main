@@ -15,7 +15,14 @@ class FollowupPipeline:
     """
 
     @classmethod
-    def process(cls, db: Session, session_id: str, question: str) -> tuple[str, bool]:
+    def process(
+        cls,
+        db: Session,
+        session_id: str,
+        question: str,
+        *,
+        plan_type: str | None = None,
+    ) -> tuple[str, bool]:
         """
         Executes the follow-up rewriting pipeline.
         
@@ -46,7 +53,7 @@ class FollowupPipeline:
             return question, True
             
         # 3. Rewrite using history context
-        rewritten = FollowupRewriter.rewrite(history, question)
+        rewritten = FollowupRewriter.rewrite(history, question, plan_type=plan_type)
         
         # 4. Return result
         return rewritten, True

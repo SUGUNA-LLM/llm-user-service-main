@@ -60,6 +60,46 @@ class ChatSession(Base):
     is_temporary = Column(Boolean, default=False, nullable=False)  # Temporary chat sessions (e.g. quick try without saving to sidebar)
 
 
+class SessionEditHistory(Base):
+    """
+    Stores previous versions of edited Q/A for a session (Pro/Enterprise).
+    Uses chat_sessions.session_id (string) to match existing schema.
+    """
+
+    __tablename__ = "session_edit_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(
+        String(100),
+        ForeignKey("chat_sessions.session_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # user_id stores authenticated email (same type as chat_sessions.user_id)
+    user_id = Column(String(100), nullable=False, index=True)
+    query_id = Column(Integer, ForeignKey("user_queries.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number = Column(Integer, nullable=False, default=1)
+    question = Column(Text, nullable=False)
+    answer = Column(Text, nullable=False)
+    edited_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class MessageVersion(Base):
+    """
+    Version history for a single chat message (Pro/Enterprise).
+    Stores both html + plain text to preserve formatting on copy/render.
+    """
+
+    __tablename__ = "message_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(Integer, ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number = Column(Integer, nullable=False, default=1)
+    raw_html_content = Column(Text, nullable=False)
+    plain_text_content = Column(Text, nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
 class ChatMessage(Base):
     
     __tablename__ = "chat_messages"

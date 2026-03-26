@@ -201,7 +201,13 @@
       root.innerHTML = [
         planCard("free", "FREE", "Rs.0", ["✅ GST","✅ Income Tax","✅ General","❌ TDS","❌ ROC","20/day"], cur === "free"),
         planCard("pro", "PRO", "Rs.499/mo", ["✅ All","✅ TDS","✅ ROC","✅ Tamil/Hindi","✅ 200/day","✅ 1yr history"], cur === "pro", true),
-        planCard("enterprise", "ENTERPRISE", "Custom", ["✅ All","✅ Unlim","✅ Permanent","✅ 16k output","👑 Crown"], cur === "enterprise")
+        planCard(
+          "enterprise",
+          "ENTERPRISE",
+          "Custom",
+          ["✅ All", "✅ Unlim", "✅ Permanent", "✅ 16k output"],
+          cur === "enterprise"
+        )
       ].join("");
 
       // Wire upgrade buttons to create-order then redirect with order_id
@@ -268,6 +274,7 @@
       const cls = isCurrent ? "card current-outline" : "card";
       const currentBadge = isCurrent ? `<span class="badge-current">Current Plan</span>` : "";
       const mostBadge = most ? `<span class="most-pop">⭐ PRO ⭐</span>` : "";
+      const entBadge = plan === "enterprise" ? `<span class="most-pop">👑 Priority support</span>` : "";
       const cta = isCurrent
         ? (plan === "free"
             ? `<span class="btn" style="opacity:0.8;cursor:default">Current</span>`
@@ -278,7 +285,7 @@
       return `
         <div class="${cls}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-            <h2>${title} ${mostBadge}</h2>
+            <h2>${title} ${mostBadge} ${entBadge}</h2>
             ${currentBadge}
           </div>
           <div class="price">${price}</div>

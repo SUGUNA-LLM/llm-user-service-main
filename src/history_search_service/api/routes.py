@@ -6,8 +6,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from src.db_service.database import get_db
+from src.subscription_service.constants import TIER_CONFIG
 from src.history_search_service.application.history_search_service import (
     search_sessions_history_suggestions,
 )
@@ -30,4 +32,20 @@ def history_search(
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    return search_sessions_history_suggestions(db, current_user_id, q.strip(), limit=limit)
+
+    # Fetch plan to enforce retention + category gating in search results.
+    row = db.execute(
+        text("SELECT subscription FROM users WHERE email = :email LIMIT 1"),
+        {"email": current_user_id},
+    ).mappings().first()
+    plan = str((row or {}).get("subscription") or "free").strip().lower()
+    cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+
+    return search_sessions_history_suggestions(
+        db,
+        current_user_id,
+        q.strip(),
+        limit=limit,
+        history_days=int(cfg.get("history_days", -1) or -1),
+        categories_allowed=cfg.get("categories_allowed", "all"),
+    )

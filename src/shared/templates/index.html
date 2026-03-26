@@ -228,6 +228,17 @@
             cursor: pointer;
         }
 
+        .category-count-badge {
+            margin-left: 6px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.14);
+            background: rgba(255,255,255,0.06);
+            color: #cbd5e1;
+            font-size: 0.72rem;
+            font-weight: 700;
+        }
+
         .category-buttons button:hover {
             background: #374151;
         }
@@ -250,6 +261,16 @@
             font-weight: 600;
             color: #e5e7eb;
             margin-bottom: 2px;
+        }
+
+        /* History search highlights */
+        .highlight {
+            background: transparent;
+            color: inherit;
+            font-weight: 700;
+            text-decoration: underline;
+            text-decoration-thickness: 2px;
+            text-underline-offset: 2px;
         }
 
         .category-results-item .answer {
@@ -1460,11 +1481,11 @@
                     <button type="button" class="category-filter-close" onclick="closeCategoryPanel()" title="Close category panel">✕</button>
                 </div>
                 <div class="category-buttons">
-                    <button type="button" onclick="filterCategory('ALL')">All</button>
-                    <button type="button" onclick="filterCategory('GST')">GST</button>
-                    <button type="button" onclick="filterCategory('INCOME_TAX')">Income Tax</button>
-                    <button type="button" onclick="filterCategory('TDS')">TDS</button>
-                    <button type="button" onclick="filterCategory('ROC')">ROC</button>
+                    <button type="button" data-cat="ALL" onclick="filterCategory('ALL')">All <span class="category-count-badge" data-cat-badge="ALL">0</span></button>
+                    <button type="button" data-cat="GST" onclick="filterCategory('GST')">GST <span class="category-count-badge" data-cat-badge="GST">0</span></button>
+                    <button type="button" data-cat="INCOME_TAX" onclick="filterCategory('INCOME_TAX')">Income Tax <span class="category-count-badge" data-cat-badge="INCOME_TAX">0</span></button>
+                    <button type="button" data-cat="TDS" onclick="filterCategory('TDS')">TDS <span class="category-count-badge" data-cat-badge="TDS">0</span></button>
+                    <button type="button" data-cat="ROC" onclick="filterCategory('ROC')">ROC <span class="category-count-badge" data-cat-badge="ROC">0</span></button>
                 </div>
                 <div id="categoryResults" class="category-results">
                     <!-- Filtered Q&A items will be rendered here -->
@@ -1633,7 +1654,14 @@
                 tokBar.style.width = pct.toFixed(2) + "%";
             }
 
-            if (upBtn) upBtn.style.display = plan === "free" ? "block" : "none";
+            if (upBtn) {
+                if (plan === "enterprise") {
+                    upBtn.style.display = "none";
+                } else {
+                    upBtn.style.display = "block";
+                    upBtn.textContent = plan === "pro" ? "⬆ Upgrade to Enterprise" : "⬆ Upgrade to Pro";
+                }
+            }
         }
 
         function clearBanners() {
@@ -1661,15 +1689,20 @@
             let title = "";
             let body = "";
             let cta = "";
+            const plan = String(currentPlanName || "free").toLowerCase();
 
             if (type === "daily_limit") {
                 title = "🚫 Daily Limit Reached";
                 body = `You've used all your questions for today.<br><br>Like Claude Free and ChatGPT Free, daily limits reset at midnight.<br><br>⏰ Resets in: <strong>${fmtCountdown(secondsUntilMidnightIST())}</strong>`;
-                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro — Rs.499/mo</a>`;
+                cta = plan === "pro"
+                    ? `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Enterprise →</a>`
+                    : `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro — Rs.499/mo</a>`;
             } else if (type === "budget") {
                 title = "📊 Token Budget Finished";
                 body = `Monthly budget reached. Like Claude and ChatGPT, Fintax manages usage through monthly budgets.<br><br>Resets on: <strong>1st of next month</strong>`;
-                cta = `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade for 5× more tokens</a>`;
+                cta = plan === "pro"
+                    ? `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Enterprise →</a>`
+                    : `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade for 5× more tokens</a>`;
             } else if (type === "cutoff") {
                 title = "✂️ Answer cut short (Free output limit)";
                 body = `Free plan has a 2,048 token output limit. Pro gives 8,192 tokens (4× longer answers).`;
@@ -1818,6 +1851,30 @@
             } catch (_) {}
         }
 
+        // Category question-count badges (by user)
+        async function loadCategoryCounts() {
+            try {
+                const res = await fetch("/api/user/categories", { credentials: "include" });
+                if (!res.ok) return;
+                const cats = await res.json();
+                const by = {};
+                (cats || []).forEach((c) => {
+                    if (!c || typeof c !== "object") return;
+                    const id = String(c.id || "").toUpperCase();
+                    by[id] = Number(c.question_count || 0);
+                });
+                // ALL = sum of all (exclude ALL itself if present)
+                const sum = Object.keys(by).reduce((acc, k) => acc + (k === "ALL" ? 0 : (by[k] || 0)), 0);
+                by["ALL"] = Number.isFinite(sum) ? sum : 0;
+
+                document.querySelectorAll("[data-cat-badge]").forEach((el) => {
+                    const key = String(el.getAttribute("data-cat-badge") || "").toUpperCase();
+                    const n = by[key];
+                    el.textContent = String(Number.isFinite(n) ? n : 0);
+                });
+            } catch (_) {}
+        }
+
         function openFreePlanPopup() {
             const st = subscriptionStatus || {};
             const reqUsed = Number(st.req_used_today || 0);
@@ -1883,14 +1940,19 @@
             setCategoryLocks("pro");
         }
 
-        function showWelcomeToast() {
+        function showWelcomeToast(plan) {
+            const p = String(plan || "pro").toLowerCase();
             const toast = document.createElement("div");
             toast.className = "welcome-toast";
+            const title = p === "enterprise" ? "Welcome to Enterprise!" : "Welcome to Pro!";
+            const sub = p === "enterprise"
+                ? "16k output tokens. Highest limits unlocked."
+                : "200 questions/day. TDS & ROC unlocked.";
             toast.innerHTML = `
               <span class="icon">🎉</span>
               <div>
-                <strong>Welcome to Pro!</strong>
-                <div class="subtext">200 questions/day. TDS & ROC unlocked.</div>
+                <strong>${title}</strong>
+                <div class="subtext">${sub}</div>
               </div>
             `;
             document.body.appendChild(toast);
@@ -2131,8 +2193,10 @@
                             const div = document.createElement('div');
                             div.className = 'sidebar-search-suggestion-item';
                             div.setAttribute('data-session-id', item.session_id || '');
-                            div.innerHTML = '<div class="sidebar-search-suggestion-title">' + escapeHtml(item.title || 'New chat') + '</div>' +
-                                (item.preview ? '<div class="sidebar-search-suggestion-preview">' + escapeHtml(item.preview) + '</div>' : '');
+                            const titleHtml = (item.title_highlight || escapeHtml(item.title || 'New chat'));
+                            const previewHtml = (item.preview_highlight || (item.preview ? escapeHtml(item.preview) : ''));
+                            div.innerHTML = '<div class="sidebar-search-suggestion-title">' + titleHtml + '</div>' +
+                                (previewHtml ? '<div class="sidebar-search-suggestion-preview">' + previewHtml + '</div>' : '');
                             div.onclick = function () {
                                 const sessionId = this.getAttribute('data-session-id');
                                 if (!sessionId) return;
@@ -2175,7 +2239,25 @@
                 const url = `/api/user/queries/category/${encodeURIComponent(normalized)}`;
                 const res = await fetch(url, { credentials: 'include' });
                 if (!res.ok) {
-                    console.error('Category fetch failed:', res.status);
+                    // If backend says category is blocked for plan, show upgrade CTA.
+                    let data = null;
+                    try { data = await res.json(); } catch (_) {}
+                    const apiErr = (
+                        data &&
+                        typeof data === "object" &&
+                        data.detail &&
+                        typeof data.detail === "object"
+                    ) ? data.detail : data;
+                    const errCode = (apiErr && apiErr.error) ? String(apiErr.error) : "";
+                    const detail = (apiErr && apiErr.detail && typeof apiErr.detail === "object") ? apiErr.detail : {};
+                    if (res.status === 403 && errCode === "category_blocked") {
+                        const blocked = Array.isArray(detail.blocked_categories) ? detail.blocked_categories : [];
+                        const blockedLabel = blocked.length > 0 ? blocked.join(" and ") : (detail.category || normalized);
+                        showSystemLimitCard("blocked", blockedLabel);
+                        await loadAndUpdateStatus();
+                        return;
+                    }
+                    console.error('Category fetch failed:', res.status, apiErr);
                     return;
                 }
                 const data = await res.json();
@@ -2547,13 +2629,33 @@
             if (!messageEl) return;
             const text = getMessagePlainText(messageEl);
             if (!text) return;
+
+            // Prefer rich copy for assistant messages (preserve formatting)
+            const body = messageEl.querySelector('.message-body') || messageEl.querySelector('.message-content');
+            const htmlContent = body ? body.innerHTML : '';
             try {
-                await navigator.clipboard.writeText(text);
+                if (htmlContent && navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+                    const htmlBlob = new Blob([htmlContent], { type: 'text/html' });
+                    const textBlob = new Blob([text], { type: 'text/plain' });
+                    await navigator.clipboard.write([
+                        new ClipboardItem({
+                            'text/html': htmlBlob,
+                            'text/plain': textBlob,
+                        })
+                    ]);
+                } else {
+                    await navigator.clipboard.writeText(text);
+                }
                 const t = btn.textContent;
                 btn.textContent = '✓';
                 setTimeout(() => { btn.textContent = t || '📋'; }, 1200);
             } catch (e) {
-                console.warn('Clipboard copy failed:', e);
+                // Fallback: plain text
+                try {
+                    await navigator.clipboard.writeText(text);
+                } catch (e2) {
+                    console.warn('Clipboard copy failed:', e2);
+                }
             }
         }
 
@@ -2922,7 +3024,8 @@
         }
 
         function buildUpgradeCtaForBlockedMessage(text, forceShow = false) {
-            if (String(currentPlanName || "free").toLowerCase() !== "free") return "";
+            const plan = String(currentPlanName || "free").toLowerCase();
+            if (plan === "enterprise") return "";
             const raw = String(text || "");
             if (!raw && !forceShow) return "";
             const normalized = raw.toLowerCase();
@@ -2932,26 +3035,31 @@
                 || normalized.includes("this content is locked")
                 || normalized.includes("upgrade to pro to access this feature");
             if (!forceShow && !isRestrictedTopicMsg) return "";
+            const msg = plan === "pro"
+                ? "Unlock Enterprise features (higher output tokens & limits)."
+                : "This content is locked. Upgrade to Pro to access this feature.";
+            const btnText = plan === "pro" ? "Upgrade to Enterprise →" : "Upgrade to Pro →";
             return `
               <div data-upgrade-cta-wrap="1" style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.25);">
                 <div data-upgrade-cta-msg="1" style="color:#9ca3af;font-size:14px;line-height:1.5;margin-bottom:10px;">
-                  This content is locked. Upgrade to Pro to access this feature.
+                  ${msg}
                 </div>
                 <a data-upgrade-cta="1" href="/pricing" style="display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">
-                  Upgrade to Pro →
+                  ${btnText}
                 </a>
               </div>
             `;
         }
 
         function syncUpgradeCtaVisibility() {
-            const isFree = String(currentPlanName || "free").toLowerCase() === "free";
+            const plan = String(currentPlanName || "free").toLowerCase();
+            const show = plan !== "enterprise";
             document.querySelectorAll('[data-upgrade-cta-wrap="1"]').forEach((wrap) => {
-                wrap.style.display = isFree ? "block" : "none";
+                wrap.style.display = show ? "block" : "none";
             });
             document.querySelectorAll('a[data-upgrade-cta="1"]').forEach((el) => {
                 if (!el.closest('[data-upgrade-cta-wrap="1"]')) {
-                    el.style.display = isFree ? "inline-block" : "none";
+                    el.style.display = show ? "inline-block" : "none";
                 }
             });
         }
@@ -2964,6 +3072,14 @@
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;');
+
+            // Allow only our safe highlight tags (produced by backend) to render as HTML.
+            // Everything else remains escaped.
+            formatted = formatted
+                // match: &lt;span class="highlight"&gt; OR &lt;span class='highlight'&gt; OR &lt;span class=&quot;highlight&quot;&gt;
+                .replace(/&lt;span class=(&quot;|"|')highlight(&quot;|"|')&gt;/g, '[[HL_OPEN]]')
+                // only restore closing spans we expect for highlights
+                .replace(/&lt;\/span&gt;/g, '[[HL_CLOSE]]');
 
             // Parse markdown tables so they render as proper HTML tables (fix column alignment, rows preserved)
             formatted = parseMarkdownTables(formatted);
@@ -2982,6 +3098,11 @@
 
             // Remove emojis from displayed answer (Unicode ranges + common symbols)
             formatted = formatted.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F1E0}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{203C}\u{2049}\u{2122}\u{2139}\u{2194}-\u{2199}\u{231A}-\u{231B}\u{2328}\u{23CF}\u{23E9}-\u{23F3}\u{25AA}-\u{25AB}\u{25B6}\u{25C0}\u{25FB}-\u{25FE}\u{2614}-\u{2615}\u{2648}-\u{2653}\u{267F}\u{2693}\u{26A1}\u{26AA}-\u{26AB}\u{26BD}-\u{26BE}\u{26C4}-\u{26C5}\u{26CE}\u{26D4}\u{26EA}\u{26F2}-\u{26F3}\u{26F5}\u{26FA}\u{26FD}\u{2702}\u{2705}\u{2708}-\u{270D}\u{270F}\u{2712}\u{2714}\u{2716}\u{271D}\u{2721}\u{2728}\u{2733}-\u{2734}\u{2744}\u{2747}\u{274C}\u{274E}\u{2753}-\u{2755}\u{2757}\u{2763}-\u{2764}\u{2795}-\u{2797}\u{27A1}\u{27B0}\u{27BF}\u{2934}-\u{2935}\u{2B05}-\u{2B07}\u{2B1B}-\u{2B1C}\u{2B50}\u{2B55}\u{3030}\u{303D}\u{3297}\u{3299}]/gu, '');
+
+            // Restore highlight placeholders
+            formatted = formatted
+                .replace(/\[\[HL_OPEN\]\]/g, '<span class="highlight">')
+                .replace(/\[\[HL_CLOSE\]\]/g, '</span>');
 
             return formatted;
         }
@@ -3280,6 +3401,8 @@
 
                 // Refresh subscription UI after each answer (added)
                 await loadAndUpdateStatus();
+                // Refresh category counts after changes
+                loadCategoryCounts();
 
             } catch (error) {
                 isGenerating = false;
@@ -3321,6 +3444,8 @@
                 // Refresh sidebar so new session appears and previous is still listed
                 loadSessionsHistory();
                 setSidebarActive(currentSessionId || '');
+                // Refresh category badges (new questions will go into new session)
+                loadCategoryCounts();
 
                 // Clear chat UI
                 const messagesArea = document.getElementById('messagesArea');
@@ -3537,16 +3662,20 @@
         setWelcomePhrase();
         // Load subscription status and update UI (added)
         loadAndUpdateStatus();
+        // Load category counts for badges
+        loadCategoryCounts();
 
         // Handle post-payment upgrade redirect flag.
         (async function handleUpgradeFlag() {
             const params = new URLSearchParams(window.location.search);
             if (params.get("upgraded") !== "true") return;
+            const upgradedPlan = (params.get("plan") || "").toLowerCase() || null;
             params.delete("upgraded");
+            params.delete("plan");
             const next = `${window.location.pathname}${params.toString() ? "?" + params.toString() : ""}${window.location.hash || ""}`;
             window.history.replaceState({}, "", next);
-            await updateUIToPro();
-            showWelcomeToast();
+            await loadAndUpdateStatus();
+            showWelcomeToast(upgradedPlan || (subscriptionStatus && subscriptionStatus.plan) || "pro");
         })();
 
         // =============================================================================

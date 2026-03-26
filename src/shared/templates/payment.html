@@ -168,6 +168,11 @@
       const p = (u.searchParams.get("plan") || "pro").toLowerCase();
       return (p === "enterprise") ? "enterprise" : "pro";
     }
+    function getOrderId() {
+      const u = new URL(window.location.href);
+      const oid = (u.searchParams.get("order_id") || "").trim();
+      return oid || null;
+    }
     function paiseToRs(p) {
       const n = Number(p||0) / 100;
       return "Rs." + n.toFixed(2).replace(/\.00$/, "");
@@ -224,8 +229,13 @@
 
     async function init() {
       const plan = getPlan();
+      const existingOrderId = getOrderId();
       document.getElementById("sumPlan").textContent = plan === "enterprise" ? "Enterprise" : "Pro";
       document.getElementById("payBtn").textContent = plan === "enterprise" ? "💳 Pay Enterprise →" : "💳 Pay Rs.588.82 →";
+      if (existingOrderId) {
+        const el = document.getElementById("sumOrderId");
+        if (el) el.textContent = existingOrderId;
+      }
       document.getElementById("demoFill").addEventListener("click", () => {
         document.getElementById("cardNumber").value = "4242 4242 4242 4242";
         document.getElementById("cardExpiry").value = "12/28";
@@ -278,16 +288,21 @@
 
         setOverlay(true);
         try {
-          const order = await createOrder(plan);
-          document.getElementById("sumOrderId").textContent = order.order_id;
-          document.getElementById("sumAmount").textContent = paiseToRs(order.amount);
-          const gst = order.amount * 0.18;
-          document.getElementById("sumGst").textContent = paiseToRs(gst);
-          document.getElementById("sumTotal").textContent = paiseToRs(order.amount + gst);
-
-          const conf = await confirm(order.order_id);
+          let oid = existingOrderId;
+          let amount = null;
+          if (!oid) {
+            const order = await createOrder(plan);
+            oid = order.order_id;
+            amount = order.amount;
+            document.getElementById("sumOrderId").textContent = oid;
+            document.getElementById("sumAmount").textContent = paiseToRs(order.amount);
+            const gst = order.amount * 0.18;
+            document.getElementById("sumGst").textContent = paiseToRs(gst);
+            document.getElementById("sumTotal").textContent = paiseToRs(order.amount + gst);
+          }
+          const conf = await confirm(oid);
           document.getElementById("result").innerHTML = "✅ Payment Successful! Redirecting in 3 seconds…";
-          setTimeout(() => window.location.href = "/chat", 3000);
+          setTimeout(() => window.location.href = `/chat?upgraded=true&plan=${encodeURIComponent(plan)}`, 1500);
         } catch (e) {
           document.getElementById("result").innerHTML = "❌ Payment failed. Please try again.";
         } finally {

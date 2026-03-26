@@ -148,7 +148,7 @@ function buildFeatureList(theme, f) {
       `❌ TDS questions`,
       `❌ ROC questions`,
       `❌ Tamil / Hindi`,
-      `❌ Continue old chat`,
+      `✅ Continue old chat (within limits)`,
     ]
       .map((x) => `<li>${x}</li>`)
       .join("");

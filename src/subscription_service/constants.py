@@ -14,6 +14,7 @@ class TierConfig(TypedDict, total=False):
 
     requests_per_day: int
     tokens_per_month: int
+    max_sessions: int
     max_chunks: int
     max_output_tokens: int
     max_context_chars: int
@@ -29,11 +30,12 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
     "free": {
         "requests_per_day": 20,
         "tokens_per_month": 3_000_000,
+        "max_sessions": 600,
         "max_chunks": 3,
         "max_output_tokens": 2_048,
         "max_context_chars": 18_000,
         "history_days": 30,
-        "can_continue_chat": False,
+        "can_continue_chat": True,
         "edit_costs_request": True,
         "edit_version_history": False,
         "categories_allowed": ["GST", "INCOME_TAX", "GENERAL"],
@@ -42,6 +44,7 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
     "pro": {
         "requests_per_day": 200,
         "tokens_per_month": 15_000_000,
+        "max_sessions": 73_000,
         "max_chunks": 6,
         "max_output_tokens": 8_192,
         "max_context_chars": 36_000,
@@ -55,6 +58,7 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
     "enterprise": {
         "requests_per_day": -1,
         "tokens_per_month": 50_000_000,
+        "max_sessions": -1,
         "max_chunks": 8,
         "max_output_tokens": 16_000,
         "max_context_chars": 60_000,

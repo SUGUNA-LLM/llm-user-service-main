@@ -65,10 +65,17 @@ def _is_truncation_suspected(text: str) -> bool:
     return False
 
 class ChatService:
-    def __init__(self, db: Session, embedding_model=None, tier_config: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        db: Session,
+        embedding_model=None,
+        tier_config: Optional[Dict[str, Any]] = None,
+        subscription_plan: Optional[str] = None,
+    ):
         self.db = db
         self.embedding_model = embedding_model
         self.tier_config = tier_config or {}
+        self.subscription_plan = (subscription_plan or "free").strip().lower()
 
     async def process_chat(
         self,
@@ -112,7 +119,12 @@ class ChatService:
         # 2b. Follow-up interception processing
         try:
             from src.followup_service.application.followup_pipeline import FollowupPipeline
-            rewritten, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
+            rewritten, is_followup = FollowupPipeline.process(
+                self.db,
+                payload.session_id,
+                question,
+                plan_type=self.subscription_plan,
+            )
             if is_followup and rewritten and rewritten != question:
                 logger.info(f"Follow-up rewritten: '{question}' -> '{rewritten}'")
                 # Note: We update `question` variable used for RAG downstream context.
@@ -244,6 +256,9 @@ class ChatService:
             "tokens_used": total_tokens,
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
+            "finish_reason": answer_data.get("finish_reason"),
+            "max_tokens_used": answer_data.get("max_tokens_used"),
+            "plan_output_cap": answer_data.get("plan_output_cap"),
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
@@ -310,7 +325,16 @@ class ChatService:
             service = get_expansion_service()
             strat_enum = parse_strategy(strategy or settings.QUERY_EXPANSION_STRATEGY)
             
-            result = service.expand(query, strat_enum, max_tokens=200, use_important_words=True)
+            p = (self.subscription_plan or "free").strip().lower()
+            # Per-plan helper caps (never allow expansion to use 8192).
+            exp_cap = 200 if p == "free" else 300 if p == "pro" else 400 if p == "enterprise" else 200
+            result = service.expand(
+                query,
+                strat_enum,
+                max_tokens=exp_cap,
+                use_important_words=True,
+                plan_type=p,
+            )
             
             # Defensive unpacking
             expandeds = result.get("expanded_queries", [query])
@@ -496,18 +520,37 @@ class ChatService:
         except Exception:
             max_output_tokens = None
 
+        max_context_chars_cap = None
+        try:
+            mcc = self.tier_config.get("max_context_chars")
+            if mcc is not None:
+                max_context_chars_cap = int(mcc)
+        except Exception:
+            max_context_chars_cap = None
+
+        finish_reason = ""
+        plan_output_cap: Optional[int] = max_output_tokens
+        max_tokens_used: Optional[int] = None
+
         if settings.MISTRAL_ENABLED:
             try:
                 response = call_mistral_chat(
-                    prompt, 
-                    settings.MISTRAL_API_KEY, 
+                    prompt,
+                    settings.MISTRAL_API_KEY,
                     llm_model,
                     max_output_tokens=max_output_tokens,
+                    plan_max_tokens=max_output_tokens,
+                    max_context_chars_cap=max_context_chars_cap,
+                    task_type="final_answer",
+                    plan_type=self.subscription_plan,
                 )
                 raw = response.get("content", "")
                 answer = clean_markdown_formatting(raw)
                 usage = response.get("usage", {}) or {}
                 llm_model = response.get("model", llm_model)  # Update if different
+                finish_reason = str(response.get("finish_reason") or "")
+                max_tokens_used = response.get("max_tokens_used")
+                plan_output_cap = response.get("plan_output_cap", plan_output_cap)
 
                 # Truncation detection + single auto-continue call
                 if _is_truncation_suspected(answer):
@@ -519,6 +562,10 @@ class ChatService:
                             settings.MISTRAL_API_KEY,
                             llm_model,
                             max_output_tokens=max_output_tokens,
+                            plan_max_tokens=max_output_tokens,
+                            max_context_chars_cap=max_context_chars_cap,
+                            task_type="final_answer",
+                            plan_type=self.subscription_plan,
                         )
                         cont_raw = cont_response.get("content", "")
                         cont_answer = clean_markdown_formatting(cont_raw)
@@ -533,6 +580,9 @@ class ChatService:
                                 "total_tokens": (usage.get("total_tokens", 0) or 0)
                                 + (cont_usage.get("total_tokens", 0) or 0),
                             }
+                        finish_reason = str(cont_response.get("finish_reason") or finish_reason)
+                        max_tokens_used = cont_response.get("max_tokens_used", max_tokens_used)
+                        plan_output_cap = cont_response.get("plan_output_cap", plan_output_cap)
                     except Exception as cont_e:
                         logger.warning(f"Auto-continue call failed: {cont_e}")
             except Exception as e:
@@ -540,6 +590,22 @@ class ChatService:
                 answer = f"Based on knowledge base:\n{context[:1000]}"
         else:
              answer = f"Based on knowledge base:\n{context[:1000]}"
+
+        if finish_reason == "length":
+            plan = self.subscription_plan
+            if plan == "free":
+                answer += (
+                    "\n\n⚠️ Answer was cut short due to Free plan limit (2,048 output tokens). "
+                    "Upgrade to Pro for longer answers."
+                )
+            elif plan == "pro":
+                answer += (
+                    "\n\n⚠️ Answer was cut short. Upgrade to Enterprise for up to 16,000 token answers."
+                )
+            elif plan == "enterprise":
+                answer += (
+                    "\n\n⚠️ Answer was cut short at the maximum output length for this session."
+                )
 
         # Highlight
         if important_words:
@@ -559,7 +625,11 @@ class ChatService:
         lang_response = None
         try:
             from src.rag_service.application.multilang_service import build_language_response
-            lang_response = build_language_response(answer, include_tamil=True)
+            lang_response = build_language_response(
+                answer,
+                include_tamil=True,
+                plan_type=self.subscription_plan,
+            )
         except: pass
         
         return {
@@ -567,7 +637,10 @@ class ChatService:
             "tags": tags,
             "language_response": lang_response,
             "usage": usage,
-            "model": llm_model
+            "model": llm_model,
+            "finish_reason": finish_reason or None,
+            "max_tokens_used": max_tokens_used,
+            "plan_output_cap": plan_output_cap,
         }
 
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
@@ -593,6 +666,10 @@ class ChatService:
             response_metadata["rerank_score"] = answer_data["rerank_score"]
         if answer_data.get("context_relevance") is not None:
             response_metadata["context_relevance"] = answer_data["context_relevance"]
+        if answer_data.get("finish_reason") is not None:
+            response_metadata["finish_reason"] = answer_data.get("finish_reason")
+        if answer_data.get("plan_output_cap") is not None:
+            response_metadata["plan_output_cap"] = answer_data.get("plan_output_cap")
 
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
@@ -739,6 +816,9 @@ class ChatService:
                 "tags": answer_data.get("tags", []),
                 "query_id": query_id,
                 "response_id": response_row.id,
+                "finish_reason": answer_data.get("finish_reason"),
+                "max_tokens_used": answer_data.get("max_tokens_used"),
+                "plan_output_cap": answer_data.get("plan_output_cap"),
             }
         except HTTPException:
             raise
@@ -868,6 +948,9 @@ class ChatService:
                 settings.MISTRAL_API_KEY,
                 settings.MISTRAL_MODEL,
                 timeout=15,
+                max_output_tokens=200,
+                task_type="title",
+                plan_type=self.subscription_plan,
             )
             raw = (response.get("content") or "").strip()
             if not raw:

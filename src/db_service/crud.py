@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 from . import models
 from src.shared import schemas
 from datetime import datetime, timedelta
-from sqlalchemy import desc
+from sqlalchemy import desc, delete
 from typing import List, Optional
 import logging
 
@@ -312,6 +312,46 @@ def delete_chat_session(db: Session, session_id: str) -> bool:
     db.delete(chat)
     db.commit()
     return True
+
+
+def delete_chat_session_cascade(db: Session, session_id: str) -> int:
+    """
+    Hard-delete a session and dependent rows (FK-safe order).
+
+    Returns number of deleted chat_sessions rows (0 or 1).
+    """
+    if not session_id:
+        return 0
+
+    # Delete chat_messages first (they reference user_queries + query_responses)
+    db.execute(delete(models.ChatMessage).where(models.ChatMessage.session_id == session_id))
+
+    # Delete file uploads attached to the session
+    db.execute(delete(models.FileUpload).where(models.FileUpload.session_id == session_id))
+
+    # Delete query responses linked to queries in this session
+    qids = [
+        r[0]
+        for r in (
+            db.query(models.UserQuery.id)
+            .filter(models.UserQuery.session_id == session_id)
+            .all()
+        )
+        if r and r[0] is not None
+    ]
+    if qids:
+        db.execute(delete(models.QueryResponse).where(models.QueryResponse.query_id.in_(qids)))
+
+    # Delete user queries in this session
+    db.execute(delete(models.UserQuery).where(models.UserQuery.session_id == session_id))
+
+    # Delete the session itself
+    res = db.execute(delete(models.ChatSession).where(models.ChatSession.session_id == session_id))
+    db.commit()
+    try:
+        return int(res.rowcount or 0)
+    except Exception:
+        return 1
 
 
 # =============================================================================

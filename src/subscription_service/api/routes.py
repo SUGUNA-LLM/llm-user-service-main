@@ -231,7 +231,8 @@ async def subscription_history(
             ORDER BY created_at DESC
             """
         ),
-        {"user_id": int(user["id"])},
+        # subscriptions.user_id is users.email (VARCHAR) as enforced by add_subscription_tables migration
+        {"user_id": str(user.get("email") or email)},
     )
     rows = res.mappings().all()
     return [
@@ -288,4 +289,14 @@ async def list_plans():
             )
         )
     return PlansResponse(plans=plans)
+
+
+@router.get("/config")
+async def subscription_config():
+    """Return subscription config values used by UI/docs (source of truth)."""
+    return {
+        "free": {"max_sessions": int(TIER_CONFIG.get("free", {}).get("max_sessions", 0) or 0)},
+        "pro": {"max_sessions": int(TIER_CONFIG.get("pro", {}).get("max_sessions", 0) or 0)},
+        "enterprise": {"max_sessions": int(TIER_CONFIG.get("enterprise", {}).get("max_sessions", -1) or -1)},
+    }
 

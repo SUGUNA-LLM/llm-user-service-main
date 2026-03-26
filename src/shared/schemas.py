@@ -122,6 +122,9 @@ class HistorySearchSuggestion(BaseModel):
     session_id: str
     title: str
     preview: Optional[str] = None
+    # Optional HTML-highlighted fields (backend wraps matches in <mark>)
+    title_highlight: Optional[str] = None
+    preview_highlight: Optional[str] = None
 
 
 # =============================================================================

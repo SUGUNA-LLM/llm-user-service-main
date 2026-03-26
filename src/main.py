@@ -263,6 +263,20 @@ async def lifespan(app: FastAPI):
             except Exception as drop_e:
                 logger.warning("⚠️ Drop subscriptions migration skipped: %s", drop_e, exc_info=True)
 
+            # Migration: session_edit_history table for edit version history (Pro/Enterprise)
+            try:
+                from src.db_service.migrations.add_session_edit_history import run as run_add_session_edit_history
+                run_add_session_edit_history(engine)
+            except Exception as edit_hist_e:
+                logger.error("❌ Edit history migration failed: %s", edit_hist_e, exc_info=True)
+
+            # Migration: message_versions table for per-message version history
+            try:
+                from src.db_service.migrations.add_message_versions import run as run_add_message_versions
+                run_add_message_versions(engine)
+            except Exception as msg_ver_e:
+                logger.error("❌ Message versions migration failed: %s", msg_ver_e, exc_info=True)
+
             # Check extra tables and display connected or not in terminal
             extra_tables = ["chat_sessions", "chat_messages", "file_uploads"]
             logger.info("📋 Tables status:")
@@ -324,29 +338,69 @@ async def lifespan(app: FastAPI):
         async with AsyncSessionLocal() as session:
             await TokenService(session).reset_monthly_all_users()
 
-    async def _cleanup_free_history() -> None:
-        """Daily 2 AM job: delete Free user history older than 30 days."""
+    async def _cleanup_expired_history() -> None:
+        """Daily 2 AM job: delete history beyond plan retention (Free/Pro)."""
         from src.db_service.database import AsyncSessionLocal
         from sqlalchemy import text
+        from datetime import datetime, timedelta
         async with AsyncSessionLocal() as session:
-            # user_id in chat_sessions is email string; join via users.email.
+            # Idempotent set-based cleanup, excluding latest session and temporary sessions.
+            free_cutoff = datetime.utcnow() - timedelta(days=30)
             await session.execute(
                 text(
                     """
+                    WITH latest AS (
+                      SELECT DISTINCT ON (cs.user_id)
+                        cs.user_id,
+                        cs.session_id
+                      FROM chat_sessions cs
+                      JOIN users u ON u.email = cs.user_id
+                      WHERE u.subscription = 'free'
+                        AND cs.is_temporary = FALSE
+                      ORDER BY cs.user_id, cs.updated_at DESC, cs.created_at DESC
+                    )
                     DELETE FROM chat_sessions cs
                     USING users u
                     WHERE cs.user_id = u.email
                       AND u.subscription = 'free'
-                      AND cs.updated_at < (NOW() - INTERVAL '30 days')
+                      AND cs.is_temporary = FALSE
+                      AND cs.created_at < :cutoff
+                      AND cs.session_id <> (SELECT l.session_id FROM latest l WHERE l.user_id = cs.user_id)
                     """
-                )
+                ),
+                {"cutoff": free_cutoff},
+            )
+            pro_cutoff = datetime.utcnow() - timedelta(days=365)
+            await session.execute(
+                text(
+                    """
+                    WITH latest AS (
+                      SELECT DISTINCT ON (cs.user_id)
+                        cs.user_id,
+                        cs.session_id
+                      FROM chat_sessions cs
+                      JOIN users u ON u.email = cs.user_id
+                      WHERE u.subscription = 'pro'
+                        AND cs.is_temporary = FALSE
+                      ORDER BY cs.user_id, cs.updated_at DESC, cs.created_at DESC
+                    )
+                    DELETE FROM chat_sessions cs
+                    USING users u
+                    WHERE cs.user_id = u.email
+                      AND u.subscription = 'pro'
+                      AND cs.is_temporary = FALSE
+                      AND cs.created_at < :cutoff
+                      AND cs.session_id <> (SELECT l.session_id FROM latest l WHERE l.user_id = cs.user_id)
+                    """
+                ),
+                {"cutoff": pro_cutoff},
             )
             await session.commit()
 
     # Schedule jobs
     scheduler.add_job(_run_daily_reset, "cron", hour=0, minute=0)
     scheduler.add_job(_run_monthly_reset, "cron", day=1, hour=0, minute=5)
-    scheduler.add_job(_cleanup_free_history, "cron", hour=2, minute=0)
+    scheduler.add_job(_cleanup_expired_history, "cron", hour=2, minute=0)
     scheduler.start()
     app.state.scheduler = scheduler
 

@@ -163,7 +163,11 @@ class SubscriptionService:
                 "plan": plan,
                 "payment_id": payment_id,
                 "expires_at": expires_at,
-                "message": "Pro plan activated successfully!" if plan == "pro" else "Subscription activated successfully.",
+                "message": (
+                    "Pro plan activated successfully!" if plan == "pro" 
+                    else "Enterprise plan activated successfully!" if plan == "enterprise" 
+                    else "Subscription activated successfully."
+                ),
             }
         except Exception:
             await self._db.rollback()

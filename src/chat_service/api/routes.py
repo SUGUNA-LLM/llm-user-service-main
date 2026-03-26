@@ -8,7 +8,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, func
 from sentence_transformers import SentenceTransformer
 from typing import Optional
 
@@ -43,6 +43,51 @@ def _format_hm(seconds: int) -> str:
     h = s // 3600
     m = (s % 3600) // 60
     return f"{h}h {m}m"
+
+
+def _track_usage_atomic(db: Session, *, email: str, tokens_used: int, prompt_tokens: int, completion_tokens: int) -> None:
+    """
+    Increment request + token counters for a user (best-effort).
+    Used by chat and edit endpoints (enterprise edits may skip calling this).
+    """
+    if not email:
+        return
+    try:
+        db.execute(
+            text(
+                """
+                UPDATE users
+                SET
+                  req_used_today = req_used_today + 1,
+                  token_used_month = token_used_month + :tokens_used
+                WHERE email = :email
+                """
+            ),
+            {"email": email, "tokens_used": int(tokens_used or 0)},
+        )
+        db.commit()
+
+        try:
+            db.execute(
+                text(
+                    """
+                    INSERT INTO token_usage (user_id, date, requests, tokens_in, tokens_out, cost_paise)
+                    VALUES (:user_email, CURRENT_DATE, 1, :tokens_in, :tokens_out, 0)
+                    ON CONFLICT (user_id, date) DO UPDATE SET
+                      requests   = token_usage.requests + 1,
+                      tokens_in  = token_usage.tokens_in + EXCLUDED.tokens_in,
+                      tokens_out = token_usage.tokens_out + EXCLUDED.tokens_out
+                    """
+                ),
+                {"user_email": email, "tokens_in": int(prompt_tokens or 0), "tokens_out": int(completion_tokens or 0)},
+            )
+            db.commit()
+        except Exception as ledger_e:
+            db.rollback()
+            logger.warning("Token usage ledger upsert failed: %s", ledger_e, exc_info=True)
+    except Exception as track_e:
+        db.rollback()
+        logger.warning("Subscription usage tracking failed: %s", track_e, exc_info=True)
 
 
 def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
@@ -153,6 +198,10 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
 
     if req_limit != -1 and req_used >= req_limit:
         sec = _seconds_until_midnight_ist()
+        msg = f"You have used all {req_limit} daily questions for today."
+        # Free continuation UX: clear upgrade prompt
+        if plan == "free":
+            msg = "Free limit reached. Please upgrade."
         raise HTTPException(
             status_code=429,
             detail={
@@ -162,7 +211,7 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
                 "limit": req_limit,
                 "resets_in": _format_hm(sec),
                 "resets_at": "midnight IST",
-                "message": f"You have used all {req_limit} daily questions for today.",
+                "message": msg,
                 "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
             },
         )
@@ -173,6 +222,9 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
             reset_date = date(today_d.year + 1, 1, 1)
         else:
             reset_date = date(today_d.year, today_d.month + 1, 1)
+        msg = f"Monthly token budget finished. Resets on {reset_date.strftime('%B %d')}."
+        if plan == "free":
+            msg = "Free limit reached. Please upgrade."
         raise HTTPException(
             status_code=429,
             detail={
@@ -181,7 +233,7 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
                 "used": tok_used,
                 "limit": tok_limit,
                 "resets_on": reset_date.strftime("%B %d, %Y"),
-                "message": f"Monthly token budget finished. Resets on {reset_date.strftime('%B %d')}.",
+                "message": msg,
                 "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
             },
         )
@@ -358,9 +410,30 @@ async def chat(
             )
 
         # ------------------------------------------------------------------
+        # SESSION OWNERSHIP VALIDATION (before limits)
+        # - Allows all plans to continue old chats
+        # - Still blocks if session_id is not owned by the user
+        # ------------------------------------------------------------------
+        session_id_from_frontend = payload.get("session_id") or None
+        if session_id_from_frontend:
+            sess = crud.get_chat_session_by_session_id(db, str(session_id_from_frontend))
+            if not sess:
+                # Unified error shape for "reopen/continue old chat" safety rule
+                raise HTTPException(
+                    status_code=404,
+                    detail={"status": "error", "message": "Session not found or access denied"},
+                )
+            if sess.user_id != current_user_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail={"status": "error", "message": "Session not found or access denied"},
+                )
+
+        # ------------------------------------------------------------------
         # LIMITS CHECK (MUST BE FIRST) — stop execution before RAG/LLM
         # ------------------------------------------------------------------
         lim = _enforce_limits_or_429(db, current_user_id)
+        # NOTE: Reopen/continue old chats is allowed for all plans.
         access = _enforce_category_and_language_or_403(
             question=question,
             plan=str(lim.get("plan") or "free"),
@@ -389,11 +462,44 @@ async def chat(
         # If provided and valid → continue; else create new session.
         is_temporary = payload.get("is_temporary", False)
         user_id = current_user_id
-        session_id_from_frontend = payload.get("session_id") or None
 
         # Subscription tier config (used for enterprise-only features like larger context/chunks/output tokens).
         # Safe fallback to free if DB value is missing/invalid.
         tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
+
+        # ------------------------------------------------------------------
+        # SOFT CAP: max_sessions (when creating a NEW session via /chat)
+        # - Only applies when session_id is NOT provided (new chat thread)
+        # - Only for non-temporary sessions
+        # - Enterprise max_sessions = -1 (unlimited)
+        # ------------------------------------------------------------------
+        if (not session_id_from_frontend) and (not is_temporary):
+            max_sessions = int(tier_cfg.get("max_sessions", -1) or -1)
+            if max_sessions != -1:
+                history_days = int(tier_cfg.get("history_days", -1) or -1)
+                cutoff = (datetime.utcnow() - timedelta(days=history_days)) if history_days != -1 else None
+                q = db.query(func.count(models.ChatSession.id)).filter(
+                    models.ChatSession.user_id == user_id,
+                    models.ChatSession.is_temporary.is_(False),
+                )
+                if cutoff:
+                    q = q.filter(models.ChatSession.created_at >= cutoff)
+                session_count = int(q.scalar() or 0)
+                if session_count >= max_sessions:
+                    oldest = (
+                        db.query(models.ChatSession.session_id)
+                        .filter(
+                            models.ChatSession.user_id == user_id,
+                            models.ChatSession.is_temporary.is_(False),
+                        )
+                        .order_by(models.ChatSession.created_at.asc())
+                        .first()
+                    )
+                    if oldest and oldest[0]:
+                        try:
+                            crud.delete_chat_session_cascade(db, str(oldest[0]))
+                        except Exception as e:
+                            logger.warning("Soft-cap deletion failed for session %s: %s", oldest[0], e, exc_info=True)
 
         query_create = schemas.QueryCreate(
             query_text=question,
@@ -415,7 +521,12 @@ async def chat(
             },
         )
         
-        service = ChatService(db, embedding_model, tier_config=dict(tier_cfg))
+        service = ChatService(
+            db,
+            embedding_model,
+            tier_config=dict(tier_cfg),
+            subscription_plan=str(lim.get("plan") or "free"),
+        )
         result = await service.process_chat(
             payload=query_create,
             reranking_enabled=reranking_enabled,
@@ -432,55 +543,18 @@ async def chat(
         # -------------------------------------------------------------
         # Subscription usage tracking (atomic SQL update, no race)
         # -------------------------------------------------------------
-        try:
-            # Track usage by login email (token_usage.user_id stores users.email).
-            if current_user_id:
-                tokens_used = int(result.get("tokens_used") or 0)
-                prompt_tokens = int(result.get("prompt_tokens") or 0)
-                completion_tokens = int(result.get("completion_tokens") or 0)
-
-                # 1) Always commit the atomic counters increment (so Today updates even if token_usage fails).
-                db.execute(
-                    text(
-                        """
-                        UPDATE users
-                        SET
-                          req_used_today = req_used_today + 1,
-                          token_used_month = token_used_month + :tokens_used
-                        WHERE email = :email
-                        """
-                    ),
-                    {"email": current_user_id, "tokens_used": tokens_used},
-                )
-                db.commit()
-
-                # 2) Best-effort token_usage upsert (may fail if UNIQUE(user_id,date) missing).
-                try:
-                    db.execute(
-                        text(
-                            """
-                            INSERT INTO token_usage (user_id, date, requests, tokens_in, tokens_out, cost_paise)
-                            VALUES (:user_email, CURRENT_DATE, 1, :tokens_in, :tokens_out, 0)
-                            ON CONFLICT (user_id, date) DO UPDATE SET
-                              requests   = token_usage.requests + 1,
-                              tokens_in  = token_usage.tokens_in + EXCLUDED.tokens_in,
-                              tokens_out = token_usage.tokens_out + EXCLUDED.tokens_out
-                            """
-                        ),
-                        {"user_email": current_user_id, "tokens_in": prompt_tokens, "tokens_out": completion_tokens},
-                    )
-                    db.commit()
-                except Exception as ledger_e:
-                    db.rollback()
-                    logger.warning("Token usage ledger upsert failed: %s", ledger_e, exc_info=True)
-        except Exception as track_e:
-            db.rollback()
-            # Never block the chat response if tracking fails; log and continue.
-            logger.warning("Subscription usage tracking failed: %s", track_e, exc_info=True)
+        _track_usage_atomic(
+            db,
+            email=current_user_id or "",
+            tokens_used=int(result.get("tokens_used") or 0),
+            prompt_tokens=int(result.get("prompt_tokens") or 0),
+            completion_tokens=int(result.get("completion_tokens") or 0),
+        )
         
         # Return format expected by frontend (session_id from active session)
-        return {
+        resp = {
             "status": "success",
+            "message": ("Chat continued successfully" if session_id_from_frontend else "Chat created successfully"),
             "answer": result["answer"],
             "reply": result["answer"],
             "important_words": result.get("important_words", []),
@@ -495,6 +569,7 @@ async def chat(
             "tokens_used": result.get("tokens_used", 0),
             "access_control": access,
         }
+        return resp
 
     except HTTPException:
         raise
@@ -514,7 +589,11 @@ async def new_chat(
     Router delegates to session_service; no DB logic here.
     """
     try:
-        from src.auth_service.application.session_service import create_new_session
+        from src.auth_service.application.session_service import (
+            create_new_session,
+            enforce_retention_cleanup,
+            enforce_session_limits,
+        )
 
         if not current_user_id:
             raise HTTPException(
@@ -522,12 +601,38 @@ async def new_chat(
                 detail="Authentication required. Use cookie or Authorization: Bearer token.",
             )
 
+        lim = _enforce_limits_or_429(db, current_user_id)
+        plan = str(lim.get("plan") or "free")
+        cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
+
+        retention = enforce_retention_cleanup(
+            db,
+            user_id=current_user_id,
+            plan_type=plan,
+            retention_days=int(cfg.get("history_days") or 0),
+        )
+
+        # Session limit enforcement remains unchanged (separate from retention).
+        enforcement = enforce_session_limits(
+            db,
+            user_id=current_user_id,
+            plan_type=plan,
+            max_sessions=int(cfg.get("max_sessions") or 0),
+            retention_days=0,
+        )
+
+        if enforcement.get("status") == "blocked":
+            # Keep HTTP 200 so frontend can still clear UI safely, but do not create session.
+            return enforcement
+
         new_session = create_new_session(db, current_user_id)
 
         return {
             "status": "success",
             "session_id": new_session.session_id,
-            "message": "New chat session created"
+            "message": "New chat session created",
+            "retention": retention,
+            "enforcement": enforcement,
         }
     except Exception as e:
         logger.error(f"❌ New chat session creation failed: {e}", exc_info=True)
@@ -608,8 +713,53 @@ def get_sessions_history(
             detail="Authentication required. Use cookie or Authorization: Bearer token.",
         )
     user_id = current_user_id
-    service = ChatService(db, embedding_model)
-    return service.get_user_history(user_id, limit=limit)
+    # Apply plan-based retention (history_days) for sidebar
+    row = _ensure_resets_and_fetch_usage(db, user_id)
+    plan = str(row.get("subscription") or "free").strip().lower()
+    cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
+    history_days = int(cfg.get("history_days", -1) or -1)
+    cutoff = (datetime.utcnow() - timedelta(days=history_days)) if history_days != -1 else None
+
+    q = (
+        db.query(models.ChatSession)
+        .filter(
+            models.ChatSession.user_id == user_id,
+            models.ChatSession.is_temporary.is_(False),
+        )
+    )
+    if cutoff:
+        q = q.filter(models.ChatSession.created_at >= cutoff)
+    sessions = q.order_by(models.ChatSession.updated_at.desc()).limit(limit).all()
+
+    try:
+        from src.chat_service.application.session_badge_service import calculate_session_badge
+    except Exception:
+        calculate_session_badge = None
+
+    out = []
+    for s in sessions:
+        hist = (s.history or {}) if isinstance(s.history, dict) else {}
+        title = hist.get("title") or "New chat"
+        if not hist.get("title"):
+            # keep existing behavior: don't show temporary/no-title items in sidebar
+            continue
+        if calculate_session_badge:
+            try:
+                category = calculate_session_badge(db, s.session_id)
+            except Exception:
+                category = "GENERAL"
+        else:
+            category = "GENERAL"
+        out.append(
+            {
+                "session_id": s.session_id,
+                "title": title,
+                "category": category,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            }
+        )
+    return out
 
 
 @router.patch("/sessions/{session_id}/history")
@@ -715,7 +865,76 @@ async def chat_edit(
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required.")
+
+    # Plan config (used for edit gating + version history)
+    usage_row = _ensure_resets_and_fetch_usage(db, current_user_id)
+    plan = str(usage_row.get("subscription") or "free").strip().lower()
+    cfg = dict(TIER_CONFIG.get(plan, TIER_CONFIG["free"]))
+    edit_costs = bool(cfg.get("edit_costs_request", True))
+
+    # Only Free/Pro edits consume a request slot (enterprise edits are "free")
+    lim = None
+    if edit_costs:
+        lim = _enforce_limits_or_429(db, current_user_id)
+    else:
+        lim = {"plan": plan, "cfg": cfg}
+
     service = ChatService(db, embedding_model)
+
+    # Save edit version history (Pro/Enterprise only) before overwriting
+    if bool(cfg.get("edit_version_history", False)):
+        try:
+            q_before = crud.get_query_by_id(db, data.query_id)
+            if q_before and (q_before.user_id == current_user_id):
+                sid = (q_before.session_id or "").strip()
+                if sid:
+                    resp_before = crud.get_response_by_query_id(db, data.query_id)
+                    msg_before = crud.get_chat_message_by_session_and_query(db, sid, int(data.query_id))
+                    from sqlalchemy import func as _func
+
+                    last_v = (
+                        db.query(_func.max(models.SessionEditHistory.version_number))
+                        .filter(
+                            models.SessionEditHistory.session_id == sid,
+                            models.SessionEditHistory.user_id == current_user_id,
+                        )
+                        .scalar()
+                        or 0
+                    )
+                    db.add(
+                        models.SessionEditHistory(
+                            session_id=sid,
+                            user_id=current_user_id,
+                            query_id=int(data.query_id),
+                            version_number=int(last_v) + 1,
+                            question=str(q_before.query_text or ""),
+                            answer=str((resp_before.response_text if resp_before else "") or ""),
+                        )
+                    )
+
+                    # Also store per-message version history (message_versions)
+                    if msg_before:
+                        last_mv = (
+                            db.query(_func.max(models.MessageVersion.version_number))
+                            .filter(models.MessageVersion.message_id == int(msg_before.id))
+                            .scalar()
+                            or 0
+                        )
+                        plain = str((resp_before.response_text if resp_before else "") or "")
+                        # Backend does not store rendered HTML today; keep raw_html as plain for backward compatibility.
+                        db.add(
+                            models.MessageVersion(
+                                message_id=int(msg_before.id),
+                                version_number=int(last_mv) + 1,
+                                raw_html_content=plain,
+                                plain_text_content=plain,
+                            )
+                        )
+                    db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.warning("Edit version history save failed: %s", e, exc_info=True)
+
     # 1. Update user_queries row: query_text + metadata.edited = true; commit in crud
     query_row = service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
     session_id = (query_row and query_row.session_id) or ""
@@ -724,12 +943,12 @@ async def chat_edit(
     # 2. Mark all messages after this query in session as hidden (no physical delete)
     service.hide_future_messages(session_id, data.query_id, current_user_id)
     # 3. Enforce limits + category/language for edited question
-    lim = _enforce_limits_or_429(db, current_user_id)
     access = _enforce_category_and_language_or_403(
         question=data.new_text.strip(),
         plan=str(lim.get("plan") or "free"),
         cfg=dict(lim.get("cfg") or {}),
     )
+    tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
 
     # 4a. Fully restricted: persist locked message directly
     if access.get("all_restricted"):
@@ -757,8 +976,14 @@ async def chat_edit(
             "access_control": access,
         }
 
-    # 4b. Allowed/mixed: regenerate with allowed-topic override
-    result = await service.regenerate_response(
+    # 4b. Allowed/mixed: regenerate with allowed-topic override (tier-aware LLM limits)
+    rag_service = ChatService(
+        db,
+        embedding_model,
+        tier_config=tier_cfg,
+        subscription_plan=str(lim.get("plan") or "free"),
+    )
+    result = await rag_service.regenerate_response(
         data.query_id,
         reranking_enabled=reranking_enabled,
         reranker_type=reranker_type,
@@ -782,6 +1007,16 @@ async def chat_edit(
     # Category is always recomputed from new question text in update_query_text_and_metadata (not reused).
     row_after = crud.get_query_by_id(db, data.query_id)
     new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
+
+    # Usage: only when edit costs a request (FREE/PRO). Enterprise: do not increment.
+    if edit_costs:
+        _track_usage_atomic(
+            db,
+            email=current_user_id or "",
+            tokens_used=int(result.get("tokens_used") or 0),
+            prompt_tokens=int(result.get("prompt_tokens") or 0),
+            completion_tokens=int(result.get("completion_tokens") or 0),
+        )
     return {
         "status": "success",
         "answer": result["answer"],
@@ -792,6 +1027,61 @@ async def chat_edit(
         "category": new_category,
         "access_control": access,
     }
+
+
+@router.get("/chat/session/{session_id}/versions")
+def get_edit_versions(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
+):
+    """
+    Return edit version history for a session (Pro/Enterprise only).
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    usage_row = _ensure_resets_and_fetch_usage(db, current_user_id)
+    plan = str(usage_row.get("subscription") or "free").strip().lower()
+    cfg = dict(TIER_CONFIG.get(plan, TIER_CONFIG["free"]))
+    if not bool(cfg.get("edit_version_history", False)):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "feature_not_available",
+                "message": "Edit history requires Pro plan.",
+                "feature": "edit_version_history",
+                "upgrade": "/pricing",
+            },
+        )
+
+    # Verify session ownership
+    sess = crud.get_chat_session_by_session_id(db, session_id)
+    if not sess or sess.user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="Session not found or access denied")
+
+    rows = (
+        db.query(models.SessionEditHistory)
+        .filter(
+            models.SessionEditHistory.session_id == session_id,
+            models.SessionEditHistory.user_id == current_user_id,
+        )
+        .order_by(models.SessionEditHistory.version_number.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "session_id": r.session_id,
+            "query_id": r.query_id,
+            "version_number": r.version_number,
+            "question": r.question,
+            "answer": r.answer,
+            "edited_at": r.edited_at.isoformat() if r.edited_at else None,
+        }
+        for r in rows
+    ]
 
 
 @router.post("/chat/regenerate")
@@ -845,7 +1135,13 @@ async def chat_regenerate(
             "access_control": access,
         }
 
-    service = ChatService(db, embedding_model)
+    tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
+    service = ChatService(
+        db,
+        embedding_model,
+        tier_config=tier_cfg,
+        subscription_plan=str(lim.get("plan") or "free"),
+    )
     result = await service.regenerate_response(
         data.query_id,
         reranking_enabled=reranking_enabled,

@@ -76,6 +76,12 @@ def call_mistral_chat(
     model: str,
     timeout: int = 120,
     max_output_tokens: int | None = None,
+    # Backward/forward compatible aliases + optional metadata (safe to ignore)
+    max_tokens: int | None = None,
+    temperature: float = 0.2,
+    task_type: str | None = None,
+    plan_type: str | None = None,
+    **_: Any,
 ) -> Dict[str, Any]:
     """Call MISTRAL API with the given prompt."""
     if not api_key:
@@ -219,7 +225,9 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # KEY FIX: compute with MAX_MODEL_TOKENS=32,000 so available_tokens doesn't collapse to near-zero.
     approx_prompt_tokens = len(prompt_text) // 4
     available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
-    effective_max_output_tokens = int(max_output_tokens) if max_output_tokens else MAX_OUTPUT_TOKENS
+    # Support both `max_output_tokens` and `max_tokens` kwargs (some callers use OpenAI-style naming).
+    cap = max_output_tokens if max_output_tokens is not None else max_tokens
+    effective_max_output_tokens = int(cap) if cap is not None else MAX_OUTPUT_TOKENS
     if effective_max_output_tokens < 0:
         effective_max_output_tokens = MAX_OUTPUT_TOKENS
 
@@ -237,7 +245,7 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     data = {
         "model": model,
         "messages": messages,
-        "temperature": 0.2,  # Stable configuration for consistent RAG answers
+        "temperature": float(temperature) if temperature is not None else 0.2,
         "max_tokens": max_tokens
     }
 

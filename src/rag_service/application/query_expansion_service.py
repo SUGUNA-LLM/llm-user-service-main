@@ -118,7 +118,8 @@ class QueryExpansionService:
         query: str,
         strategy: Optional[ExpansionStrategy] = None,
         max_tokens: int = 200,
-        use_important_words: bool = True
+        use_important_words: bool = True,
+        plan_type: Optional[str] = None,
     ) -> Dict:
         """
         Expand query using the specified strategy.
@@ -161,7 +162,7 @@ class QueryExpansionService:
             if strategy == ExpansionStrategy.static:
                 return self._expand_static(query, use_important_words)
             elif strategy == ExpansionStrategy.llm:
-                return self._expand_llm(query, use_important_words)
+                return self._expand_llm(query, use_important_words, max_tokens=max_tokens, plan_type=plan_type)
             elif strategy == ExpansionStrategy.hybrid:
                 return self._expand_hybrid(query, use_important_words)
             elif strategy == ExpansionStrategy.module_wise:
@@ -437,7 +438,13 @@ class QueryExpansionService:
         
         return [k for k in keywords if k and len(k) > 2]
     
-    def _expand_llm(self, query: str, use_important_words: bool) -> Dict:
+    def _expand_llm(
+        self,
+        query: str,
+        use_important_words: bool,
+        max_tokens: int = 200,
+        plan_type: Optional[str] = None,
+    ) -> Dict:
         """Expand using LLM-based dynamic expansion."""
         if not self._llm_expansion_available:
             return {
@@ -467,7 +474,23 @@ Expanded Query:"""
             api_key = settings.MISTRAL_API_KEY
             model = settings.MISTRAL_MODEL
             
-            result = call_mistral_chat(prompt, api_key, model)
+            # Query expansion is a helper call; keep a tight cap and never fall back to 8192.
+            helper_cap = 200
+            try:
+                helper_cap = int(max_tokens) if int(max_tokens) > 0 else 200
+            except Exception:
+                helper_cap = 200
+            helper_cap = min(helper_cap, 512)
+
+            result = call_mistral_chat(
+                prompt,
+                api_key,
+                model,
+                max_output_tokens=helper_cap,
+                timeout=15,
+                task_type="expansion",
+                plan_type=(plan_type or "unknown"),
+            )
             expanded_text = result.get("content", "").strip()
             
             # Clean up the response
@@ -511,7 +534,7 @@ Expanded Query:"""
         # If LLM is available, enhance with LLM expansion
         if self._llm_expansion_available:
             try:
-                llm_result = self._expand_llm(query, use_important_words)
+                llm_result = self._expand_llm(query, use_important_words, max_tokens=200)
                 
                 # Combine expanded queries (prioritize static, add LLM if different)
                 expanded_queries = static_result.get("expanded_queries", [query])
