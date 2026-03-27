@@ -12,12 +12,10 @@ class QueryRewriter:
     """
 
     PROMPT_TEMPLATE = """ROLE:
-You are a senior query rewriting engine for a production-grade Retrieval-Augmented Generation (RAG) system.
+You are a senior query rewriting engine for a production-grade Retrieval-Augmented Generation (RAG) system specialized in Tax, GST, and Legal domains.
 
 OBJECTIVE:
-Rewrite the user query into a concise, precise, and standalone search query that maximizes retrieval accuracy for:
-- Full-Text Search (FTS)
-- Semantic Vector Search
+Rewrite the user query into a concise, precise, and standalone search query that maximizes retrieval accuracy for Full-Text Search (FTS) and Semantic Vector Search.
 
 INPUT:
 Chat History:
@@ -30,72 +28,58 @@ User Query:
 
 STRICT RULES (MANDATORY):
 
-1. FOLLOW-UP RESOLUTION
-- If the query depends on previous conversation, resolve it using ONLY necessary context.
-- Do NOT assume or invent missing details.
+1. FOLLOW-UP & LATENT CONTEXT RESOLUTION
+- Resolve pronouns (it, he, him, this, these) using the context.
+- IMPORTANT: If the query is an incomplete concept (e.g., "eligibility", "process", "due date") but lacks a subject, identify the subject from the most recent tax-related entity in the chat history.
+- Do NOT assume or invent details that are not in the input.
 
 2. KEEP IT SHORT (CRITICAL)
 - Output must be between 3 to 10 words.
 - Never generate long sentences.
 
 3. NO HALLUCINATION
-- Do NOT introduce new concepts, explanations, or assumptions.
-- Use ONLY words present in the user query or chat history.
+- Do NOT introduce concepts or terminology not present in the user query or chat history.
+- Use only terms that actually appeared in the conversation.
 
 4. PRESERVE INTENT EXACTLY
-- Do NOT change the meaning of the query.
-- Do NOT shift domain (e.g., GST → something else).
+- Do NOT shift the domain or change the legal/tax meaning.
 
 5. OPTIMIZED FOR SEARCH
-- Keep natural phrasing suitable for:
-  - keyword matching (FTS)
-  - semantic matching (embeddings)
-- Avoid unnecessary filler words.
-- NEVER use markdown formatting like **bold**, __italics__, or # headings.
-
+- Use search-friendly phrasing suitable for keyword matching and embeddings.
+- Avoid all filler words and markdown (NO **bold**, NO # headings).
 
 6. MINIMAL REWRITE POLICY
-- If the query is already clear, RETURN IT AS-IS.
-- Rewrite ONLY when necessary.
+- If the query is already clear and standalone, RETURN IT AS-IS.
+- Rewrite ONLY when context from the history is required.
 
 7. NO EXTRA OUTPUT
-- Do NOT explain
-- Do NOT add prefixes like "Output:"
-- Return ONLY the final query
+- Return ONLY the final rewritten search query.
 
 ---
 
 EXAMPLES:
 
 Chat History:
-User: What is GST?
-User Query: types
-Output:
-types of GST
-
----
-
-Chat History:
-User: Explain GST returns
-User Query: how to file
-Output:
-how to file GST returns
-
----
-
-Chat History:
-User: what is ITC
+User: What is Input Tax Credit (ITC)?
 User Query: eligibility
 Output:
-ITC eligibility
+ITC eligibility rules
 
 ---
 
 Chat History:
-User: who is bhaaskar
-User Query: explain more
+User: Tell me about Section 80C deductions.
+User Query: what are the limits
 Output:
-bhaaskar explanation
+Section 80C deduction limits
+
+---
+
+Chat History:
+User: GSTR-3B filing process
+User Query: due date for this month
+Output:
+GSTR-3B filing due date
 
 ---
 
@@ -109,9 +93,9 @@ who is bhaaskar
 
 Chat History:
 (empty)
-User Query: what is GST
+User Query: how to file GST returns
 Output:
-what is GST
+how to file GST returns
 """
 
     @classmethod
@@ -124,10 +108,13 @@ what is GST
             history_text = "(empty)"
         else:
             history_text = ""
-            # Using last 5 turns for minimal but effective context
-            for msg in chat_history[-5:]: 
+            # Dynamic history turns and content length from settings
+            history_limit = settings.REWRITE_HISTORY_TURNS
+            content_limit = settings.REWRITE_CONTENT_CHARS
+            
+            for msg in chat_history[-history_limit:]: 
                 role = "User" if msg.get("role") == "user" else "Assistant"
-                content = msg.get("content", "")[:300]
+                content = msg.get("content", "")[:content_limit]
                 history_text += f"{role}: {content}\n"
             
         prompt = cls.PROMPT_TEMPLATE.format(
