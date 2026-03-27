@@ -26,6 +26,8 @@ from src.subscription_service.schemas import (
     PlanInfo,
     SubscriptionHistoryItem,
     SubscriptionStatusResponse,
+    EnterpriseSupportRequest,
+    EnterpriseSupportResponse,
 )
 
 
@@ -299,4 +301,37 @@ async def subscription_config():
         "pro": {"max_sessions": int(TIER_CONFIG.get("pro", {}).get("max_sessions", 0) or 0)},
         "enterprise": {"max_sessions": int(TIER_CONFIG.get("enterprise", {}).get("max_sessions", -1) or -1)},
     }
+
+
+@router.post("/enterprise/support", response_model=EnterpriseSupportResponse)
+async def create_enterprise_support_ticket(
+    body: EnterpriseSupportRequest,
+    db: AsyncSession = Depends(get_async_db),
+    email: Optional[str] = Depends(get_current_user_email),
+):
+    """Create a priority support ticket for Enterprise users."""
+    if not email:
+        return _error(401, "auth_required", "Authentication required.", {})
+
+    user = await _get_user_id_and_plan(db, email)
+    if not user:
+        return _error(401, "user_not_found", "Authenticated user not found.", {"email": email})
+
+    plan = (user.get("subscription") or "free").strip().lower()
+    if plan != "enterprise":
+        return _error(403, "enterprise_required", "Priority support is only available on the Enterprise plan.", {"plan": plan})
+
+    service = SubscriptionService(db)
+    ticket_id = await service.create_support_ticket(
+        user_email=str(user["email"]),
+        subject=body.subject,
+        message=body.message
+    )
+
+    return EnterpriseSupportResponse(
+        ticket_id=ticket_id,
+        status="created",
+        message="Enterprise priority support ticket created successfully."
+    )
+
 

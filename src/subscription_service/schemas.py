@@ -137,3 +137,18 @@ class UsageSnapshot(BaseModel):
     today: date
     month_start: date
 
+
+class EnterpriseSupportRequest(BaseModel):
+    """Request body for creating an enterprise support ticket."""
+
+    subject: str = Field(..., min_length=1, max_length=100)
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+class EnterpriseSupportResponse(BaseModel):
+    """Response body for enterprise support ticket creation."""
+
+    ticket_id: str
+    status: str
+    message: str
+

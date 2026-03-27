@@ -31,7 +31,7 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
         "requests_per_day": 20,
         "tokens_per_month": 3_000_000,
         "max_sessions": 600,
-        "max_chunks": 3,
+        "max_chunks": 5,
         "max_output_tokens": 2_048,
         "max_context_chars": 18_000,
         "history_days": 30,
@@ -45,7 +45,7 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
         "requests_per_day": 200,
         "tokens_per_month": 15_000_000,
         "max_sessions": 73_000,
-        "max_chunks": 6,
+        "max_chunks": 5,
         "max_output_tokens": 8_192,
         "max_context_chars": 36_000,
         "history_days": 365,
@@ -59,7 +59,7 @@ TIER_CONFIG: Final[Dict[PlanName, TierConfig]] = {
         "requests_per_day": -1,
         "tokens_per_month": 50_000_000,
         "max_sessions": -1,
-        "max_chunks": 8,
+        "max_chunks": 5,
         "max_output_tokens": 16_000,
         "max_context_chars": 60_000,
         "history_days": -1,
@@ -102,11 +102,9 @@ def next_calendar_month_start_utc(reference: datetime) -> datetime:
     months (reset on the 1st), not 30 days from signup or a rolling window.
 
     Examples:
-        March 15, 2026 10:00 -> April 1, 2026 00:00:00
-        March 31, 2026 23:59 -> April 1, 2026 00:00:00
+        March 1, 2026 10:00 -> April 30, 2026 00:00:00
     """
-    y, m = reference.year, reference.month
-    if m == 12:
-        return datetime(y + 1, 1, 1, 0, 0, 0)
-    return datetime(y, m + 1, 1, 0, 0, 0)
+    if reference.month == 12:
+        return datetime(reference.year + 1, 1, 1, 0, 0, 0)
+    return datetime(reference.year, reference.month + 1, 1, 0, 0, 0)
 

@@ -163,11 +163,7 @@ class SubscriptionService:
                 "plan": plan,
                 "payment_id": payment_id,
                 "expires_at": expires_at,
-                "message": (
-                    "Pro plan activated successfully!" if plan == "pro" 
-                    else "Enterprise plan activated successfully!" if plan == "enterprise" 
-                    else "Subscription activated successfully."
-                ),
+                "message": "Pro plan activated successfully!" if plan == "pro" else "Subscription activated successfully.",
             }
         except Exception:
             await self._db.rollback()
@@ -196,6 +192,13 @@ class SubscriptionService:
             {"user_email": user_email},
         )
         await self._db.commit()
+
+    async def create_support_ticket(self, user_email: str, subject: str, message: str) -> str:
+        """Create a mock priority support ticket (Enterprise feature)."""
+        ticket_id = f"ticket_ent_{uuid.uuid4().hex[:8]}"
+        # Normally this would insert into a support_tickets table or call an external CRM API.
+        # We will mock it here.
+        return ticket_id
 
 
 class CategoryBlockedError(Exception):

@@ -1721,7 +1721,8 @@
             }
 
             const cardHtml = `
-              <div style="max-width:680px;margin:10px auto;padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:#202123;text-align:center;">
+              <div style="position:relative;max-width:680px;margin:10px auto;padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);background:#202123;text-align:center;">
+                <button type="button" onclick="this.parentElement.remove()" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#9ca3af;font-size:20px;cursor:pointer;line-height:1;" aria-label="Close">&times;</button>
                 <div style="font-weight:800;color:#ececf1;margin-bottom:10px;">${title}</div>
                 <div style="color:#9ca3af;line-height:1.5;">${body}</div>
                 ${cta}
@@ -3040,8 +3041,9 @@
                 : "This content is locked. Upgrade to Pro to access this feature.";
             const btnText = plan === "pro" ? "Upgrade to Enterprise →" : "Upgrade to Pro →";
             return `
-              <div data-upgrade-cta-wrap="1" style="margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.25);">
-                <div data-upgrade-cta-msg="1" style="color:#9ca3af;font-size:14px;line-height:1.5;margin-bottom:10px;">
+              <div data-upgrade-cta-wrap="1" style="position:relative;margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.25);">
+                <button type="button" onclick="this.parentElement.remove()" style="position:absolute;top:10px;right:10px;background:none;border:none;color:#9ca3af;font-size:18px;cursor:pointer;line-height:1;" aria-label="Close">&times;</button>
+                <div data-upgrade-cta-msg="1" style="color:#9ca3af;font-size:14px;line-height:1.5;margin-bottom:10px;padding-right:20px;">
                   ${msg}
                 </div>
                 <a data-upgrade-cta="1" href="/pricing" style="display:inline-block;padding:8px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">

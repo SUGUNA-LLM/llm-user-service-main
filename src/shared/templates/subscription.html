@@ -63,7 +63,8 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <h2>Current Plan</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <a class="btn" href="/pricing">Upgrade</a>
+            <a id="upgradeBtn" class="btn" href="/pricing">Upgrade</a>
+            <button id="supportBtn" class="btn" type="button" style="display:none;background:rgba(34,197,94,0.12);border-color:rgba(34,197,94,0.35);color:#d1fae5;">Priority Support</button>
             <button id="cancelBtn" class="btn" type="button">Cancel Plan</button>
           </div>
         </div>
@@ -134,6 +135,16 @@
       const cats = Array.isArray(st.categories_allowed) ? st.categories_allowed.join(", ") : "All";
       const langs = Array.isArray(st.languages) ? st.languages.join(", ") : "All";
       document.getElementById("features").innerHTML = `Categories: ${cats}<br>Languages: ${langs}`;
+
+      const supportBtn = document.getElementById("supportBtn");
+      const upgradeBtn = document.getElementById("upgradeBtn");
+      if ((st.plan || "free").toLowerCase() === "enterprise") {
+        if (supportBtn) supportBtn.style.display = "inline-flex";
+        if (upgradeBtn) upgradeBtn.style.display = "none";
+      } else {
+        if (supportBtn) supportBtn.style.display = "none";
+        if (upgradeBtn) upgradeBtn.style.display = "inline-flex";
+      }
     }
 
     function renderHistory(items) {
@@ -183,6 +194,31 @@
           window.location.href = "/api/auth/login";
           return;
         }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = old;
+      }
+    });
+
+    document.getElementById("supportBtn").addEventListener("click", async () => {
+      const subject = window.prompt("Priority Support - Enter subject:");
+      if (!subject) return;
+      const message = window.prompt("Priority Support - Enter your concern/message:");
+      if (!message) return;
+      
+      const btn = document.getElementById("supportBtn");
+      const old = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Submitting...";
+
+      try {
+        const res = await fetchJson("/api/user/subscription/enterprise/support", {
+          method: "POST",
+          body: JSON.stringify({ subject, message })
+        });
+        alert(`Enterprise priority support ticket created successfully!\nTicket ID: ${res.ticket_id}`);
+      } catch (e) {
+        alert("Failed to create priority support ticket.");
       } finally {
         btn.disabled = false;
         btn.textContent = old;
