@@ -78,8 +78,9 @@ class RerankingService:
                     self._available_types.add(RerankerType.CROSS_ENCODER)
                     logger.info(f"✅ Cross-encoder reranker loaded: {model_name}")
                     # Use first successful model as default
-                    if 'cross-encoder/ms-marco-MiniLM-L-6-v2' not in self._cross_encoder_rerankers:
+                    if 'default' not in self._cross_encoder_rerankers:
                         self._cross_encoder_rerankers['default'] = reranker
+
                     break
                 except Exception as e:
                     logger.debug(f"Failed to load {model_name}: {e}")
@@ -194,6 +195,9 @@ class RerankingService:
         """
         if not chunks:
             return []
+
+        #every uery will be in lower case
+        query = query.lower().strip()
         
         # Limit chunks for initial reranking (top 30)
         chunks_to_rerank = chunks[:min(initial_limit, len(chunks))]
@@ -228,7 +232,7 @@ class RerankingService:
                 return self._apply_advanced_scoring(query, chunks, top_k)
             
             # Apply advanced scoring and select best 5
-            return self._apply_advanced_scoring(query, reranked, top_k)
+            return reranked[:top_k]
         except Exception as e:
             logger.error(f"❌ Reranking failed with {reranker_type}: {e}", exc_info=True)
             return self._apply_advanced_scoring(query, chunks, top_k)
@@ -379,7 +383,10 @@ class RerankingService:
         """Rerank using LLM-based approach."""
         if not self._llm_reranker_available:
             return chunks[:top_k]
-        
+
+        if len(chunks) < 10:
+            return chunks[:top_k]
+
         try:
             from .mistral import call_mistral_chat
             
@@ -662,8 +669,8 @@ Ranking:"""
         
         # Penalize very short chunks (likely incomplete)
         word_count = len(chunk_text.split())
-        if word_count < 10:
-            penalty += 0.3
+        if word_count < 5:
+            penalty += 0.1
         elif word_count < 20:
             penalty += 0.1
         

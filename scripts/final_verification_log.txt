@@ -1,0 +1,13 @@
+﻿Test Case                 | Category   | Rewritten Query                    
+--------------------------------------------------------------------------------
+General Identity (Suguna) | GENERAL    | Can you provide information about t
+  -> Retrieval Query: Suguna identity profile personal details background information
+--------------------------------------------------------------------------------
+General Identity (Bhaaskar) | GENERAL    | Who is Bhaaskar?
+  -> Retrieval Query: Bhaaskar person profile identity details biography
+--------------------------------------------------------------------------------
+GST Specific (ITC Types)  | GST        | What are the different types of Inp
+  -> Retrieval Query: ITC types GST input tax credit eligibility conditions reversal rules utilization blocks
+--------------------------------------------------------------------------------
+
+Γ£à Verification complete.

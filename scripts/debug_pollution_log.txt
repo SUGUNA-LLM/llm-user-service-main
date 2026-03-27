@@ -1,0 +1,20 @@
+﻿Testing Query: 'who is bhaaskar' with GST history...
+
+--- REWRITER OUTPUT ---
+{
+  "intent": "identity_check",
+  "entity": "Bhaaskar",
+  "rewritten_query": "Who is Bhaaskar? Provide background, profile, or organizational/individual identity details (contextually isolated from previous GST/ITC discussion).",
+  "retrieval_query": "Bhaaskar person identity profile background organization affiliation role expertise",
+  "keywords": [
+    "Bhaaskar",
+    "identity",
+    "profile",
+    "background",
+    "organization"
+  ],
+  "category": "GENERAL"
+}
+-----------------------
+
+Γ£à CLEAN: Retrieval query is domain-agnostic.

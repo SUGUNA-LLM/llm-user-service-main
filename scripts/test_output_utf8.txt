@@ -1,0 +1,10 @@
+﻿
+>>> TESTING QUERY: what is GST?
+Before commit
+After commit
+FAILED: 'charmap' codec can't encode character '\u2705' in position 9: character maps to <undefined>
+
+>>> TESTING QUERY: what is the GST on moon exploration?
+Before commit
+After commit
+FAILED: 'charmap' codec can't encode character '\u2705' in position 9: character maps to <undefined>

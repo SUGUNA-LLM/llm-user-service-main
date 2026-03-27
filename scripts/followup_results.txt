@@ -1,0 +1,28 @@
+============================================================
+FOLLOW-UP VERIFICATION TEST
+============================================================
+
+Scenario: Pronoun Resolution
+  Prev Query: What is GST?
+  Curr Query: How much is its rate?
+  Is Follow-up detected: True (Expected: True)
+  Rewritten Query: 'What is the current GST rate?'
+----------------------------------------
+Scenario: Ambiguous Continuation
+  Prev Query: Explain TDS on rent.
+  Curr Query: Tell me more.
+  Is Follow-up detected: True (Expected: True)
+  Rewritten Query: 'explain TDS on rent in detail (rate, applicability, exceptions)'
+----------------------------------------
+Scenario: Standalone Query
+  Prev Query: What is GST?
+  Curr Query: How to file ITR?
+  Is Follow-up detected: False (Expected: False)
+  (Skipping rewrite)
+----------------------------------------
+Scenario: Entity Overlap (Implicit Follow-up)
+  Prev Query: Tell me about Section 80C.
+  Curr Query: What are the limits?
+  Is Follow-up detected: True (Expected: True)
+  Rewritten Query: 'eligibility limits under Section 80C'
+----------------------------------------

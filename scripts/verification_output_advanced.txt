@@ -1,0 +1,11 @@
+﻿Original             | Rewritten                      | Retrieval Query                         
+----------------------------------------------------------------------------------------------------
+define the types     | What are the different types o | types of GST classification CGST SGST IG
+   [Category: GST] [Intent: definition_and_classification]
+----------------------------------------------------------------------------------------------------
+What are its types?  | What are the different types o | types of ITC under GST classification in
+   [Category: ITC] [Intent: classification/taxonomy]
+----------------------------------------------------------------------------------------------------
+eligibility          | What are the eligibility condi | ITC eligibility rules GST Section 16 con
+   [Category: ITC] [Intent: determine conditions or requirements for qualification/eligibility]
+----------------------------------------------------------------------------------------------------

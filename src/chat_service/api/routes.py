@@ -8,7 +8,6 @@ import time
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sentence_transformers import SentenceTransformer
 from typing import Optional
 
 from src.db_service.database import get_db
@@ -26,12 +25,15 @@ router = APIRouter(tags=["Chat"])
 # Initialize embedding model (shared across requests)
 # TODO: Move this to a dedicated ModelService or Singleton to avoid circular imports
 try:
+    from sentence_transformers import SentenceTransformer
     embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+    logger.info("Embedding model loaded successfully.")
 except Exception as e:
-    logger.error(f"Failed to load embedding model: {e}")
+    logger.error(f"Failed to load embedding model — vector search will be disabled: {e}")
     embedding_model = None
 
-#the chat creation point
+
+# the chat creation point
 @router.post("/chat")
 async def chat(
     payload: dict,
@@ -52,7 +54,7 @@ async def chat(
         question = payload.get("question") or payload.get("query_text")
         if not question:
             raise HTTPException(status_code=400, detail="Missing 'question' field")
-        
+
         logger.info(f"📨 Chat request: {question[:100]}")
 
         if not current_user_id:
@@ -74,7 +76,7 @@ async def chat(
             is_temporary=is_temporary,
             user_id=user_id,
         )
-        
+
         service = ChatService(db, embedding_model)
         result = await service.process_chat(
             payload=query_create,
@@ -82,9 +84,9 @@ async def chat(
             reranker_type=reranker_type,
             limit=limit,
             hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-            query_expansion_enabled=True # Default for chat endpoint
+            query_expansion_enabled=True  # Default for chat endpoint
         )
-        
+
         # Return format expected by frontend (session_id from active session)
         return {
             "status": "success",
@@ -133,6 +135,8 @@ async def new_chat(
             "session_id": new_session.session_id,
             "message": "New chat session created"
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"❌ New chat session creation failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -187,7 +191,7 @@ def get_user_favourites(
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
-    
+
     return crud.get_favourites_by_user(db, current_user_id, limit=limit)
 
 
@@ -231,7 +235,7 @@ def delete_session(
             status_code=401,
             detail="Authentication required.",
         )
-    
+
     service = ChatService(db, embedding_model)
     result = service.delete_session(session_id, current_user_id)
     if result == "not_found":
@@ -240,7 +244,7 @@ def delete_session(
         raise HTTPException(status_code=403, detail="You do not have permission to delete this session")
     if not result:
         raise HTTPException(status_code=500, detail="Database error occurred during deletion")
-    
+
     return {"status": "success", "message": "Session deleted successfully"}
 
 
@@ -312,14 +316,14 @@ def get_session_favourites(
     """
     if not current_user_id:
         raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
-    
+
     # Verify session ownership
     session = crud.get_chat_session_by_session_id(db, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     if session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only access your own sessions.")
-    
+
     return crud.get_chat_messages_by_session(db, session_id, favourites_only=True, limit=limit)
 
 

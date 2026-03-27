@@ -7,7 +7,6 @@ Supports multiple expansion strategies:
 4. Module-wise expansion
 5. Token-optimized expansion
 """
-import os
 import re
 import logging
 from typing import List, Dict, Optional, Tuple

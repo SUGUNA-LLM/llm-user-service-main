@@ -1,0 +1,205 @@
+
+>>> TESTING QUERY: what is GST
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: docs_chunks]
+(Excise Duties) Act gambling (cid:226) State Cesses and Surcharges in so (cid:226) Service Tax far as they relate to supply of (cid:226) Additional Customs Duty Special goods and services Additional Duty of Customs (cid:226) Octroi and Entry Tax Purchase Tax 3. Some of the features of Indias Goods and Services Tax (cid:226) GST Council as Apex federal body (Art 279A) (cid:226) Destination-based consumption tax (cid:226) Concurrent dual GST (cid:226) Components of GST Centra...
+REWRITTEN QUERY: <what are the fundamental concepts, definitions, and key aspects of Goods and Services Tax (GST) in India, including its structure, applicability, and impact on taxation?>
+SUCCESS: GST (Goods and Services Tax) is a destination-based, multi-stage indirect tax levied on the supply of goods and services across India. It replaced multiple indirect taxes (like Sales Tax, VAT, Service Tax, etc.) under a dual GST model (Concurrent & Dual GST) to ensure federalism while simplifying taxation.
+
+Key features from the context:
+1. Constitutional Basis: Introduced via the Constitution (101st Amendment) Act, 2016 (Article 246A).
+2. Dual Model: Shared between Central GST (CGST) and State GST (SGST) (with Integrated GST (IGST) for inter-state supplies).
+3. Compensation Mechanism: The GST Compensation to States Act, 2017 ensures states are compensated for revenue loss during transition.
+4. Implementation: Rolled out nationwide on 1 July 2017.
+
+>>> TESTING QUERY: types
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: docs_chunks]
+any type of Cabin Class if there be public bus two classes including AC only on the Bus. (NAME). 4 & 5 Not AC III Actual fare by Second/ 'B' if two classes eligible Deluxe/ordinary (NAME) class only, the for Air bus lower class If travelling three classes, the middle or second class. If there be four classes, the third class 3 & Not AC III Actual fare by Bunk class Lowest class below eligible Deluxe/ordinary for Air bus travellingNote:(NAME): 1. In case of places not connec...
+REWRITTEN QUERY: <types of GST categories, classifications, and schemes in India including GST rates, registration types, and taxable events under GST Act>
+SUCCESS: The context mentions two key types of tax evasion detection mechanisms under GST:
+
+1. Electronic Matching of Input Tax Credit (ITC) – Online verification of ITC across India reduces manual errors and enhances transparency, making evasion harder to hide.
+
+2. Dual Monitoring Structure – GST introduces two layers of oversight:
+   - Central Government (CBDT)
+   - State Governments (State Tax Authorities)
+   This reduces the risk of evasion slipping through as both levels can cross-check transactions.
+
+>>> TESTING QUERY: explain more
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+upees, whichever is lower; and
+(c) such a company has no default in repayment of such borrowings subsisting
+at the time of making transactions under this section.
+Guidance Note on CARO 2016
+owned subsidiary company or any guarantee
+given or security provided by a holding company
+in respect of any loan made to its wholly owned
+subsidiary company; or
+(d) any guarantee given or security provided by aholding company in respect of loan made by any
+bank or financial institution t...
+REWRITTEN QUERY: <What is bhaaskar in GST implementation plan and its working mechanism?>
+SUCCESS: The provided context outlines specific business activities that are excluded from the scope of the Companies Act, 2013 (CARO 2020) and GST scheme-related rules:
+
+### 1. Business Activities Excluded from CARO 2020 (Revised 2022)
+A company engaged in any of the following cannot be audited under CARO 2020:
+- (i) Financing activities (e.g., loans, advances) for non-own business.
+- (ii) Trading in government securities, bonds, stocks, or marketable securities.
+- (iii) Hire-purchase agreements (under the Hire-Purchase Act, 1972).
+- (iv) Insurance business.
+- (v) Managing chits/kuries (lottery-like schemes) or similar illegal arrangements.
+- (vi) Collecting lump-sum funds (e.g., subscriptions, unit sales) for schemes (likely mutual funds, NCDs, or similar investments).
+
+---
+
+### 2. GST Scheme Contravention & Corrective Actions
+If a registered taxpayer wrongly opts for a GST scheme (e.g., Composition Scheme, QRMP, etc.) or violates scheme rules, the proper officer takes the following steps:
+- Issues a Show Cause Notice (GST CMP-05) within 15 days of receipt.
+- Taxpayer must reply within 15 days.
+- Officer decides within 30 days of reply:
+  - Accepts the reply → Scheme continues.
+  - Denies option → Taxpayer must exit the scheme and pay tax as a normal taxpayer from the next day.
+- If denied, the taxpayer must file GST ITC-01 (stock statement) for inputs/inventory held.
+
+---
+### 3. GST Input Tax Credit (ITC) Rules (Partial Context)
+- Job Worker Transactions must be reported in GST ITC-04 within 25 days of the month following the specified period (default: 6-month period).
+- Extensions may be granted by the Commissioner (via notification).
+
+---
+Key Takeaway:
+- CARO 2020 does not apply to companies in financing, securities trading, insurance, or chit funds.
+- GST scheme violations trigger a show-cause process (GST CMP-05/07) and mandatory stock disclosure (ITC-01) if denied.
+
+>>> TESTING QUERY: eligibility
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+ndustrial undertaking;
+(iv) in a case where the industrial undertaking manufactures or produces articles or things, the
+undertaking employs ten or more workers in a manufacturing process carried on with the aid of
+power, or employs twenty or more workers in a manufacturing process carried on without the aid
+of power :
+Provided that the condition in clause (i) shall not apply in respect of any industrial undertaking which is
+formed as a result of the re-establishment, recons...
+REWRITTEN QUERY: <eligibility criteria for GST registration in India, including conditions for voluntary registration, mandatory registration thresholds, and exceptions under GST Act>
+SUCCESS: Eligibility for GST Registration:
+
+1. Mandatory Registration:
+   - Required for persons liable under Section 22 or Section 24 (e.g., businesses exceeding turnover thresholds).
+   - Must apply within 30 days of becoming liable (or 5 days prior for casual/non-resident taxable persons).
+
+2. Voluntary Registration:
+   - Small businesses (turnover below threshold) can opt-in voluntarily.
+
+3. Exemptions:
+   - Not liable if:
+     - Exclusively supply non-taxable/wholly exempt goods/services (e.g., agricultural produce).
+     - All supplies are taxable under reverse charge (Notification No. 5/2017).
+     - Engaged only in agricultural activities (for produce supply).
+
+4. Special Cases:
+   - SEZ units/developers require separate registration from their non-SEZ business.
+   - Casual/non-resident taxable persons must register before starting business.
+
+>>> TESTING QUERY: who is bhaaskar
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+1-4-2002).
+2. Ins. by Act 21 of 1998, s. 3 (w.e.f. 1-10-1998).
+3. Ins. by Act 11 of 1987, s. 3 (w.e.f. 1-4-1988).
+4. Ins. by Act 33 of 2009, s. 3 (w.r.e.f. 1-4-2009).
+5. Ins. by Act 4 of 1988, s. 3 (w.e.f. 1-4-1989).
+6. Ins. by Act 49 of 1991, s. 3 (w.e.f. 1-4-1991).
+7. Ins. by Act 49 of 2005, s. 30 and the Schedule (w.e.f. 28-12-2005). This amendment has been struck down by the
+Supreme Courts order dated 25th September, 2014 in the Madras Bar Association Vs Union of India....
+REWRITTEN QUERY: <bhaaskar bharadwaj role in GST implementation plan, responsibilities, and process flow in India's tax system</b>
+SUCCESS: Insufficient information in the knowledge base.
+
+>>> TESTING QUERY: tell me about him
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+of the CGST Act are given at page nos. 268-272]
+14 Substituted vide The Finance Act, 2023 dated 31.03.2023, notified through Notification No. 28/2023 CT
+dated 31.07.2023 - Brought into force w.e.f. 01.08.2023, prior to its substitution, it was read as: "National or
+Regional Benches".
+15 Substituted vide The Finance Act, 2023 dated 31.03.2023, notified through Notification No. 28/2023 CT
+dated 31.07.2023 - Brought into force w.e.f. 01.08.2023, prior to its substitution, it w...
+REWRITTEN QUERY: <Who is "him" in the context of GST implementation plan, its purpose, eligibility criteria, and working mechanism?>
+SUCCESS: ✅ "Who is 'him' in the GST Scheme Context?"
+
+🔍 Key Reference from Context:
+The term "him" in the provided GST context refers to:
+- A registered person under the GST regime who has opted for a special tax scheme (e.g., Composition Scheme under CGST Act, 2017).
+
+---
+
+📋 Contextual Breakdown:
+- "Day immediately preceding the date from which he becomes liable to pay tax as a normal taxpayer..."
+  → "Him" = The registered person who was initially under a special tax scheme (e.g., Composition Scheme) but is now reverting to standard GST taxation (Section 9 of CGST Act, 2017).
+
+- "Proper officer has reason to believe that the registered person has wrongly opted for the scheme..."
+  → "Him" = The registered person who incorrectly opted for the scheme or violated its provisions, triggering a show-cause notice (FORM GST CMP-05).
+
+- "Subsequently... the registered person... has to forward a statement in FORM GST ITC-01..."
+  → "Him" = The registered person who was denied continuation in the scheme and must now declare stock details (inputs/inventory) via FORM GST ITC-01.
+
+---
+📌 Conclusion:
+"Him" consistently refers to:
+✅ A GST-registered entity (business/individual) who:
+   - Was part of a special tax scheme (e.g., Composition Scheme).
+   - Faces scheme violations, wrongful opt-in, or transition back to standard GST.
+   - Must comply with scheme-specific obligations (e.g., stock declaration, show-cause replies).
+
+>>> TESTING QUERY: what is the input tax credit
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+credit claimed in accordance with the provisions of clauses (c) and (d) of
+sub-section (1) of section 18 shall be verified with the corresponding details furnished
+by the corresponding supplier in FORM GSTR-1 or as the case may be, in FORM
+GSTR- 4, on the common portal.
+(2) The amount of credit in the case of supply of capital goods or plant and machinery, for the
+purposes of sub-section (6) of section 18, shall be calculated by reducing the input tax on the said
+goods at t...
+REWRITTEN QUERY: <what are the rules, conditions, and process for claiming Input Tax Credit (ITC) under GST in India, including eligibility, documentation, and filing requirements?>
+SUCCESS: Input Tax Credit (ITC) in GST refers to the credit available to a registered taxpayer for the tax (GST) paid on inputs (goods/services used for business) that can be set off against the output tax (GST payable on sales). This ensures taxpayers are not double-taxed on the same value chain.
+
+Key features from the context:
+- Verified online via GSTN portal.
+- Electronic matching across India ensures transparency and reduces evasion.
+- Encourages compliance by reducing manual intervention.
+
+>>> TESTING QUERY: conditions for it
+CONTEXT LENGTH: 3072
+CONTEXT PREVIEW: [Source: book_chunks]
+manufacturing process carried on with the aid of power,
+or employs twenty or more workers in a manufacturing process carried on without the aid of power.
+Explanation.Where any machinery or plant or any part thereof previously used for any purpose in
+any backward area is transferred to a new business in that area or in any other backward area and the total
+value of the machinery or plant or part so transferred does not exceed twenty per cent of the total value of
+the machine...
+REWRITTEN QUERY: <conditions for registration under GST in India>
+SUCCESS: Conditions for GST Registration (as per Section 25 and context):
+
+1. Mandatory Registration:
+   - Required within 30 days if liable under Section 22 (threshold turnover) or Section 24 (other cases).
+   - Must register in each State/UT where liable to supply goods/services.
+
+2. Special Cases:
+   - Casual/Non-resident taxable persons: Apply at least 5 days before starting business.
+   - SEZ units/developers: Need separate registration (distinct from non-SEZ business in the same State/UT).
+
+3. Voluntary Registration:
+   - Small businesses (turnover below threshold) can opt in voluntarily.
+   - Excludes:
+     - Suppliers of tax-exempt goods/services (e.g., agricultural produce, wholly exempt supplies).
+     - Suppliers only liable under reverse charge (unless notified otherwise).
+
+4. Exemptions:
+   - Agriculturists (for produce from land cultivation).
+   - Suppliers exclusively dealing in non-taxable goods/services.
+
+5. Registration Process:
+   - PAN-based, State-specific.
+   - Allotted a 15-digit GSTIN (GST Identification Number).

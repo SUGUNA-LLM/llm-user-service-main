@@ -1,0 +1,25 @@
+﻿--- TEST CASE: define the types ---
+Rewritten: What are the different types of Goods and Services Tax (GST) in India?
+Retrieval: types of GST CGST SGST IGST UTGST integrated goods and services tax central goods and services tax state goods and services tax union territory goods and services tax
+Category:  GST
+Intent:    definition
+--------------------------------------------------
+--- TEST CASE: What are its types? ---
+Rewritten: What are the different types of Input Tax Credit (ITC) under GST?
+Retrieval: ITC types GST input tax credit classification inputs input services capital goods eligible ineligible credits
+Category:  ITC
+Intent:    classification
+--------------------------------------------------
+--- TEST CASE: eligibility ---
+Rewritten: What are the eligibility criteria for claiming Input Tax Credit (ITC) under GST in India?
+Retrieval: ITC eligibility conditions GST Section 16(1) Section 16(2) Section 16(3) Section 17(5) blocked credit rules input tax credit rules
+Category:  ITC
+Intent:    eligibility_check
+--------------------------------------------------
+--- TEST CASE: what is suguna ---
+Rewritten: Who is Suguna?
+Retrieval: Suguna person identity profile details
+Category:  GENERAL
+Intent:    identity_check
+--------------------------------------------------
+Γ£à Verification complete.

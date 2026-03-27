@@ -2,10 +2,7 @@ from typing import List, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 import logging
-import json
-import os
 
 logger = logging.getLogger("fintax")
 

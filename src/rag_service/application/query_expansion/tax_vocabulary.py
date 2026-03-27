@@ -12108,6 +12108,90 @@ QUERY_EXPANSION_PATTERNS = {
 
 }
 
+# --------------------------------------------------
+# Vocabulary Integration & Normalization
+# --------------------------------------------------
+def _normalize_concept_data(data):
+    """Normalize various data formats into standard DOMAIN_KNOWLEDGE schema."""
+    if isinstance(data, list):
+        return {
+            "synonyms": data,
+            "subtopics": [],
+            "routing_keywords": data # Add to routing_keywords so they are searchable
+        }
+    if isinstance(data, dict):
+        # Already a dict, ensure basic keys exist
+        standard = {
+            "synonyms": data.get("synonyms", []),
+            "subtopics": data.get("subtopics", []),
+            "routing_keywords": data.get("routing_keywords", [])
+        }
+        # If synonyms exist but routing_keywords don't, copy them
+        if not standard["routing_keywords"] and standard["synonyms"]:
+            standard["routing_keywords"] = standard["synonyms"][:]
+            
+        # Copy other specific keyword fields if they exist
+        for k, v in data.items():
+            if k not in ["synonyms", "subtopics", "routing_keywords"]:
+                standard[k] = v
+                # Also add to routing if it's a list of keywords
+                if k.endswith("_keywords") and isinstance(v, list):
+                    standard["routing_keywords"].extend(v)
+        
+        # Deduplicate routing
+        standard["routing_keywords"] = list(dict.fromkeys(standard["routing_keywords"]))
+        return standard
+    
+    val_str = str(data)
+    return {"synonyms": [val_str], "subtopics": [], "routing_keywords": [val_str]}
+
+def _merge_vocabulary(base_dict, source_dict, prefix=""):
+    """Recursively flatten and merge source dictionaries into base_dict."""
+    for key, value in source_dict.items():
+        if isinstance(value, dict) and "chapters" in value:
+            # Special case for NACIN flyers etc.
+            _merge_vocabulary(base_dict, value["chapters"], f"{prefix}{key} ")
+        elif isinstance(value, dict) and "IGST_CORE" in value: # Specific for IGST_UTGST structure
+             _merge_vocabulary(base_dict, value, f"{prefix}{key} ")
+        elif isinstance(value, dict) and not any(k in value for k in ["synonyms", "routing_keywords"]):
+            # Nested dictionary that isn't a concept data dict -> recurse
+            _merge_vocabulary(base_dict, value, f"{prefix}{key} ")
+        else:
+            # It's a concept
+            concept_name = (f"{prefix}{key}").strip().lower()
+            norm_data = _normalize_concept_data(value)
+            
+            if concept_name in base_dict:
+                # Merge into existing
+                existing = base_dict[concept_name]
+                existing["synonyms"].extend(norm_data["synonyms"])
+                existing["subtopics"].extend(norm_data["subtopics"])
+                existing["routing_keywords"].extend(norm_data["routing_keywords"])
+                # Deduplicate
+                existing["synonyms"] = list(dict.fromkeys(existing["synonyms"]))
+                existing["subtopics"] = list(dict.fromkeys(existing["subtopics"]))
+                existing["routing_keywords"] = list(dict.fromkeys(existing["routing_keywords"]))
+                base_dict[concept_name] = existing
+            else:
+                base_dict[concept_name] = norm_data
+
+# 1. Normalize existing DOMAIN_KNOWLEDGE entries first
+for concept in list(DOMAIN_KNOWLEDGE.keys()):
+    DOMAIN_KNOWLEDGE[concept] = _normalize_concept_data(DOMAIN_KNOWLEDGE[concept])
+
+# 2. Merge all unreferenced dictionaries
+_merge_vocabulary(DOMAIN_KNOWLEDGE, TAX_SYNONYMS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, LESSON_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, CGST_RULES_2017_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, IGST_UTGST_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, GST_CHAPTER_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, GST_FLYERS_NACIN_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, RNR_REPORT_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, TAX_AUDIT_44AB_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, TRANSFER_PRICING_92E_KEYWORDS)
+_merge_vocabulary(DOMAIN_KNOWLEDGE, CARO_2020_KEYWORDS)
+
+
 # Common GST Sections
 
 GST_SECTIONS = [

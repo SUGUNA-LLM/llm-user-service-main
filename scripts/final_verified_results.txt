@@ -1,0 +1,308 @@
+
+>>> TESTING QUERY: what is GST
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: docs_chunks]
+Systems may be referred to regarding the detailed procedure for issuance of FORM GST ASMT-10 on scrutiny functionality on ACES-GST application. The proper officer shall mention the parameter-wise details of the discrepancies noticed by him in FORM GST ASMT-10 and shall also upload the worksheets and supporting document(s)/ annexures, if any. 5.5 For each GSTIN identified for scrutiny, the proper officer is required to scrutinize all the returns pertaining to the correspondi...
+REWRITTEN QUERY: what is GST definition
+SUCCESS: ### GST Definition & Key Aspects (Based on Context & GST Law)
+
+- GST (Goods and Services Tax) is an indirect tax levied on the supply of goods and services across India, replacing multiple state-level taxes (e.g., VAT, CST) and central taxes (e.g., excise duty).
+- Dual Tax Structure:
+  - CGST (Central GST) – Collected by the central government.
+  - SGST (State GST) – Collected by state governments.
+  - IGST (Integrated GST) – Applied for inter-state supplies (shared between Centre and states).
+
+- Taxable Events:
+  - Supply of goods/services (including exempted supplies if utilized for taxable purposes).
+  - Ineligible ITC (Input Tax Credit) – Interest (under Section 50(3) CGST Act) is now charged only on ITC availed *and utilized* (not just availed) for non-taxable purposes (amended retrospectively from July 2017 via GST Council decisions).
+
+- Scrutiny Process (Relevant to Your Query):
+  - FORM GST ASMT-10: Issued by tax officers to highlight discrepancies (e.g., mismatches between GSTR-1 and GSTR-3B).
+  - Deadline for Response: Registered persons must reply via FORM GST ASMT-11 within 15 days (or extended by the officer).
+  - Exempted Supplies: If claimed under SAC 99545 (Land/UD Portion), ensure compliance with GST exemptions (e.g., completion certificates, joint development agreements).
+
+- Key Clarification from GST Council (2021):
+  - Interest on ineligible ITC is now net cash liability-based (only if utilized for taxable purposes).
+  - Example: If exempted turnover (Rs. 48,21,94,048) is not taxable, but ITC was claimed for it, interest may apply only if the ITC was used for taxable transactions.
+
+---
+Note: For your case (FY 2018–19), ensure:
+1. Exemptions are documentarily supported (e.g., SAC codes, agreements).
+2. ITC was not utilized for taxable supplies (to avoid interest under Section 50(3)).
+3. Reply to FORM GST ASMT-10 within the deadline with evidence (e.g., contracts, certificates).
+
+>>> TESTING QUERY: types
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+tered person
+2 Bidi wrapper Agriculturist Any regis-
+leaves (tendu) tered person
+3 Tobacco leaves Agriculturist Any regis-
+tered person
+4 Silk yarn Any person Any regis-
+who manufac- tered person
+tures silk yarn
+from raw silk
+or silk worm
+cocoons for
+supply of silk
+yarn
+GST FLYERS
+4A Raw cotton Agriculturist Any regis-
+tered person.
+5 Supply of lottery State Govern- Lottery dis-
+ment, Union tributor or
+Territory or selling agent
+any local au-
+thority
+6 Used vehicles, Centra...
+REWRITTEN QUERY: types
+SUCCESS: ### Key Types of Supplies Under GST (From Context)
+
+- Zero-Rated Supplies (Exempt from GST)
+  - Agricultural Goods (e.g., bidi leaves, tobacco leaves, raw cotton, silk yarn) supplied by agriculturists (if registered).
+  - Lottery supplies by state/UT governments or authorized agents.
+
+- Reverse Charge Mechanism (RCM) Supplies
+  - Services supplied by non-taxable persons (e.g., unregistered suppliers) to taxable recipients.
+  - Example: A non-registered freelancer providing services to a registered business.
+
+- Composite Supply
+  - Bundled supplies where one is the principal (e.g., course + tablet in e-learning).
+  - Taxed at the rate of the principal supply.
+  - Example: Transportation + Insurance (taxed under transportation rate).
+
+- Special Cases for Government Entities
+  - Seized/confiscated goods, used vehicles, waste/scrap supplied by authorities (taxable under RCM).
+
+- Agricultural Exemptions (Non-Taxable)
+  - Raw materials like tendu leaves, silk cocoons (if supplied by agriculturists).
+
+- Services Under RCM (Non-Taxable Suppliers)
+  - Any service from a non-taxable territory to a taxable recipient (e.g., foreign freelancer to Indian business).
+
+---
+Note: *Composite supplies require identifying the principal supply for GST rate application.*
+
+>>> TESTING QUERY: explain more
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+upees, whichever is lower; and
+(c) such a company has no default in repayment of such borrowings subsisting
+at the time of making transactions under this section.
+Guidance Note on CARO 2016
+owned subsidiary company or any guarantee
+given or security provided by a holding company
+in respect of any loan made to its wholly owned
+subsidiary company; or
+(d) any guarantee given or security provided by aholding company in respect of loan made by any
+bank or financial institution t...
+REWRITTEN QUERY: explain GST
+SUCCESS: ### Key Aspects of GST (Goods and Services Tax) in India
+
+- Unified Tax System:
+  GST replaced multiple indirect taxes (e.g., VAT, excise duty) with a single tax on goods/services across India, ensuring national uniformity under the Constitution (101st Amendment) Act, 2016.
+
+- Dual Tax Structure:
+  - CGST (Central GST): Collected by the central government (applies to intra-state supplies).
+  - SGST (State GST): Collected by state governments (also for intra-state supplies).
+  - IGST (Integrated GST): Applies to inter-state supplies (central government collects; credit split between CGST/SGST).
+
+- Taxable Events:
+  - Supply of Goods/Services: Includes physical transfer, lease, or digital delivery (e.g., e-books, cloud services).
+  - Time of Supply: Determined by transaction type (e.g., voucher redemption date for pre-paid supplies; see Section 13(4)).
+
+- Input Tax Credit (ITC) Rules:
+  - Taxpayers can claim credit for GST paid on input goods/services used for business.
+  - Amended Interest Charge (Section 50(3)):
+    - Interest now applies only on "ineligible ITC availed *and utilized*" (not just availed) to align with net cash liability principle.
+    - Retrospective effect from July 1, 2017 (clarified in 45th GST Council Meeting, 2021).
+
+- Tax Rates:
+  - 0%: Essential goods (e.g., fresh vegetables, medicines).
+  - 5%: Basic goods (e.g., milk, bread).
+  - 12%/18%/28%: Standard rates for most goods/services.
+  - Special Rates: 5% for restaurant services (hotels >₹7,500/day attract 18% with ITC benefits).
+
+- Compliance & Procedures:
+  - Returns: Monthly/quarterly filings (e.g., GSTR-1, GSTR-3B).
+  - Scrutiny: Post-2019, returns undergo automated scrutiny (e.g., GSTR-2B matching).
+  - Interest/Penalties: Triggered for delays in tax payments or incorrect ITC claims (e.g., Section 50(3) amendments).
+
+- Key Forms:
+  - GST ASMT-11: Issued for ineligible ITC disputes (reply deadline: 15 days; order within 30 days).
+  - GST ASMT-12: Final order after taxpayer’s reply.
+
+*Example*: A hotel charging ₹8,000/day for a room + ₹1,500 for breakfast:
+- Room service: 12% GST (no ITC for end-consumer).
+- Breakfast: 18% GST (if ITC is claimed, must meet specified premises criteria).
+
+>>> TESTING QUERY: eligibility
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+approval is sought;
+(B) commenced and no income or part thereof of the said fund or trust or
+institution or university or other educational institution or hospital or
+other medical institution has been excluded from the total income on
+account of applicability of sub-clause (iv) or sub-clause (v) or sub-clause
+(vi) or sub-clause (via) or section 11 or section 12 for any previous year
+ending on or before the date of such application, at any time after the
+commencement of suc...
+REWRITTEN QUERY: eligibility criteria
+SUCCESS: ### Eligibility Criteria for Approval Under Section 11/12 of the Income Tax Act, 1961
+
+Based on the provided context (from book_chunks), the key eligibility criteria for approval of a fund, trust, institution, university, educational institution, hospital, or medical institution under Section 11 or 12 are:
+
+- Commencement of Activities:
+  - The entity must have commenced its activities (e.g., educational, medical, charitable).
+  - No income (or part thereof) should have been excluded from total income under:
+    - Sub-clause (iv), (v), (vi), or (via) of Section 10.
+    - Section 11 or Section 12 for any previous year ending before the application date.
+
+- Application Timing:
+  - The application must be made before October 1, 2024 (as per the second proviso).
+
+- Approval Process:
+  - The Principal Commissioner/Commissioner reviews the application and grants approval in writing if conditions are met.
+
+- No Prior Exclusions:
+  - The entity must not have previously excluded income from tax under the specified clauses/sections before applying.
+
+---
+Note: The context does not specify additional criteria like registration under FCRA, trust deed compliance, or specific trust/institution types (e.g., charitable trusts). For full details, refer to Section 11(1) and Section 12 of the Income Tax Act, 1961.
+
+>>> TESTING QUERY: who is bhaaskar
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+association or body to such individual
+shall not be taken into account for the purposes of this clause, if such interest is received by him on
+behalf, or for the benefit, of any other person.
+(c) [Omitted by the Direct Tax Laws (Amendment) Act, 1987, w.e.f. 1-4-1989. Earlier, it was amended
+by the Finance Act, 1963, w.e.f. 1-4-1963, Finance Act, 1964, w.e.f. 1-4-1964, Finance Act, 1965,
+w.e.f. 1-4-1965, Finance Act, 1968, w.e.f. 1-4-1969, Finance (No. 2) Act, 1971, w.e.f. 1...
+REWRITTEN QUERY: bhaaskar profile
+SUCCESS: ### Mr. Bhaaskar T.S. – Profile Highlights
+- Role: CEO of Suguna Stamp and Seal Pvt. Ltd. (tax/legal consultancy) and Suguna Fintax Tech (IT/tax SaaS division).
+- Experience: Over 30 years in taxation, financial advisory, and compliance.
+- Specializations:
+  - Corporate taxation, legal advisory, compliance management.
+  - Integration of IT infrastructure (SaaS-based tax solutions) with tax intelligence.
+- Firm Focus:
+  - Suguna Stamp & Seal: Trusted consultancy for diverse industries.
+  - Suguna Fintax Tech: Automates compliance, enhances client experience via tech-driven tax solutions.
+- Synergy: Combines traditional tax expertise with innovative IT tools for seamless operations.
+- Reputation: Known for financial accuracy, legal compliance, and client-centric service.
+- Target Audience: Businesses across sectors needing tax efficiency, regulatory adherence, and digital transformation.
+
+>>> TESTING QUERY: tell me about him
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+association or body to such individual
+shall not be taken into account for the purposes of this clause, if such interest is received by him on
+behalf, or for the benefit, of any other person.
+(c) [Omitted by the Direct Tax Laws (Amendment) Act, 1987, w.e.f. 1-4-1989. Earlier, it was amended
+by the Finance Act, 1963, w.e.f. 1-4-1963, Finance Act, 1964, w.e.f. 1-4-1964, Finance Act, 1965,
+w.e.f. 1-4-1965, Finance Act, 1968, w.e.f. 1-4-1969, Finance (No. 2) Act, 1971, w.e.f. 1...
+REWRITTEN QUERY: who is he
+SUCCESS: ### Who is "he" in the Given Context?
+
+The context refers to "he" in the context of Section 64(1) of the Income Tax Act, 1961, which deals with income taxable in the hands of a spouse or relative (specifically, a wife) under certain conditions:
+
+- "He" refers to an individual (taxpayer) who transfers assets (e.g., property, investments) to:
+  - His spouse (wife).
+  - His relatives (e.g., parents, children, siblings).
+- The transfer must be not for adequate consideration (i.e., not at market value or without fair exchange).
+- Income from such assets (e.g., rent, dividends, interest) is taxed in the hands of the original owner ("he") rather than the transferee (spouse/relative).
+
+#### Key Points:
+- "He" is the original asset holder (taxpayer) who indirectly benefits from the income of transferred assets.
+- The rule prevents tax evasion by shifting income to lower-taxed spouses/relatives.
+- Example: If a husband transfers a rental property to his wife without adequate consideration, the rent income is taxed in his hands, not hers.
+
+*(Note: The context does not specify gender explicitly; "he" is used generically for the taxpayer.)*
+
+>>> TESTING QUERY: what is the input tax credit
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+irect Taxes CommitteeCh-V : Input Tax Credit Rules 36-45
+services referred to in the second proviso to sub-section (4) of section 17 and not
+covered under clause (a);
+(c) fifty per cent. of the remaining amount of input tax shall be the input tax credit
+admissible to the company or the institution 14[and the balance amount of input tax
+credit shall be reversed in FORM GSTR-3B];
+(d) 15[]
+Rule 39. Procedure for distribution of input tax credit by Input Service Distributor.-
+(...
+REWRITTEN QUERY: input tax credit definition
+SUCCESS: ### Definition of Input Tax Credit (ITC) in GST
+
+Input Tax Credit (ITC) refers to the credit available to a registered person against the tax (GST) paid on inputs (goods/services) used in the course of business. It helps offset the tax liability, reducing the overall tax burden.
+
+Key Features (from GST Rules 36–45):
+- Eligibility: Only for registered persons who have paid GST on inputs.
+- Conditions for Availment:
+  - Inputs/services must be used for business (not for personal use).
+  - Supplier must have furnished valid invoices (GSTR-1/GSTR-4).
+  - Credit is verified against supplier’s outward supplies (GSTR-1/4).
+- Restrictions:
+  - Blocked credits (e.g., personal expenses, motor vehicles, high-value goods) under Section 17(5).
+  - Partial reversal required for certain services (e.g., 50% reversal for non-business use).
+- Distribution by Input Service Distributor (ISD):
+  - Credit must be distributed in the same month via GSTR-6.
+  - Ineligible credit is reversed in GSTR-3B by 30th Nov of the financial year (else payable with interest).
+- Time Limits:
+  - Reversal deadline: If supplier’s return (GSTR-3B) is not filed by 30th Sep of FY, credit must be reversed by 30th Nov.
+  - Late reversal: Leads to tax liability + interest under Section 50.
+- Capital Goods:
+  - Credit is depreciated (reduced by 5% per quarter) over time (Section 18(6)).
+- Transfers:
+  - Credit must be transferred via GSTR ITC-02 in cases of business sale/merger/amalgamation.
+
+Example:
+A manufacturer buys raw materials (taxed at 12% GST). They can claim ITC on this 12% GST, reducing their output tax liability. If the materials are later used for non-business purposes, partial reversal (e.g., 50%) may apply.
+
+>>> TESTING QUERY: conditions for it
+CONTEXT LENGTH: 5120
+CONTEXT PREVIEW: [Source: book_chunks]
+ndustrial undertaking;
+(iv) in a case where the industrial undertaking manufactures or produces articles or things, the
+undertaking employs ten or more workers in a manufacturing process carried on with the aid of
+power, or employs twenty or more workers in a manufacturing process carried on without the aid
+of power :
+Provided that the condition in clause (i) shall not apply in respect of any industrial undertaking which is
+formed as a result of the re-establishment, recons...
+REWRITTEN QUERY: conditions for implementation
+SUCCESS: ### Conditions for Input Tax Credit (ITC) Attribution & Implementation
+
+Based on GST (Goods and Services Tax) rules and the provided context, here are key conditions for ITC implementation:
+
+- Registration Timing:
+  - Must apply for GST registration within 30 days of becoming liable.
+  - Registration must be granted to claim ITC on inputs held in stock or semi-finished goods.
+
+- Proper Records for Plant & Machinery:
+  - Maintain detailed records of PPE (Property, Plant, and Equipment) including:
+    - Distinctive identification (e.g., serial numbers, purchase agreements).
+    - Classification (e.g., plant, machinery, office equipment).
+    - Location, quantity, original cost, purchase year, and residual value.
+    - Adjustments for revaluation or cost changes (e.g., foreign exchange fluctuations).
+
+- Exclusions from "Plant & Machinery":
+  - Not eligible for ITC:
+    - Land, buildings, or civil structures.
+    - Telecommunication towers.
+    - Pipelines outside factory premises.
+
+- Special Circumstances for ITC:
+  - New machinery/plants installed post-31.03.1976 qualify for accelerated deductions under Section 32(1) (Income Tax Act), but GST ITC rules apply separately.
+  - Small-scale industrial units and electricity/power generation units get priority for ITC on new assets.
+
+- Manner of Credit Attribution:
+  - Prescribed by Government (Rule 42/43 of GST Rules) for apportionment of ITC in mixed-use scenarios (e.g., business + non-business use).
+
+- No Denial for Dual-Use Assets:
+  - Machinery used mainly for business (even if partially used for non-business) cannot be denied ITC under Section 32(2A) (Income Tax Act).
+
+- Input Tax Credit on Inputs/Capital Goods:
+  - Must be directly attributable to taxable supplies (GST Rule 42/43).
+  - Example: ITC on raw materials used in taxable manufacturing is fully claimable, but ITC on inputs for exempt supplies must be reversed (if applicable).
