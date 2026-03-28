@@ -3080,8 +3080,8 @@
             formatted = formatted
                 // match: &lt;span class="highlight"&gt; OR &lt;span class='highlight'&gt; OR &lt;span class=&quot;highlight&quot;&gt;
                 .replace(/&lt;span class=(&quot;|"|')highlight(&quot;|"|')&gt;/g, '[[HL_OPEN]]')
-                // only restore closing spans we expect for highlights
-                .replace(/&lt;\/span&gt;/g, '[[HL_CLOSE]]');
+                // restore valid close tags and tolerate malformed close tags like </span class="highlight">
+                .replace(/&lt;\/span(?:\s+class=(&quot;|"|')highlight(&quot;|"|'))?&gt;/g, '[[HL_CLOSE]]');
 
             // Parse markdown tables so they render as proper HTML tables (fix column alignment, rows preserved)
             formatted = parseMarkdownTables(formatted);

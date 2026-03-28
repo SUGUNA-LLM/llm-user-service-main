@@ -26,3 +26,9 @@ thinc>=8.3.2
 pydantic>=2.6.4
 regex>=2024.5.15
 argon2-cffi>=23.1.0
+transformers
+requests
+fastapi
+uvicorn
+python-dotenv
+loguru

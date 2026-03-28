@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"
     REWRITE_MODEL: str = Field("ministral-8b-2512", description="Mistral model id for rewriting follow-up questions")
+    TOKENIZER_MODEL: str = Field("mistralai/Mistral-7B-Instruct-v0.1", description="HuggingFace tokenizer model for ExtendedTokenizer")
     MISTRAL_ENABLED: bool = True
 
     
