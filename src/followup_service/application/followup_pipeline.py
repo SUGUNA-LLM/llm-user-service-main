@@ -1,7 +1,7 @@
-# src/followup_service/application/followup_pipeline.py
 import logging
 from sqlalchemy.orm import Session
 
+from src.shared.config import settings
 from ..domain.followup_detector import FollowupDetector
 from ..domain.followup_rewriter import FollowupRewriter
 from ..infrastructure.history_repository import HistoryRepository
@@ -42,7 +42,7 @@ class FollowupPipeline:
         # 3. Extract conversation history
         # (Only fetch if it is indeed a follow-up to save overhead)
         try:
-            history = HistoryRepository.get_history_text(db, session_id, limit=3)
+            history = HistoryRepository.get_history_text(db, session_id, limit=settings.REWRITE_HISTORY_TURNS)
             if not history:
                 # Follow-up detected but no history available — preserve the detection result
                 return question, True

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"
     REWRITE_MODEL: str = Field("mistralai/ministral-8b-2512", description="Model for rewriting follow-up questions")
-    REWRITE_HISTORY_TURNS: int = Field(10, description="Number of previous chat turns to use for rewriting")
+    REWRITE_HISTORY_TURNS: int = Field(100, description="Number of previous chat turns to use for rewriting")
     REWRITE_CONTENT_CHARS: int = Field(500, description="Max characters per history message to include in rewrite prompt")
     MISTRAL_ENABLED: bool = True
 

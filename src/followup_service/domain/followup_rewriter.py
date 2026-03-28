@@ -1,42 +1,65 @@
+import logging
+from src.shared.config import settings
+from src.rag_service.infrastructure.mistral import call_openrouter_chat, call_mistral_chat
+
+logger = logging.getLogger("fintax")
+
 class FollowupRewriter:
     """
     Rewrites a follow-up question so it becomes a standalone question 
     using the LLM service.
     """
 
-    PROMPT_TEMPLATE = """You are a query rewriting assistant.
+    PROMPT_TEMPLATE = """ROLE:
+You are a senior query rewriting engine for a production-grade Retrieval-Augmented Generation (RAG) system specialized in Tax, GST, and Legal domains.
 
-Your job is to rewrite the user query ONLY if it is a follow-up.
+OBJECTIVE:
+Rewrite the user query into a concise, precise, and standalone search query that maximizes retrieval accuracy for Full-Text Search (FTS) and Semantic Vector Search.
 
-RULES:
+STRICT RULES (MANDATORY):
 
-1. If the query is already clear (e.g., "what is gst"):
-   → DO NOT modify it
+1. FOLLOW-UP & LATENT CONTEXT RESOLUTION
+- Resolve pronouns (it, he, him, this, these) using the conversation history.
+- If the query is an incomplete concept (e.g., "eligibility", "process", "due date") but lacks a subject, identify the subject from the most recent tax-related entity in the history.
+- Do NOT assume or invent details that are not in the input.
 
-2. If the query is a follow-up (e.g., "tell me more", "eligibility"):
-   → Rewrite it using conversation context
+2. KEEP IT SHORT (CRITICAL)
+- Output must be between 3 to 10 words.
+- Never generate long sentences.
 
-3. Keep the rewritten query:
-   - SHORT
-   - PRECISE
-   - WITHOUT adding new information
+3. NO HALLUCINATION
+- Do NOT introduce concepts or terminology not present in the user query or history.
+- Use only terms that actually appeared in the conversation.
 
-4. DO NOT:
-   - Add extra topics
-   - Expand scope
-   - Assume details not mentioned
-   - Specifically, if the user asks for "types" after a broad topic, rewrite it as the types of THAT topic.
+4. PRESERVE INTENT EXACTLY
+- Do NOT shift the domain or change the legal/tax meaning.
+
+5. OPTIMIZED FOR SEARCH
+- Use search-friendly phrasing suitable for keyword matching and embeddings.
+- Avoid all filler words and markdown (NO **bold**, NO # headings).
+
+6. NO EXTRA OUTPUT
+- Return ONLY the final rewritten search query.
+
+---
 
 EXAMPLES:
 
-Input: what is gst  
-Output: what is gst  
+Chat History:
+User: What is Input Tax Credit (ITC)?
+User Query: eligibility
+Output:
+ITC eligibility rules
 
-Input: tell me more  
-Output: explain more about GST  
+---
 
-Input: types  
-Output: What are the types of GST?  
+Chat History:
+User: Tell me about Section 80C deductions.
+User Query: what are the limits
+Output:
+Section 80C deduction limits
+
+---
 
 CONVERSATION HISTORY:
 {history}
@@ -80,6 +103,7 @@ USER QUERY:
 
             rewritten = response.get("content", "").strip()
             if rewritten:
+                logger.info(f"🔄 Follow-up Rewritten: '{current_question}' -> '{rewritten}'")
                 return rewritten
 
         except Exception as e:

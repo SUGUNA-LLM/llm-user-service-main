@@ -20,7 +20,7 @@ from src.rag_service.infrastructure.prompt_templates import (
     build_prompt_from_template
 )
 from src.followup_service.infrastructure.history_repository import HistoryRepository
-from src.rag_service.application.query_rewriter import get_query_rewriter
+from src.followup_service.application.followup_pipeline import FollowupPipeline
 from src.rag_service.domain.intent_classifier import IntentClassifier
 
 logger = logging.getLogger("fintax")
@@ -163,8 +163,10 @@ class ChatService:
         intent = IntentClassifier.classify(question)
         last_query = chat_history_list[-1]["content"] if chat_history_list else None
 
-        rewriter = get_query_rewriter()
-        rewritten_question = rewriter.rewrite(question, chat_history_list)
+        # Use the full-fledged FollowupPipeline for detection and rewriting
+        rewritten_question, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
+        if is_followup:
+            logger.info(f"🔄 Follow-up detected: '{question}' -> '{rewritten_question}'")
         search_queries = [question, rewritten_question]
 
         payload.category = _detect_category_safe(question)
@@ -289,6 +291,7 @@ class ChatService:
             "session_id": payload.session_id,
             "category": payload.category,
             "rewritten_query": rewritten_question,
+            "is_followup": is_followup,
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):

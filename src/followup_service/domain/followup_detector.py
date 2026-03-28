@@ -1,7 +1,18 @@
 import re
+import logging
 from typing import Optional, List
 
 import spacy
+
+logger = logging.getLogger("fintax")
+
+# --- Import Tax Vocabulary ---
+try:
+    from src.rag_service.application.query_expansion.tax_vocabulary import TAX_SYNONYMS
+except ImportError:
+    logger.warning("tax_vocabulary.py not found, using base keywords for follow-up detection.")
+    TAX_SYNONYMS = {}
+# -----------------------------
 
 _nlp = None
 
@@ -33,11 +44,20 @@ class FollowupDetector:
     # These should NOT trigger a follow-up on their own
     FIRST_PERSON_PRONOUNS = {"i", "me", "my", "mine", "we", "us", "our", "ours"}
 
-    # Strong keywords that usually indicate a standalone query
-    STANDALONE_KEYWORDS = {
+    # Base keywords that usually indicate a standalone query
+    _BASE_STANDALONE_KEYWORDS = {
         "gst", "gstr", "section", "income", "tax", "tds", "tcs", "itr", 
         "deduction", "exemption", "audit", "compliance", "return"
     }
+    
+    # Build a comprehensive set of standalone keywords from the tax vocabulary
+    STANDALONE_KEYWORDS = set(_BASE_STANDALONE_KEYWORDS)
+    for k, v in TAX_SYNONYMS.items():
+        STANDALONE_KEYWORDS.add(k.lower())
+        if isinstance(v, list):
+            for syn in v:
+                if isinstance(syn, str):
+                    STANDALONE_KEYWORDS.add(syn.lower())
 
     PHRASE_MARKERS = [
         "how does it work",
