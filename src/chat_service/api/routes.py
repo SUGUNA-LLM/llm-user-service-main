@@ -400,7 +400,7 @@ async def chat(
         question = payload.get("question") or payload.get("query_text")
         if not question:
             raise HTTPException(status_code=400, detail="Missing 'question' field")
-        
+
         logger.info(f"📨 Chat request: {question[:100]}")
 
         if not current_user_id:

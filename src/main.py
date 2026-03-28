@@ -553,33 +553,26 @@ def home(request: Request, user: Optional[str] = Depends(get_current_user_from_c
         return RedirectResponse(url="/api/auth/login", status_code=302)
 
     return templates.TemplateResponse(
-        "index.html",
-        {"request": request}
+        request=request, name="index.html", context={"request": request}
     )
 
 
 @app.get("/pricing", response_class=HTMLResponse)
 def pricing_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve pricing page (dark theme). Requires login."""
-    if not user:
-        return RedirectResponse(url="/api/auth/login", status_code=302)
-    return templates.TemplateResponse("pricing.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="pricing.html", context={"request": request})
 
 
 @app.get("/subscription", response_class=HTMLResponse)
 def subscription_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve subscription status page (dark theme). Requires login."""
-    if not user:
-        return RedirectResponse(url="/api/auth/login", status_code=302)
-    return templates.TemplateResponse("subscription.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="subscription.html", context={"request": request})
 
 
 @app.get("/payment", response_class=HTMLResponse)
 def payment_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve dummy payment page for local testing. Requires login."""
-    if not user:
-        return RedirectResponse(url="/api/auth/login", status_code=302)
-    return templates.TemplateResponse("payment.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="payment.html", context={"request": request})
 
 # -------------------------------------------------
 # HEALTH (Detailed Status for UI - at root level)
@@ -881,56 +874,4 @@ def metrics_performance(request: Request):
 
     return performance
 
-# -------------------------------------------------
-# CUSTOM LLM TOKENIZER AND CALL
-# -------------------------------------------------
-from pydantic import BaseModel
-from src.utils.tokenizer_service import get_token_details
-from src.services.llm_service import call_mistral
 
-class QueryRequest(BaseModel):
-    question: str
-
-@app.post("/ask")
-def ask_question(payload: QueryRequest):
-    question = payload.question.strip()
-
-    if not question:
-        raise HTTPException(status_code=400, detail="Question cannot be empty")
-
-    # 🔹 TOKEN ANALYSIS (INPUT)
-    token_info = get_token_details(question)
-
-    print("\n🟢 INPUT TOKEN DETAILS")
-    print("Question:", question)
-    print("Token Count:", token_info["count"])
-    print("Tokens:", token_info["tokens"])
-
-    # 🔹 CALL LLM
-    response = call_mistral(question, max_tokens=500)
-
-    if "error" in response:
-        raise HTTPException(status_code=500, detail=response["error"])
-
-    try:
-        answer = response["choices"][0]["message"]["content"]
-    except Exception:
-        raise HTTPException(status_code=502, detail="Invalid LLM response")
-
-    # 🔹 TOKEN USAGE (OUTPUT)
-    usage = response.get("usage", {})
-
-    print("\n🔵 OUTPUT TOKEN DETAILS")
-    print("Prompt Tokens:", usage.get("prompt_tokens", 0))
-    print("Completion Tokens:", usage.get("completion_tokens", 0))
-    print("Total Tokens:", usage.get("total_tokens", 0))
-
-    print("\n🟣 AI RESPONSE")
-    print(answer)
-
-    return {
-        "question": question,
-        "input_tokens": token_info,
-        "usage": usage,
-        "answer": answer
-    }

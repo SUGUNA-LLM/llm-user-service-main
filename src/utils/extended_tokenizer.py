@@ -98,19 +98,32 @@ class ExtendedTokenizer:
             ids = self.tokenizer.encode(text, add_special_tokens=False)
             tokens = self.tokenizer.convert_ids_to_tokens(ids)
 
-            # ✅ Remove SentencePiece space sentinel and whitespace-only tokens
+        # ✅ Remove SentencePiece space sentinel and whitespace-only tokens
             clean_tokens = [
                 t for t in tokens
                 if t and t.strip() and t != "▁"
             ]
 
-            return {
+            result = {
                 "text": text,
                 "tokens": clean_tokens,
                 "count": len(clean_tokens),
             }
+
+            # 🔥 FORCE VIVID TERMINAL PRINT TO USER PROMPT (Bypasses Uvicorn Buffers)
+            print("\n" + "🔥" * 30, flush=True)
+            print("🟢 EXTENDED TOKENIZER ANALYSIS", flush=True)
+            print("🔥" * 30, flush=True)
+            print(f"❓ Question   : {text[:200]}", flush=True)
+            print(f"🔢 Token Count: {result['count']}", flush=True)
+            print(f"🔡 Tokens     : {result['tokens']}", flush=True)
+            print("🔥" * 30 + "\n", flush=True)
+
+            return result
+
         except Exception as exc:
             logger.error(f"[ExtendedTokenizer] get_token_details error: {exc}")
+            print(f"\n🔴 TOKENIZER ERROR: {exc}\n", flush=True)
             return {"text": text, "tokens": [], "count": 0}
 
     # Optional helper proxies for callers that need raw encode/decode

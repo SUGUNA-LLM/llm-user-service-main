@@ -145,6 +145,15 @@ class ChatService:
             "timestamp": datetime.utcnow().isoformat() + "Z",
             **existing_metadata,
         }
+        
+        # ── 🔥 FIRE EXTENDED TOKENIZER HOOK (PRINTS TO TERMINAL) ──────────
+        try:
+            from src.utils.tokenizer_service import get_token_details as _get_token_details
+            _get_token_details(question)
+        except Exception as _e:
+            pass
+        # ──────────────────────────────────────────────────────────────────
+
         query_row = crud.create_query(self.db, payload)
         self._track_session(payload.session_id)
 
