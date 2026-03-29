@@ -1,41 +1,28 @@
-"""
-Tokenizer Service
-=================
-Thin façade over ExtendedTokenizer for use throughout the application.
-
-Import path (used by src/main.py):
-    from src.utils.tokenizer_service import get_token_details
-"""
-
 import logging
-from src.utils.extended_tokenizer import ExtendedTokenizer
+from typing import Dict, Any
+from src.utils.extended_tokenizer import get_extended_tokenizer
 
 logger = logging.getLogger("fintax")
 
-# ---------------------------------------------------------------------------
-# Module-level singleton — loaded once on first import of this module
-# ---------------------------------------------------------------------------
-try:
-    ext_tokenizer = ExtendedTokenizer()
-    logger.info("[tokenizer_service] ✅ ExtendedTokenizer ready")
-except Exception as exc:
-    logger.error(f"[tokenizer_service] ❌ Failed to initialise ExtendedTokenizer: {exc}")
-    raise
 
+def get_token_details(text: str) -> Dict[str, Any]:
 
-# ---------------------------------------------------------------------------
-# Public API (backward-compatible)
-# ---------------------------------------------------------------------------
+    if not text or not isinstance(text, str):
+        logger.error(f"[tokenizer_service] Invalid input: {text}")
+        return {"text": str(text), "tokens": [], "count": 0}
 
-def get_token_details(text: str) -> dict:
-    """
-    Tokenise *text* with the GST/TAX extended tokenizer.
+    try:
+        tokenizer = get_extended_tokenizer()
 
-    Returns:
-        {
-            "text":   str,
-            "tokens": list[str],
-            "count":  int
-        }
-    """
-    return ext_tokenizer.get_token_details(text)
+        if tokenizer is None:
+            raise ValueError("Tokenizer not available")
+
+        result = tokenizer.get_token_details(text)
+
+        logger.info(f"[tokenizer_service] Token Count: {result.get('count')}")
+
+        return result
+
+    except Exception as e:
+        logger.error(f"[tokenizer_service] ERROR: {e}", exc_info=True)
+        return {"text": text, "tokens": [], "count": 0}

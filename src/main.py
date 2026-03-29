@@ -42,6 +42,10 @@ from src.shared.exceptions import (
 
 # Setup logging
 setup_logging()
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
 #login trigger
 
 # -------------------------------------------------

@@ -22,6 +22,10 @@ from src.rag_service.infrastructure.prompt_templates import (
 )
 logger = logging.getLogger("fintax")
 
+def debug_log(msg):
+    logger.info(msg)
+    print(msg, flush=True)  # fallback print
+
 # Context limits (defaults; may be overridden per tier at runtime)
 DEFAULT_MAX_CONTEXT_CHARS = 5000
 DEFAULT_MAX_CHUNKS_FOR_CONTEXT = 5
@@ -37,7 +41,7 @@ def _detect_category_safe(question: str) -> str:
         from src.category_service.application.category_service import detect_category
         return detect_category(question)
     except Exception as e:
-        logger.warning("Category service unavailable, using inline detection: %s", e)
+        logger.warning(f"⚠ Error: {e}", exc_info=True)
     q = (question or "").lower()
     if "gst" in q:
         return "GST"
@@ -96,8 +100,14 @@ class ChatService:
         5. LLM Generation
         6. Response Saving
         """
+        debug_log("🔥 PROCESS_CHAT STARTED")
         start_time = time.time()
         question = payload.get_question_text()
+        debug_log(f"📩 Question: {question}")
+
+        if not question or not isinstance(question, str):
+            debug_log(f"❌ Invalid question: {question}")
+            raise HTTPException(status_code=400, detail="Invalid question")
         llm_question_override = None
         if isinstance(payload.query_metadata, dict):
             llm_question_override = payload.query_metadata.get("llm_question_override")
@@ -109,6 +119,7 @@ class ChatService:
 
         # 1. Session Setup - Ensure session exists with correct user_id
         self._ensure_session(payload)
+        debug_log("STEP 1: Session ready")
 
         # 2. First message: create history entry (title + first_question in chat_sessions.history)
         # Do not generate history/title for temporary chats
@@ -147,11 +158,18 @@ class ChatService:
         }
         
         # ── 🔥 FIRE EXTENDED TOKENIZER HOOK (PRINTS TO TERMINAL) ──────────
+        # 🔥 TOKENIZER FIXED BLOCK
         try:
-            from src.utils.tokenizer_service import get_token_details as _get_token_details
-            _get_token_details(question)
-        except Exception as _e:
-            pass
+            debug_log("🚀 TOKENIZER START")
+        
+            from src.utils.tokenizer_service import get_token_details
+        
+            token_data = get_token_details(question)
+        
+            debug_log(f"✅ Token Count: {token_data.get('count')}")
+        
+        except Exception as e:
+            logger.error(f"❌ TOKENIZER ERROR: {e}", exc_info=True)
         # ──────────────────────────────────────────────────────────────────
 
         query_row = crud.create_query(self.db, payload)
@@ -163,6 +181,7 @@ class ChatService:
         answer_data: Optional[Dict[str, Any]] = None
 
         try:
+            debug_log("STEP 2: Query expansion")
             # 3. Query Expansion
             expanded_query, important_words = self._expand_query(
                 question,
@@ -170,6 +189,7 @@ class ChatService:
                 expansion_strategy,
             )
 
+            debug_log("STEP 3: Retrieval")
             # 4. Retrieval
             chunks = await self._retrieve_documents(
                 question,
@@ -188,9 +208,11 @@ class ChatService:
                 reranker_type,
             )
 
+            debug_log("STEP 4: Context build")
             # 6. Context Building
             context = self._build_context(chunks)
 
+            debug_log("STEP 5: LLM generation")
             # 7. LLM Generation
             answer_data = await self._generate_answer(
                 question,
@@ -200,11 +222,15 @@ class ChatService:
             )
 
         except Exception as e:
-            # Pipeline failure should not prevent us from saving a response row
-            logger.error(f"RAG failed: {e}", exc_info=True)
+            logger.error(f"🔥 RAG FAILED: {e}", exc_info=True)
+
+            import traceback
+            traceback.print_exc()
+
             self._record_failure(question, start_time, e, payload.session_id)
+
             answer_data = {
-                "answer": "System temporary issue. Please try again.",
+                "answer": f"❌ Internal error: {str(e)}",
                 "usage": {},
                 "model": None,
                 "tags": [],
@@ -323,7 +349,7 @@ class ChatService:
                 from src.auth_service.application.session_service import track_session
                 track_session(self.db, session_id)
             except Exception as e:
-                logger.warning(f"Failed to track session: {e}")
+                logger.warning(f"⚠ Error: {e}", exc_info=True)
 
     def _expand_query(self, query: str, enabled: bool, strategy: Optional[str]):
         if not enabled:
@@ -352,7 +378,7 @@ class ChatService:
             
             return expanded, words
         except Exception as e:
-            logger.warning(f"Query expansion failed: {e}")
+            logger.warning(f"⚠ Error: {e}", exc_info=True)
             return query, []
 
     async def _retrieve_documents(
@@ -441,8 +467,8 @@ class ChatService:
                 if reranker_type:
                     try:
                         r_type = RerankerType(reranker_type.lower())
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(f"⚠ Error: {e}", exc_info=True)
                 
                 # Align with retrieval: search_limit = limit * 2 when reranking is on
                 initial_limit = min(len(valid_chunks), max(limit * 2, 20))
@@ -454,7 +480,7 @@ class ChatService:
                     reranker_type=r_type,
                 )
             except Exception as e:
-                logger.warning(f"Reranking failed: {e}")
+                logger.warning(f"⚠ Error: {e}", exc_info=True)
                 valid_chunks = valid_chunks[:limit]
         else:
             valid_chunks = valid_chunks[:limit]
@@ -620,15 +646,16 @@ class ChatService:
         if important_words:
             try:
                 answer = highlight_answer_with_keywords(answer, important_words)
-            except: 
-                pass
+            except Exception as e:
+                logger.warning(f"⚠ Error: {e}", exc_info=True)
                 
         # Auto-tag
         tags = []
         try:
             from src.rag_service.application.tagging_service import tag_response
             tags = tag_response(answer, query)
-        except: pass
+        except Exception as e:
+            logger.warning(f"⚠ Error: {e}", exc_info=True)
         
         # Multi-lang
         lang_response = None
@@ -639,7 +666,8 @@ class ChatService:
                 include_tamil=True,
                 plan_type=self.subscription_plan,
             )
-        except: pass
+        except Exception as e:
+            logger.warning(f"⚠ Error: {e}", exc_info=True)
         
         return {
             "answer": answer,
@@ -714,7 +742,7 @@ class ChatService:
             chat_message = crud.create_chat_message(self.db, msg)
             return chat_message
         except Exception as e:
-            logger.warning(f"Failed to create chat message: {e}")
+            logger.warning(f"⚠ Error: {e}", exc_info=True)
             return None
 
     def _record_failure(self, query, start_time, error, session_id):
@@ -792,18 +820,23 @@ class ChatService:
         question = (question_override or query_row.query_text or "").strip()
         if not question:
             raise HTTPException(status_code=400, detail="Query has no text")
+        debug_log("🔥 REGENERATE_CHAT STARTED")
         start_time = time.time()
         try:
+            debug_log("STEP 2: Query expansion")
             expanded_query, important_words = self._expand_query(
                 question, query_expansion_enabled, expansion_strategy
             )
+            debug_log("STEP 1: Retrieval")
             chunks = await self._retrieve_documents(
                 question, expanded_query, limit, reranking_enabled, hybrid_retrieval_enabled
             )
             chunks = self._prepare_content(
                 chunks, question, limit, reranking_enabled, reranker_type
             )
+            debug_log("STEP 4: Context build")
             context = self._build_context(chunks)
+            debug_log("STEP 5: LLM generation")
             answer_data = await self._generate_answer(
                 question, context, chunks, important_words
             )
@@ -832,7 +865,11 @@ class ChatService:
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"Regenerate failed: {e}", exc_info=True)
+            logger.error(f"🔥 REGENERATE FAILED: {e}", exc_info=True)
+            
+            import traceback
+            traceback.print_exc()
+
             self._record_failure(question, start_time, e, query_row.session_id or "")
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -897,7 +934,8 @@ class ChatService:
             if calculate_session_badge:
                 try:
                     category = calculate_session_badge(self.db, s.session_id)
-                except Exception:
+                except Exception as e:
+                    logger.warning(f"⚠ Error: {e}", exc_info=True)
                     category = "GENERAL"
             else:
                 category = "GENERAL"
@@ -970,7 +1008,7 @@ class ChatService:
             words = first_line.split()[:4]
             return " ".join(words) if words else "New chat"
         except Exception as e:
-            logger.warning(f"Title generation failed: {e}")
+            logger.warning(f"⚠ Error: {e}", exc_info=True)
             words = first_question.strip().split()[:4]
             return " ".join(words) if words else None
 
