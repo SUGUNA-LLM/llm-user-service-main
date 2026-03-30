@@ -30,6 +30,7 @@ from src.category_service.api import routes as category_routes
 from src.history_search_service.api import routes as history_search_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 from src.user_onboarding_service.api.routes import router as onboarding_router
+from src.chat_service.api.debug_routes import router as debug_router
 
 from src.shared.logging import setup_logging, logger
 from src.shared.exceptions import (
@@ -366,6 +367,7 @@ app.include_router(onboarding_router)
 # Include followup handling routes
 from src.followup_service.api import followup_routes
 app.include_router(followup_routes.router, prefix="/api", tags=["Follow-up"])
+app.include_router(debug_router)
 
 # Include hybrid retrieval routes (if router exists)
 try:
@@ -523,6 +525,16 @@ def monitor_page(request: Request):
     """Serve performance monitoring dashboard."""
     return templates.TemplateResponse(
         "monitor.html",
+        {"request": request}
+    )
+
+@app.get("/debug-retrieval", response_class=HTMLResponse)
+def debug_retrieval_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
+    """Serve raw retrieval debug page."""
+    if not user:
+        return RedirectResponse(url="/api/auth/login", status_code=302)
+    return templates.TemplateResponse(
+        "debug_retrieval.html",
         {"request": request}
     )
 

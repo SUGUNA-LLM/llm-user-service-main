@@ -22,6 +22,7 @@ from src.rag_service.infrastructure.prompt_templates import (
 from src.followup_service.infrastructure.history_repository import HistoryRepository
 from src.followup_service.application.followup_pipeline import FollowupPipeline
 from src.rag_service.domain.intent_classifier import IntentClassifier
+from src.vector_service.infrastructure.search_logic import hybrid_retrieve
 
 logger = logging.getLogger("fintax")
 
@@ -145,6 +146,7 @@ class ChatService:
         hybrid_retrieval_enabled: bool = True,
         query_expansion_enabled: bool = True,
         expansion_strategy: Optional[str] = None,
+        use_legacy_retrieval: bool = False,
     ) -> Dict[str, Any]:
         start_time = time.time()
         question = payload.get_question_text()
@@ -192,30 +194,54 @@ class ChatService:
             )
 
             chunks = await self._retrieve_documents(
-                question,
-                rewritten_question,
-                limit,
-                reranking_enabled,
-                hybrid_retrieval_enabled,
-                intent=intent
+                original_query=question,
+                search_query=rewritten_question,
+                limit=limit,
+                reranking_enabled=reranking_enabled,
+                hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+                intent=intent,
+                use_legacy=use_legacy_retrieval
             )
+
+            # --- DEBUG: Capture Raw Retrieval Results ---
+            raw_retrieval_debug = [
+                {
+                    "text": c.get("text", "")[:500],
+                    "score": round(float(c.get("score", 0)), 4),
+                    "source": c.get("source", "Unknown")
+                }
+                for c in chunks[:5]
+            ]
+            # --------------------------------------------
+
             # ✅ STEP 2 — HANDLE NO_CONTEXT
             if chunks and chunks[0].get("doc", {}).get("content") == "NO_CONTEXT":
-                return {
+                answer_data = {
                     "answer": "No relevant information found in the knowledge base.",
-                    "reply": "No relevant information found in the knowledge base.",
+                    "tags": [],
+                    "language_response": {},
+                    "response_metadata": {"raw_retrieval": raw_retrieval_debug}
+                }
+                response_row = self._save_response(
+                    query_row, answer_data, chunks, start_time,
+                    retrieval_method="hybrid" if hybrid_retrieval_enabled else "dense"
+                )
+                return {
+                    "answer": answer_data["answer"],
+                    "reply": answer_data["answer"],
                     "important_words": [],
                     "language_response": {},
                     "tags": [],
                     "query_id": query_row.id,
-                    "response_id": None,
+                    "response_id": response_row.id,
                     "message_id": None,
                     "session_id": payload.session_id,
                     "category": payload.category,
                     "rewritten_query": rewritten_question,
+                    "raw_retrieval": raw_retrieval_debug,
                 }
 
-            # ✅ STEP 3 — RERANKING (ADD THIS)
+            # ✅ STEP 3 — RERANKING
             from src.rag_service.infrastructure.reranking_service import get_reranking_service
 
             reranker = get_reranking_service()
@@ -244,6 +270,12 @@ class ChatService:
                 original_query=question,
                 llm_category=payload.category
             )
+
+            # Store debug data in metadata
+            if answer_data:
+                if "response_metadata" not in answer_data:
+                    answer_data["response_metadata"] = {}
+                answer_data["response_metadata"]["raw_retrieval"] = raw_retrieval_debug
 
         except Exception as e:
             logger.error(f"RAG failed: {e}", exc_info=True)
@@ -348,6 +380,62 @@ class ChatService:
             return query, []
 
     async def _retrieve_documents(
+        self,
+        original_query: str,
+        search_query: str,
+        limit: int,
+        reranking_enabled: bool,
+        hybrid_retrieval_enabled: bool,
+        intent: str = "GENERAL",
+        use_legacy: bool = False
+    ) -> List[Dict]:
+        """Wrapper for improved RRF retrieval with fallback to legacy logic."""
+        if use_legacy:
+            return await self._retrieve_documents_legacy(
+                original_query, search_query, limit, reranking_enabled, hybrid_retrieval_enabled, intent
+            )
+
+        # Use new RRF retrieval
+        query_embedding = None
+        if self.embedding_model:
+            try:
+                query_embedding = self.embedding_model.encode(search_query).tolist()
+            except Exception as e:
+                logger.error(f"Embedding generation failed for RRF: {e}")
+
+        try:
+            results = hybrid_retrieve(
+                db=self.db,
+                query=search_query,
+                query_embedding=query_embedding,
+                k=limit
+            )
+            
+            # Map search_logic.SearchResult back to ChatService's expected format
+            # search_logic returns format: {"doc": {"id":..., "content":..., "metadata":...}, "score":..., "type":...}
+            # ChatService expects: {"text":..., "score":..., "id":..., "source":...}
+            mapped_results = []
+            for r in results:
+                if r.get("doc", {}).get("content") == "NO_CONTEXT":
+                    return [r] # Keep NO_CONTEXT as is
+                    
+                doc = r.get("doc", {})
+                mapped_results.append({
+                    "text": doc.get("content", ""),
+                    "score": float(r.get("score") or 0),
+                    "id": doc.get("id"),
+                    "source": doc.get("metadata", {}).get("source", "unknown"),
+                    "metadata": doc.get("metadata", {})
+                })
+            return mapped_results
+            
+        except Exception as e:
+            logger.error(f"New RRF retrieval failed, falling back to legacy: {e}")
+            return await self._retrieve_documents_legacy(
+                original_query, search_query, limit, reranking_enabled, hybrid_retrieval_enabled, intent
+            )
+
+    async def _retrieve_documents_legacy(
         self,
         original_query: str,
         search_query: str,
@@ -555,6 +643,9 @@ class ChatService:
 
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method="dense"):
         retrieved_context_ids = [str(c.get("id")) for c in chunks if c.get("id")]
+        metadata = answer_data.get("response_metadata", {})
+        metadata["retrieval_method"] = retrieval_method
+        
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
             response_text=answer_data.get("answer", ""),
@@ -564,7 +655,7 @@ class ChatService:
             prompt_tokens=0, completion_tokens=0, total_tokens=0,
             tags=answer_data.get("tags", []),
             language_response=answer_data.get("language_response", {}),
-            response_metadata={"retrieval_method": retrieval_method},
+            response_metadata=metadata,
         )
         return crud.create_response(self.db, response_create)
 

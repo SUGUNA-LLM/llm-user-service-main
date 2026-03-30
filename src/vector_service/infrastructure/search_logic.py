@@ -37,21 +37,21 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     sql = text("""
         WITH docs_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file,
-                   ts_rank(fts_vector,websearch_to_tsquery('english', :query)) as raw_rank
+                   ts_rank(fts_vector,plainto_tsquery('english', :query)) as raw_rank
             FROM docs_chunks
-            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
-              AND websearch_to_tsquery('english', :query) IS NOT NULL
+            WHERE fts_vector @@ plainto_tsquery('english', :query)
+              AND plainto_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
-            LIMIT :k
+            LIMIT 50
         ),
         book_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
-                   ts_rank(fts_vector,websearch_to_tsquery('english', :query)) as raw_rank
+                   ts_rank(fts_vector,plainto_tsquery('english', :query)) as raw_rank
             FROM book_chunks
-            WHERE fts_vector @@ websearch_to_tsquery('english', :query)
-              AND websearch_to_tsquery('english', :query) IS NOT NULL
+            WHERE fts_vector @@ plainto_tsquery('english', :query)
+              AND plainto_tsquery('english', :query) IS NOT NULL
             ORDER BY raw_rank DESC
-            LIMIT :k
+            LIMIT 50
         )
         SELECT * FROM (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, raw_rank, 'docs' as source FROM docs_res
@@ -59,7 +59,7 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, raw_rank, 'book' as source FROM book_res
         ) combined
         ORDER BY raw_rank DESC
-        LIMIT :k
+        LIMIT 50
     """)
 
     try:
@@ -116,7 +116,7 @@ def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5)
             FROM docs_chunks
             WHERE embedding IS NOT NULL
             ORDER BY distance ASC
-            LIMIT :k
+            LIMIT 50
         ),
         book_res AS (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, 'Books' as domain, source_file,
@@ -124,7 +124,7 @@ def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5)
             FROM book_chunks
             WHERE embedding IS NOT NULL
             ORDER BY distance ASC
-            LIMIT :k
+            LIMIT 50
         )
         SELECT * FROM (
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, distance, 'docs' as source FROM docs_res
@@ -132,7 +132,7 @@ def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5)
             SELECT id, chunk_text, chunk_metadata, chunk_hash, domain, source_file, distance, 'book' as source FROM book_res
         ) combined
         ORDER BY distance ASC
-        LIMIT :k
+        LIMIT 50
     """)
 
     try:
@@ -320,7 +320,7 @@ def hybrid_retrieve(
     if not final_top_k:
         logger.warning(f"⚠️ No results met the dynamic threshold {threshold:.4f} for query: {query}. Returning empty list.")
         return [{
-            "doc": {"content": "NO_CONTEXT"},
+            "doc": {"content": "NO_CONTEXT", "metadata": {}},
             "score": 0,
             "type": "none"
         }]
