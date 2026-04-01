@@ -2432,7 +2432,7 @@
                 }
 
                 // First message: add new history item to sidebar immediately (do not wait for refresh)
-                if (sessionId && messageHistory.length === 1) {
+                if (sessionId && messageHistory.length === 1 && !isTemporaryChat) {
                     prependSidebarItem(sessionId, question);
                     setSidebarActive(sessionId);
                 }

@@ -738,7 +738,7 @@ class ChatService:
         out = []
         for s in sessions:
             hist = (s.history or {}) if isinstance(s.history, dict) else {}
-            title = hist.get("title") or "New chat"
+            title = hist.get("title")
             if not title:
                 continue
             category = calculate_session_badge(self.db, s.session_id) if calculate_session_badge else "GENERAL"
