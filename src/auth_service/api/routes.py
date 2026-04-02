@@ -4,8 +4,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 import os
 
+from app.services.last_login_service import update_last_login
 from src.db_service.database import get_db
-from src.auth_service.api.schemas import UserCreate, UserLogin, UserOut, Token
+from src.auth_service.api.schemas import UserCreate, UserLogin, UserOut, Token, LoginResponse
 from src.auth_service.infrastructure.repositories import AuthRepository
 from src.auth_service.application.services import AuthService
 from src.auth_service.infrastructure.models import UserModel
@@ -45,7 +46,7 @@ async def register(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=LoginResponse)
 async def login(
     request: Request,
     response: Response,
@@ -72,7 +73,11 @@ async def login(
     # Consent gate:
     # If user never gave consent (NULL), force welcome page on login.
     user = db.query(UserModel).filter(UserModel.email == user_data.email).first()
-    consent_value = getattr(user, "consent_for_training", None) if user else None
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    previous_login, current_login = update_last_login(user, db)
+    consent_value = getattr(user, "consent_for_training", None)
     redirect_to = "/onboarding/welcome" if consent_value is None else "/chat"
 
     # Browser form-submit (non-JSON) should redirect directly.
@@ -92,4 +97,11 @@ async def login(
         return redirect
 
     # Fetch/XHR callers keep JSON, but get the next location.
-    return {"access_token": token.access_token, "token_type": token.token_type, "redirect_to": redirect_to}
+    return {
+        "access_token": token.access_token,
+        "token_type": token.token_type,
+        "redirect_to": redirect_to,
+        "email": user.email,
+        "last_login_at": previous_login,
+        "current_login_at": current_login,
+    }

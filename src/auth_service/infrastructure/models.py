@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, JSON
+from sqlalchemy import Column, Integer, String, Boolean, JSON , DateTime
 from src.db_service.database import Base
 
 
@@ -13,4 +13,5 @@ class UserModel(Base):
     is_superuser = Column(Boolean, default=False)
     consent_for_training = Column(Boolean, nullable=True)
     interests = Column(JSON, nullable=True)
-    profession = Column(String, nullable=True)  # ✅ correct
+    profession = Column(String, nullable=True)  
+    last_login_at = Column(DateTime(timezone=True), nullable=True)

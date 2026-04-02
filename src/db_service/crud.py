@@ -1,10 +1,20 @@
 from sqlalchemy.orm import Session
 from . import models
 from src.shared import schemas
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import desc
 from typing import List, Optional
 import logging
+
+
+def _format_timestamp_as_utc(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return dt.replace(microsecond=0).isoformat().replace('+00:00', 'Z')
 
 
 logger = logging.getLogger("fintax")
@@ -579,17 +589,17 @@ def get_session_messages_joined(
             continue
         out.append({
             "message_id": r.message_id,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "created_at": _format_timestamp_as_utc(r.created_at),
             "react": _normalize_react(r.react),
             "feedback": r.feedback,
             "query_id": r.query_id,
             "query_text": r.query_text,
             "category": r.category,
             "query_metadata": r.query_metadata if isinstance(r.query_metadata, dict) else {},
-            "query_created_at": r.query_created_at.isoformat() if r.query_created_at else None,
+            "query_created_at": _format_timestamp_as_utc(r.query_created_at),
             "response_id": r.response_id,
             "response_text": r.response_text,
-            "response_created_at": r.response_created_at.isoformat() if r.response_created_at else None,
+            "response_created_at": _format_timestamp_as_utc(r.response_created_at),
             "message_metadata": meta,
         })
         if len(out) >= limit:

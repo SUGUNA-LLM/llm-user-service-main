@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
+from app.services.timestamp_service import get_current_timestamp
 from src.shared import schemas
 from src.db_service import crud, models
 from src.shared.config import settings
@@ -149,6 +150,7 @@ class ChatService:
         use_legacy_retrieval: bool = False,
     ) -> Dict[str, Any]:
         start_time = time.time()
+        query_timestamp = get_current_timestamp()
         question = payload.get_question_text()
 
         if not question:
@@ -239,6 +241,8 @@ class ChatService:
                     "category": payload.category,
                     "rewritten_query": rewritten_question,
                     "raw_retrieval": raw_retrieval_debug,
+                    "query_timestamp": query_timestamp,
+                    "response_timestamp": get_current_timestamp(),
                 }
 
             # ✅ STEP 3 — RERANKING
@@ -270,6 +274,8 @@ class ChatService:
                 original_query=question,
                 llm_category=payload.category
             )
+
+            response_timestamp = get_current_timestamp()
 
             # Store debug data in metadata
             if answer_data:
@@ -324,6 +330,8 @@ class ChatService:
             "category": payload.category,
             "rewritten_query": rewritten_question,
             "is_followup": is_followup,
+            "query_timestamp": query_timestamp,
+            "response_timestamp": response_timestamp if 'response_timestamp' in locals() else get_current_timestamp(),
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):

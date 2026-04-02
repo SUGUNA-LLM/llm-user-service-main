@@ -45,14 +45,23 @@ document.addEventListener('DOMContentLoaded', function () {
                         });
 
                         if (loginResp.ok) {
+                            // Store the last login time from auto-login too.
+                            const loginData = await loginResp.json().catch(() => null);
+                            if (loginData) {
+                                const lastLoginValue = loginData.last_login_at !== undefined ? loginData.last_login_at : null;
+                                sessionStorage.setItem('last_login_at', JSON.stringify(lastLoginValue));
+                                sessionStorage.setItem('lastLogin', JSON.stringify(lastLoginValue));
+                                localStorage.setItem('last_login_at', JSON.stringify(lastLoginValue));
+                                localStorage.setItem('lastLogin', JSON.stringify(lastLoginValue));
+                            }
+
                             // New user flow: after register + auto-login, always show welcome/consent page
-                            await loginResp.json().catch(() => null);
                             window.location.href = '/onboarding/welcome';
                         } else {
                             // Fallback if auto-login fails
                             setTimeout(() => {
                                 window.location.href = '/api/auth/login';
-                            }, 1000);
+                            }, 1001);
                         }
                     } catch (err) {
                         setTimeout(() => {
@@ -89,6 +98,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (data.access_token) {
                         localStorage.setItem('token', data.access_token);
                     }
+
+                    // Keep the previous login time available for the chat/onboarding popup.
+                    const lastLoginValue = data.last_login_at !== undefined ? data.last_login_at : null;
+                    sessionStorage.setItem('last_login_at', JSON.stringify(lastLoginValue));
+                    sessionStorage.setItem('lastLogin', JSON.stringify(lastLoginValue));
+                    localStorage.setItem('last_login_at', JSON.stringify(lastLoginValue));
+                    localStorage.setItem('lastLogin', JSON.stringify(lastLoginValue));
 
                     // Send user to consent page if not completed yet
                     window.location.href = data.redirect_to || '/chat';

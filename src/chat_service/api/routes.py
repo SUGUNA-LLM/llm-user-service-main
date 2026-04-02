@@ -14,6 +14,7 @@ from src.db_service.database import get_db
 from src.db_service import crud, models
 from src.shared import schemas
 from src.shared.security import get_current_user_email
+from app.services.timestamp_service import attach_timestamp_to_message, calculate_latency, get_current_timestamp
 from src.chat_service.application.chat_service import ChatService
 
 logger = logging.getLogger("fintax")
@@ -77,6 +78,9 @@ async def chat(
             user_id=user_id,
         )
 
+        query_timestamp = get_current_timestamp()
+        processing_start_time = time.time()
+
         service = ChatService(db, embedding_model)
         result = await service.process_chat(
             payload=query_create,
@@ -87,11 +91,21 @@ async def chat(
             query_expansion_enabled=True  # Default for chat endpoint
         )
 
+        response_timestamp = get_current_timestamp()
+        latency_ms = calculate_latency(processing_start_time, time.time())
+        attach_timestamp_to_message(result)
+
         # Return format expected by frontend (session_id from active session)
         return {
             "status": "success",
+            "user_query": question,
+            "query_timestamp": query_timestamp,
             "answer": result["answer"],
             "reply": result["answer"],
+            "response_timestamp": response_timestamp,
+            "latency_ms": latency_ms,
+            "created_at": result.get("created_at"),
+            "updated_at": result.get("updated_at"),
             "important_words": result.get("important_words", []),
             "language_response": result.get("language_response"),
             "tags": result.get("tags", []),

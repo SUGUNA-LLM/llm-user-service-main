@@ -234,6 +234,23 @@
             color: #ececf1;
         }
 
+        .message-footer {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 8px;
+        }
+
+        .message-timestamp {
+            font-size: 11px;
+            color: #b0b0f0;
+            text-align: right;
+            opacity: 0.8;
+        }
+
+        .message.user .message-timestamp {
+            color: #d4d4d8;
+        }
+
         /* Category badge for user questions */
         .category-badge {
             display: inline-block;
@@ -1122,6 +1139,21 @@
                 transform: translateX(-100%);
             }
         }
+
+        .login-popup {
+            position: fixed;
+            top: 16px;
+            left: 88px;
+            right: auto;
+            background: #ffffff;
+            padding: 12px 16px;
+            border-radius: 10px;
+            box-shadow: 0px 4px 12px rgba(0,0,0,0.15);
+            font-size: 13px;
+            color: #333;
+            z-index: 1000;
+            max-width: 300px;
+        }
     </style>
 </head>
 
@@ -1251,6 +1283,40 @@
     </div>
 
     <script>
+        function showLastLoginPopup(lastLogin) {
+            const popup = document.createElement('div');
+            popup.id = 'lastLoginPopup';
+            popup.className = 'login-popup';
+            popup.innerHTML = lastLogin ?
+                `<p>Last login: ${new Date(lastLogin).toLocaleString()}</p>` :
+                `<p>Welcome! This is your first login 🎉</p>`;
+            document.body.appendChild(popup);
+
+            setTimeout(() => {
+                popup.remove();
+            }, 30000);
+        }
+
+        (function () {
+            const rawLastLogin =
+                sessionStorage.getItem('last_login_at') ??
+                sessionStorage.getItem('lastLogin') ??
+                localStorage.getItem('last_login_at') ??
+                localStorage.getItem('lastLogin');
+            if (rawLastLogin !== null) {
+                try {
+                    const lastLogin = JSON.parse(rawLastLogin);
+                    showLastLoginPopup(lastLogin);
+                } catch (e) {
+                    showLastLoginPopup(rawLastLogin);
+                }
+                sessionStorage.removeItem('last_login_at');
+                sessionStorage.removeItem('lastLogin');
+                localStorage.removeItem('last_login_at');
+                localStorage.removeItem('lastLogin');
+            }
+        })();
+
         let selectedFiles = [];
 
         // ===============================
@@ -1767,10 +1833,12 @@
                 (messages || []).forEach(m => {
                     const isEdited = !!(m.query_metadata && m.query_metadata.edited);
                     const category = (m.category || 'GENERAL');
+                    const userTimestamp = m.query_created_at || null;
+                    const assistantTimestamp = m.response_created_at || null;
                     const opts = { queryId: m.query_id, responseId: m.response_id, isEdited, category };
-                    addMessage('user', m.query_text || '', [], null, 'no_react', opts);
+                    addMessage('user', m.query_text || '', [], null, 'no_react', { ...opts, timestamp: userTimestamp });
                     const reactEmoji = (typeof m.react === 'string' && m.react && m.react !== 'no_react') ? m.react : 'no_react';
-                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, opts);
+                    addMessage('assistant', m.response_text || '', [], m.message_id || null, reactEmoji, { ...opts, timestamp: assistantTimestamp });
                 });
 
                 // Restored session with messages → hide toggle (ChatGPT-style)
@@ -1794,11 +1862,18 @@
             return div.innerHTML;
         }
 
+        function formatTimestamp(timestamp) {
+            if (!timestamp) return '';
+            const date = new Date(timestamp);
+            if (isNaN(date.getTime())) return '';
+            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
         /**
          * Patch the last user message in the thread with query_id/response_id and edit+copy controls.
          * Used after sendMessage() when we get query_id/response_id from the backend (no full reload).
          */
-        function patchLastUserMessageWithIds(queryId, responseId, content, categoryOverride = null) {
+        function patchLastUserMessageWithIds(queryId, responseId, content, categoryOverride = null, timestamp = null) {
             const messagesArea = document.getElementById('messagesArea');
             if (!messagesArea) return;
             const userMessages = messagesArea.querySelectorAll('.message.user');
@@ -1824,13 +1899,18 @@
                 <button type="button" class="btn-msg" title="Edit" onclick="startEditMessage(${queryId}, this)">✏️</button>
                 <button type="button" class="btn-msg" title="Copy" onclick="copyMessage(this)">📋</button>
             </div>`;
+            const formattedTimestamp = timestamp ? formatTimestamp(timestamp) : '';
+            const timestampHtml = formattedTimestamp ? `<div class="message-footer"><span class="message-timestamp">${formattedTimestamp}</span></div>` : '';
             const wrap = `<div class="message-content-wrap"><div class="message-body">${categoryBadge}${bodyContent}</div>${controlsHtml}</div>`;
             const filesBlock = contentEl.querySelector('.message-files');
-            contentEl.innerHTML = wrap + (filesBlock ? filesBlock.outerHTML : '');
+            contentEl.innerHTML = wrap + (filesBlock ? filesBlock.outerHTML : '') + timestampHtml;
             const idx = messageHistory.length - 2;
             if (idx >= 0 && messageHistory[idx].role === 'user') {
                 messageHistory[idx].queryId = queryId;
                 messageHistory[idx].responseId = responseId;
+                if (timestamp) {
+                    messageHistory[idx].timestamp = timestamp;
+                }
             }
         }
 
@@ -2109,6 +2189,7 @@
             const responseId = options.responseId != null ? options.responseId : null;
             const isEdited = !!options.isEdited;
             const category = options.category || null;
+            const timestamp = options.timestamp || null;
 
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
@@ -2146,6 +2227,8 @@
 
             const editedLabel = (role === 'user' && isEdited) ? '<span class="message-edited-label">(edited)</span>' : '';
             const bodyContent = formatMessageContent(content);
+            const formattedTimestamp = timestamp ? formatTimestamp(timestamp) : '';
+            const timestampHtml = formattedTimestamp ? `<div class="message-footer"><span class="message-timestamp">${formattedTimestamp}</span></div>` : '';
 
             // Category badge for user messages
             let categoryBadge = '';
@@ -2187,6 +2270,7 @@
                 <div class="message-content">
                     ${wrapContent}
                     ${filesHtml}
+                    ${timestampHtml}
                     ${actionsHtml}
                 </div>
             `;
@@ -2194,7 +2278,7 @@
             messagesArea.appendChild(messageDiv);
             messagesArea.scrollTop = messagesArea.scrollHeight;
 
-            messageHistory.push({ role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited });
+            messageHistory.push({ role, content, files, messageId, reactionEmoji, queryId, responseId, isEdited, timestamp });
         }
 
         function formatMessageContent(text) {
@@ -2329,8 +2413,8 @@
 
             // Add user message with local category detection for immediate UI badge
             const localCategory = question ? detectCategory(question) : null;
-            addMessage('user', question, files, null, 'no_react', { category: localCategory });
-
+                const localTimestamp = new Date().toISOString();
+                addMessage('user', question, files, null, 'no_react', { category: localCategory, timestamp: localTimestamp });
 
             // First message sent → hide toggle (ChatGPT-style)
             if (!isChatStarted) {
@@ -2452,9 +2536,9 @@
                 }
 
                 // Add assistant message with query_id/response_id for regenerate + copy controls
-                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id });
-                // Patch the user message we added earlier (no query_id yet) with ids and controls
-                patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null);
+                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id, timestamp: data.response_timestamp });
+                // Patch the user message we added earlier (no query_id yet) with ids, controls, and the server query timestamp if available
+                patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null, data.query_timestamp);
 
                 // Refresh sidebar so auto-generated title appears
                 loadSessionsHistory();

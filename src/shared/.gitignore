@@ -1,0 +1,36 @@
+# User requested
+venv/
+node_modules/
+target/
+*.log
+.env
+debug.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.pyc
+
+# IDEs and OS
+.idea/
+.vscode/
+.DS_Store
+.cursor/
+src/.cursor/
+
+
+venv/
+__pycache__/
+*.pyc
+.vscode/
+.env
+debug.log
+.cursor/debug.log
+.cursor/
+src/.cursor/
+src/.cursor/debug.log
+src/.cursor/
+.env
+.env
