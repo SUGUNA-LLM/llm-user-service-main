@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 import os
+import jinja2
 
 from src.db_service.database import get_db
 from src.auth_service.api.schemas import UserCreate, UserLogin, UserOut, Token
@@ -14,7 +15,9 @@ router = APIRouter()
 # Setup templates
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
-templates = Jinja2Templates(directory=TEMPLATES_DIR)
+# Disable caching to avoid unhashable type error with Request objects
+jinja_env = jinja2.Environment(loader=jinja2.FileSystemLoader(TEMPLATES_DIR), cache_size=0)
+templates = Jinja2Templates(env=jinja_env)
 
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
     repository = AuthRepository(db)
@@ -22,11 +25,11 @@ def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
 
 @router.get("/register", response_class=HTMLResponse)
 async def register_page(request: Request):
-    return templates.TemplateResponse("register.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="register.html", context={"request": request})
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
-    return templates.TemplateResponse("login.html", {"request": request})
+    return templates.TemplateResponse(request=request, name="login.html", context={"request": request})
 
 @router.post("/register", response_model=UserOut)
 async def register(

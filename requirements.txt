@@ -32,3 +32,4 @@ fastapi
 uvicorn
 python-dotenv
 loguru
+apscheduler>=3.10.0

@@ -66,7 +66,7 @@ Current User Question:
 {question}"""
 
     @classmethod
-    def rewrite(cls, history_text: str, current_question: str) -> str:
+    def rewrite(cls, history_text: str, current_question: str, plan_type: str | None = None) -> str:
         """
         Rewrites the question using the configured LLM. If the LLM call fails
         or history is missing, returns the original question.

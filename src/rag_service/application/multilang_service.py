@@ -53,9 +53,11 @@ def build_language_response(
     answer: str,
     language_hint: Optional[str] = None,
     include_tamil: bool = True,
+    plan_type: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Build language_response for storage. If language_hint is 'tamil', request Tamil.
+    `plan_type` is accepted for compatibility but not used currently.
     """
     request_tamil = include_tamil and (language_hint in ("tamil", "ta", "tm"))
     return get_bilingual_response(english_text=answer, request_tamil=request_tamil)
