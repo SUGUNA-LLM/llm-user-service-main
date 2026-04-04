@@ -10,7 +10,7 @@ GST_DOMAIN_TOKENS: List[str] = [
     "GST", "GSTIN", "ITC", "CGST", "SGST", "IGST",
     "TDS", "TCS", "Section_80C", "Section_194C",
     "GST_return", "GST_registration", "Section_16",
-    "Section_22", "ITR", "HRA", "Form_16",
+    "Section_22", "ITR", "HRA", "Form_16","gst",
     
     # ========================================================================
     # GST CORE TYPES & COMPONENTS
