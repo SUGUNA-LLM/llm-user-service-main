@@ -145,9 +145,7 @@ class SubscriptionService:
                     UPDATE users
                     SET
                       subscription = :plan,
-                      req_used_today = 0,
                       token_used_month = 0,
-                      req_reset_at = CURRENT_DATE,
                       token_reset_at = date_trunc('month', NOW())::date,
                       plan_started_at = NOW(),
                       plan_expires_at = :expires_at

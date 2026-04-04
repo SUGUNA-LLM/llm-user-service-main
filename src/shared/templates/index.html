@@ -1421,14 +1421,13 @@
                         <span id="subUsagePlanPill" style="font-size: 0.75em; color: #9ca3af;">Limits</span>
                     </div>
                     <div class="sub-usage-line">
-                        <span id="subReqText">Today:</span>
-                        <div class="sub-progress" aria-hidden="true"><div id="subReqBar"></div></div>
-                        <span id="subReqNum">0/20</span>
-                    </div>
-                    <div class="sub-usage-line">
-                        <span id="subTokText">Tokens:</span>
+                        <span id="subTokText">Monthly tokens:</span>
                         <div class="sub-progress" aria-hidden="true"><div id="subTokBar"></div></div>
                         <span id="subTokNum">0/3M</span>
+                    </div>
+                    <div class="sub-usage-line sub-reset-line">
+                        <span id="subResetText">Resets on:</span>
+                        <span id="subResetOn" style="margin-left:auto;color:#c4c4c4;font-size:0.85em;">—</span>
                     </div>
                     <button type="button" class="sub-upgrade-btn" id="subUpgradeBtn" onclick="handleUpgradeClick()">⬆ Upgrade to Pro</button>
                 </div>
@@ -1522,11 +1521,11 @@
                 <button type="button" class="free-plan-popup-close" onclick="closeFreePlanPopup()">✕</button>
             </div>
             <div class="free-plan-popup-body">
-                <div class="free-plan-row"><span>Today usage</span><strong id="fpReq">0 / 20</strong></div>
                 <div class="free-plan-row"><span>Monthly tokens</span><strong id="fpTok">0 / 3M</strong></div>
+                <div class="free-plan-row"><span>Resets on</span><strong id="fpReset">—</strong></div>
                 <div class="free-plan-row"><span>Category access</span><strong>GST, Income Tax, General</strong></div>
                 <div class="free-plan-features">
-                    <div>✅ 20 questions/day</div>
+                    <div>✅ No daily question cap</div>
                     <div>✅ 3M tokens/month</div>
                     <div>✅ 30 days history</div>
                     <div>❌ TDS / ROC</div>
@@ -1625,14 +1624,11 @@
         function updateSidebarUsage(st) {
             const plan = String(st.plan || "free").toLowerCase();
             const title = document.getElementById("subUsagePlanLabel");
-            const reqNum = document.getElementById("subReqNum");
             const tokNum = document.getElementById("subTokNum");
-            const reqBar = document.getElementById("subReqBar");
             const tokBar = document.getElementById("subTokBar");
             const upBtn = document.getElementById("subUpgradeBtn");
+            const resetOn = document.getElementById("subResetOn");
 
-            const reqUsed = Number(st.req_used_today || 0);
-            const reqLim = Number(st.req_limit_day || 0);
             const tokUsed = Number(st.tokens_used_month || 0);
             const tokLim = Number(st.tokens_limit_month || 0);
 
@@ -1642,17 +1638,13 @@
                 else title.textContent = "🔵 Free Plan";
             }
 
-            if (reqNum) reqNum.textContent = reqLim === -1 ? "Unlimited ∞" : `${reqUsed}/${reqLim}`;
             if (tokNum) tokNum.textContent = tokLim === -1 ? `${fmtCompact(tokUsed)}/∞` : `${fmtCompact(tokUsed)}/${fmtCompact(tokLim)}`;
 
-            if (reqBar) {
-                const pct = (reqLim > 0 && reqLim !== -1) ? Math.min(100, (reqUsed / reqLim) * 100) : 0;
-                reqBar.style.width = pct.toFixed(2) + "%";
-            }
             if (tokBar) {
                 const pct = (tokLim > 0 && tokLim !== -1) ? Math.min(100, (tokUsed / tokLim) * 100) : 0;
                 tokBar.style.width = pct.toFixed(2) + "%";
             }
+            if (resetOn) resetOn.textContent = st.resets_on || "—";
 
             if (upBtn) {
                 if (plan === "enterprise") {
@@ -1691,13 +1683,7 @@
             let cta = "";
             const plan = String(currentPlanName || "free").toLowerCase();
 
-            if (type === "daily_limit") {
-                title = "🚫 Daily Limit Reached";
-                body = `You've used all your questions for today.<br><br>Like Claude Free and ChatGPT Free, daily limits reset at midnight.<br><br>⏰ Resets in: <strong>${fmtCountdown(secondsUntilMidnightIST())}</strong>`;
-                cta = plan === "pro"
-                    ? `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Enterprise →</a>`
-                    : `<a href="/pricing" style="display:inline-block;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.35);color:#d1fae5;font-weight:700;text-decoration:none;">⬆ Upgrade to Pro — Rs.499/mo</a>`;
-            } else if (type === "budget") {
+            if (type === "budget") {
                 title = "📊 Token Budget Finished";
                 body = `Monthly budget reached. Like Claude and ChatGPT, Fintax manages usage through monthly budgets.<br><br>Resets on: <strong>1st of next month</strong>`;
                 cta = plan === "pro"
@@ -1786,26 +1772,7 @@
             sendBtn.disabled = true;
             sendBtn.textContent = "🔒";
 
-            if (kind === "daily") {
-                const tick = () => {
-                    const sec = secondsUntilMidnightIST();
-                    input.placeholder = `Daily limit reached. Resets in ${fmtCountdown(sec)}`;
-                    hint.textContent = `Resets in ${fmtCountdown(sec)}  |  Upgrade for more →`;
-                    hint.classList.add("show");
-                    if (sec <= 0) {
-                        input.disabled = false;
-                        sendBtn.disabled = false;
-                        sendBtn.textContent = "Send";
-                        input.placeholder = "Ask any GST or tax-related question...";
-                        hint.classList.remove("show");
-                        clearInterval(timer);
-                        loadAndUpdateStatus();
-                        showBanner("amber", "⚡ Daily questions refreshed!", null);
-                    }
-                };
-                tick();
-                const timer = setInterval(tick, 1000);
-            } else {
+            if (kind === "budget") {
                 input.placeholder = "Monthly token budget exhausted. Resets on the 1st.";
                 hint.textContent = "Monthly token budget exhausted  |  Upgrade for more →";
                 hint.classList.add("show");
@@ -1824,29 +1791,21 @@
                 syncUpgradeCtaVisibility();
                 clearBanners();
 
-                const reqLim = Number(st.req_limit_day || 0);
-                const reqUsed = Number(st.req_used_today || 0);
-                if (reqLim > 0 && reqLim !== -1) {
-                    const pct = (reqUsed / reqLim) * 100;
-                    if (pct >= 100) {
-                        showBanner("red", `🚫 Daily limit reached. Resets in ${fmtCountdown(secondsUntilMidnightIST())}`, null);
-                        lockInputForLimit("daily");
-                    }
-                    else if (pct >= 80) showBanner("amber", `⚡ ${reqUsed}/${reqLim} questions used today`, "/pricing");
-                }
-
                 const tokLim = Number(st.tokens_limit_month || 0);
                 const tokUsed = Number(st.tokens_used_month || 0);
                 const tokRemaining = Number(st.tokens_remaining || 0);
                 if (tokLim > 0 && tokLim !== -1) {
                     const pctT = (tokUsed / tokLim) * 100;
                     if (tokRemaining <= 0) {
-                        showBanner("red", `📊 Monthly token budget exhausted. Resets on the 1st`, null);
+                        showBanner("red", `📊 Monthly token budget exhausted. Resets ${st.resets_on || "next month"}`, null);
                         lockInputForLimit("budget");
                     }
-                    if (pctT >= 90 && tokRemaining > 0) {
+                    if (st.budget_warning && tokRemaining > 0) {
+                        showBanner("amber", `⚠️ Low token budget: ${fmtCompact(tokRemaining)} remaining (resets ${st.resets_on || "next month"})`, "/pricing");
+                    }
+                    if (pctT >= 90 && tokRemaining > 0 && !st.budget_warning) {
                         const approxQ = Math.max(0, Math.round(tokRemaining / 5200));
-                        showBanner("amber", `⚠️ Token budget 90% used. ~${approxQ} questions left`, null);
+                        showBanner("amber", `⚠️ Token budget 90% used. ~${approxQ} typical chats left`, null);
                     }
                 }
             } catch (_) {}
@@ -1878,14 +1837,12 @@
 
         function openFreePlanPopup() {
             const st = subscriptionStatus || {};
-            const reqUsed = Number(st.req_used_today || 0);
-            const reqLim = Number(st.req_limit_day || 20);
             const tokUsed = Number(st.tokens_used_month || 0);
             const tokLim = Number(st.tokens_limit_month || 3000000);
-            const reqEl = document.getElementById("fpReq");
             const tokEl = document.getElementById("fpTok");
-            if (reqEl) reqEl.textContent = `${reqUsed} / ${reqLim === -1 ? "∞" : reqLim}`;
+            const fpReset = document.getElementById("fpReset");
             if (tokEl) tokEl.textContent = `${fmtCompact(tokUsed)} / ${tokLim === -1 ? "∞" : fmtCompact(tokLim)}`;
+            if (fpReset) fpReset.textContent = st.resets_on || "—";
             const pop = document.getElementById("freePlanPopup");
             if (pop) {
                 pop.style.display = "flex";
@@ -3326,13 +3283,6 @@
                     }
                     if (response.status === 403 && errCode === "language_blocked") {
                         showSystemLimitCard("blocked", "LANGUAGE");
-                        await loadAndUpdateStatus();
-                        return;
-                    }
-                    // Daily limit: legacy code daily_limit_exceeded OR new detail.error daily_limit_reached
-                    if (response.status === 429 && (errCode === "daily_limit_exceeded" || (detail && detail.error === "daily_limit_reached"))) {
-                        showSystemLimitCard("daily_limit");
-                        lockInputForLimit("daily");
                         await loadAndUpdateStatus();
                         return;
                     }

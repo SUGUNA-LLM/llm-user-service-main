@@ -1,8 +1,39 @@
 import logging
-from typing import Dict, Any
+from typing import Any, Dict, List, Optional
+
 from src.utils.extended_tokenizer import get_extended_tokenizer
 
 logger = logging.getLogger("fintax")
+
+
+def count_prompt_tokens(
+    *,
+    prompt_text: Optional[str] = None,
+    system_prompt: str = "",
+    chunks: Optional[List[str]] = None,
+    question: str = "",
+) -> Dict[str, int]:
+    """Return token counts for RAG/chat prompts.
+
+    Prefer ``prompt_text`` when the full rendered prompt is available (most accurate).
+    Otherwise concatenates optional parts for a best-effort count.
+    """
+    if prompt_text is not None:
+        detail = get_token_details(prompt_text)
+        total = int(detail.get("count") or 0)
+        return {"total_input": total}
+
+    parts: list[str] = []
+    if system_prompt:
+        parts.append(system_prompt)
+    for t in chunks or []:
+        parts.append(t or "")
+    if question:
+        parts.append(question)
+    combined = "\n\n".join(parts)
+    detail = get_token_details(combined)
+    total = int(detail.get("count") or 0)
+    return {"total_input": total}
 
 
 def get_token_details(text: str) -> Dict[str, Any]:

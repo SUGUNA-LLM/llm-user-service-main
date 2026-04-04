@@ -72,15 +72,15 @@ class SubscriptionStatusResponse(BaseModel):
     """Response body for subscription status endpoint."""
 
     plan: PlanName
-    req_used_today: int
-    req_limit_day: int
-    req_remaining: int
     tokens_used_month: int
     tokens_limit_month: int
     tokens_remaining: int
     pct_tokens_used: float
-    plan_expires_at: Optional[datetime]
     budget_warning: bool
+    resets_on: str
+    max_input_tokens: int
+    max_output_tokens: int
+    plan_expires_at: Optional[datetime]
     categories_allowed: Any = None
     languages: Any = None
 
@@ -127,13 +127,12 @@ class UsageSnapshot(BaseModel):
     user_id: str  # login email (same as token_usage / subscriptions user_id)
     email: str
     plan: PlanName
-    req_used_today: int
-    req_limit_day: int
     tokens_used_month: int
     tokens_limit_month: int
     tokens_remaining: int
+    budget_remaining: int = 0
+    budget_pct_used: float = 0.0
     budget_warning: bool
-    req_remaining: int
     today: date
     month_start: date
 

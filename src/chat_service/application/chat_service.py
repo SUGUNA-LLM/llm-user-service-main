@@ -3,7 +3,7 @@ import time
 import uuid
 import asyncio
 from datetime import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
@@ -30,6 +30,40 @@ def debug_log(msg):
 DEFAULT_MAX_CONTEXT_CHARS = 5000
 DEFAULT_MAX_CHUNKS_FOR_CONTEXT = 5
 DEFAULT_MAX_CHUNK_CHARS = 1000
+
+
+def _calculate_dynamic_max_output(
+    cfg: Dict[str, Any], actual_input_tokens: int
+) -> Tuple[int, str]:
+    """Per-request output cap from tier limits and measured prompt size (input + output within total)."""
+    plan_max_output = int(cfg.get("max_output_tokens") or 2048)
+    max_total = int(cfg.get("max_total_tokens_per_request") or (plan_max_output + 8000))
+
+    output_space = max_total - int(actual_input_tokens)
+
+    if output_space <= 0:
+        logger.warning(
+            "Input overflow: input=%d > total=%d. Giving min 256.",
+            actual_input_tokens,
+            max_total,
+        )
+        return 256, "input_overflow_minimum"
+
+    final_output = min(plan_max_output, output_space)
+    final_output = max(final_output, 256)
+
+    reason = "plan_limit" if final_output == plan_max_output else "input_limited"
+
+    logger.info(
+        "Dynamic output | plan_max=%d input=%d space=%d final=%d reason=%s",
+        plan_max_output,
+        actual_input_tokens,
+        output_space,
+        final_output,
+        reason,
+    )
+
+    return final_output, reason
 
 
 def _detect_category_safe(question: str) -> str:
@@ -294,6 +328,10 @@ class ChatService:
             "finish_reason": answer_data.get("finish_reason"),
             "max_tokens_used": answer_data.get("max_tokens_used"),
             "plan_output_cap": answer_data.get("plan_output_cap"),
+            "max_output_used": answer_data.get("max_output_used"),
+            "plan_max_output": answer_data.get("plan_max_output"),
+            "dynamic_output_reason": answer_data.get("dynamic_output_reason"),
+            "actual_input_tokens": answer_data.get("actual_input_tokens"),
         }
 
     def _ensure_session(self, payload: schemas.QueryCreate):
@@ -526,6 +564,22 @@ class ChatService:
 
         return "".join(context_parts)
 
+    def _trim_prompt_to_max_input_tokens(self, prompt: str, max_in: int) -> str:
+        """Shrink prompt until tokenizer count is within tier max_input_tokens (best-effort)."""
+        if max_in <= 0 or not (prompt or "").strip():
+            return prompt
+        from src.utils.tokenizer_service import count_prompt_tokens
+
+        p = prompt
+        for _ in range(40):
+            t = int(count_prompt_tokens(prompt_text=p).get("total_input") or 0)
+            if t <= max_in:
+                return p
+            if len(p) < 120:
+                break
+            p = p[: int(len(p) * 0.88)]
+        return p
+
     async def _generate_answer(
         self, 
         query: str, 
@@ -542,18 +596,6 @@ class ChatService:
             params["template_ids_note"] = get_rag_template_ids_note()
             
         prompt = build_prompt_from_template(template_id, params)
-        
-        # Call LLM
-        answer = ""
-        llm_model = settings.MISTRAL_MODEL
-        usage = {}
-        
-        max_output_tokens = None
-        try:
-            mot = self.tier_config.get("max_output_tokens")
-            max_output_tokens = int(mot) if mot else None
-        except Exception:
-            max_output_tokens = None
 
         max_context_chars_cap = None
         try:
@@ -563,8 +605,23 @@ class ChatService:
         except Exception:
             max_context_chars_cap = None
 
+        from src.utils.tokenizer_service import count_prompt_tokens
+
+        max_in = int(self.tier_config.get("max_input_tokens") or 0)
+        prompt = self._trim_prompt_to_max_input_tokens(prompt, max_in)
+        token_counts = count_prompt_tokens(prompt_text=prompt)
+        actual_input = int(token_counts.get("total_input") or 0)
+
+        max_output_tokens, dynamic_reason = _calculate_dynamic_max_output(self.tier_config, actual_input)
+        plan_max_out = int(self.tier_config.get("max_output_tokens") or max_output_tokens)
+
+        # Call LLM
+        answer = ""
+        llm_model = settings.MISTRAL_MODEL
+        usage = {}
+
         finish_reason = ""
-        plan_output_cap: Optional[int] = max_output_tokens
+        plan_output_cap: Optional[int] = plan_max_out
         max_tokens_used: Optional[int] = None
 
         if settings.MISTRAL_ENABLED:
@@ -592,12 +649,15 @@ class ChatService:
                     logger.warning("⚠ Possible truncation detected in LLM answer; attempting auto-continue.")
                     try:
                         continue_prompt = f"{prompt}\n\nContinue from where you stopped. Do not repeat."
+                        cont_counts = count_prompt_tokens(prompt_text=continue_prompt)
+                        cont_in = int(cont_counts.get("total_input") or 0)
+                        cont_max_out, _ = _calculate_dynamic_max_output(self.tier_config, cont_in)
                         cont_response = call_mistral_chat(
                             continue_prompt,
                             settings.MISTRAL_API_KEY,
                             llm_model,
-                            max_output_tokens=max_output_tokens,
-                            plan_max_tokens=max_output_tokens,
+                            max_output_tokens=cont_max_out,
+                            plan_max_tokens=cont_max_out,
                             max_context_chars_cap=max_context_chars_cap,
                             task_type="final_answer",
                             plan_type=self.subscription_plan,
@@ -627,20 +687,12 @@ class ChatService:
              answer = f"Based on knowledge base:\n{context[:1000]}"
 
         if finish_reason == "length":
-            plan = self.subscription_plan
-            if plan == "free":
-                answer += (
-                    "\n\n⚠️ Answer was cut short due to Free plan limit (2,048 output tokens). "
-                    "Upgrade to Pro for longer answers."
-                )
-            elif plan == "pro":
-                answer += (
-                    "\n\n⚠️ Answer was cut short. Upgrade to Enterprise for up to 16,000 token answers."
-                )
-            elif plan == "enterprise":
-                answer += (
-                    "\n\n⚠️ Answer was cut short at the maximum output length for this session."
-                )
+            upgrade_notes = {
+                "free": "\n\n> ℹ️ Reached Free plan limit (2,048 tokens). Upgrade to Pro for 4x longer answers.",
+                "pro": "\n\n> ℹ️ Reached Pro plan limit (8,192 tokens). Upgrade to Enterprise for 16,000 tokens.",
+                "enterprise": "\n\n> ℹ️ Reached maximum length (16,000 tokens).",
+            }
+            answer += upgrade_notes.get(str(self.subscription_plan or "free").lower(), "")
 
         # Highlight
         if important_words:
@@ -678,6 +730,10 @@ class ChatService:
             "finish_reason": finish_reason or None,
             "max_tokens_used": max_tokens_used,
             "plan_output_cap": plan_output_cap,
+            "max_output_used": max_output_tokens,
+            "plan_max_output": plan_max_out,
+            "dynamic_output_reason": dynamic_reason,
+            "actual_input_tokens": actual_input,
         }
 
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
@@ -861,6 +917,10 @@ class ChatService:
                 "finish_reason": answer_data.get("finish_reason"),
                 "max_tokens_used": answer_data.get("max_tokens_used"),
                 "plan_output_cap": answer_data.get("plan_output_cap"),
+                "max_output_used": answer_data.get("max_output_used"),
+                "plan_max_output": answer_data.get("plan_max_output"),
+                "dynamic_output_reason": answer_data.get("dynamic_output_reason"),
+                "actual_input_tokens": answer_data.get("actual_input_tokens"),
             }
         except HTTPException:
             raise

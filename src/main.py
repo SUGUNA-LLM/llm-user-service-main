@@ -401,8 +401,7 @@ async def lifespan(app: FastAPI):
             )
             await session.commit()
 
-    # Schedule jobs
-    scheduler.add_job(_run_daily_reset, "cron", hour=0, minute=0)
+    # Schedule jobs (no daily request reset — subscription is monthly tokens only)
     scheduler.add_job(_run_monthly_reset, "cron", day=1, hour=0, minute=5)
     scheduler.add_job(_cleanup_expired_history, "cron", hour=2, minute=0)
     scheduler.start()

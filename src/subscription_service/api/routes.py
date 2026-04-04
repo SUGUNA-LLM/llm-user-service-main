@@ -5,6 +5,7 @@ All endpoints use AsyncSession and rely on existing JWT auth (email) without mod
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends
@@ -16,6 +17,7 @@ from src.db_service.database import get_async_db
 from src.shared.security import get_current_user_email
 from src.subscription_service.application.subscription_service import SubscriptionService
 from src.subscription_service.constants import PLAN_CURRENCY, PLAN_PRICING_PAISE, TIER_CONFIG
+from src.subscription_service.dependencies import _apply_resets_if_needed
 from src.subscription_service.schemas import (
     CancelSubscriptionResponse,
     ConfirmOrderRequest,
@@ -51,8 +53,6 @@ async def _get_user_id_and_plan(db: AsyncSession, email: str) -> Optional[dict]:
               id,
               email,
               subscription,
-              req_used_today,
-              req_reset_at,
               token_used_month,
               token_reset_at,
               plan_expires_at
@@ -159,7 +159,7 @@ async def subscription_status(
     db: AsyncSession = Depends(get_async_db),
     email: Optional[str] = Depends(get_current_user_email),
 ):
-    """Return subscription status and remaining daily/monthly quotas."""
+    """Return subscription status and monthly token quota (no daily request limits)."""
     if not email:
         return _error(
             401,
@@ -172,35 +172,44 @@ async def subscription_status(
     if not user:
         return _error(401, "user_not_found", "Authenticated user not found.", {"email": email})
 
+    await _apply_resets_if_needed(db, int(user["id"]))
+    await db.commit()
+    user = await _get_user_id_and_plan(db, email)
+    if not user:
+        return _error(401, "user_not_found", "Authenticated user not found.", {"email": email})
+
     plan = (user.get("subscription") or "free").strip().lower()
     cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
 
-    req_limit = int(cfg.get("requests_per_day", 0))
     tokens_limit = int(cfg.get("tokens_per_month", 0))
-
-    req_used_today = int(user.get("req_used_today") or 0)
     tokens_used_month = int(user.get("token_used_month") or 0)
 
-    req_remaining = (req_limit - req_used_today) if req_limit != -1 else 2**31 - 1
     tokens_remaining = (tokens_limit - tokens_used_month) if tokens_limit != -1 else 2**63 - 1
 
     pct_tokens_used = 0.0
     if tokens_limit > 0 and tokens_limit != -1:
         pct_tokens_used = min(100.0, max(0.0, (tokens_used_month / tokens_limit) * 100.0))
 
-    budget_warning = bool(tokens_limit != -1 and tokens_remaining < 20000)
+    budget_warning = bool(tokens_limit != -1 and tokens_remaining < 50_000)
+
+    today = date.today()
+    if today.month == 12:
+        next_reset = date(today.year + 1, 1, 1)
+    else:
+        next_reset = date(today.year, today.month + 1, 1)
+    resets_on = next_reset.strftime("%B %d, %Y")
 
     return SubscriptionStatusResponse(
         plan=plan,  # type: ignore[arg-type]
-        req_used_today=req_used_today,
-        req_limit_day=req_limit,
-        req_remaining=max(0, int(req_remaining)) if req_limit != -1 else int(req_remaining),
         tokens_used_month=tokens_used_month,
         tokens_limit_month=tokens_limit,
         tokens_remaining=max(0, int(tokens_remaining)) if tokens_limit != -1 else int(tokens_remaining),
         pct_tokens_used=float(f"{pct_tokens_used:.2f}"),
-        plan_expires_at=user.get("plan_expires_at"),
         budget_warning=budget_warning,
+        resets_on=resets_on,
+        max_input_tokens=int(cfg.get("max_input_tokens") or 0),
+        max_output_tokens=int(cfg.get("max_output_tokens") or 0),
+        plan_expires_at=user.get("plan_expires_at"),
         categories_allowed=cfg.get("categories_allowed"),
         languages=cfg.get("languages"),
     )

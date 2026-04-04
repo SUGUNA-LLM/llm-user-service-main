@@ -158,8 +158,6 @@ async def _get_user_row_by_email(db: AsyncSession, email: str) -> Optional[dict]
               id,
               email,
               subscription,
-              req_used_today,
-              req_reset_at,
               token_used_month,
               token_reset_at,
               plan_started_at,
@@ -176,27 +174,13 @@ async def _get_user_row_by_email(db: AsyncSession, email: str) -> Optional[dict]
 
 
 async def _apply_resets_if_needed(db: AsyncSession, user_id: int) -> None:
-    """Apply daily/monthly counter resets if the stored reset date is stale.
+    """Apply monthly token counter resets if the stored reset date is stale.
 
     Resets happen on the next request after a period boundary — not only via
     cron — so counters are always correct even if the scheduler missed a run.
     """
     today = date.today()
     month_start = date(today.year, today.month, 1)
-
-    # Daily reset: req_used_today -> 0 when req_reset_at < today
-    await db.execute(
-        text(
-            """
-            UPDATE users
-            SET
-              req_used_today = CASE WHEN req_reset_at < :today THEN 0 ELSE req_used_today END,
-              req_reset_at   = CASE WHEN req_reset_at < :today THEN :today ELSE req_reset_at END
-            WHERE id = :user_id
-            """
-        ),
-        {"today": today, "user_id": user_id},
-    )
 
     # Monthly reset: token_used_month -> 0 when token_reset_at is in a past month
     await db.execute(
@@ -231,11 +215,11 @@ async def _apply_resets_if_needed(db: AsyncSession, user_id: int) -> None:
     )
 
 
-async def check_limits(
+async def check_monthly_budget(
     db: AsyncSession = Depends(get_async_db),
     email: Optional[str] = Depends(get_current_user_email),
 ) -> UsageSnapshot | JSONResponse:
-    """Enforce daily request limit and monthly token budget.
+    """Enforce monthly token budget only (no daily request cap).
 
     Returns ``UsageSnapshot`` on success or ``JSONResponse`` (401/429) on failure.
     """
@@ -262,31 +246,37 @@ async def check_limits(
     plan = (user.get("subscription") or "free").strip().lower()
     cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
 
-    req_limit = int(cfg.get("requests_per_day", 0))
     tokens_limit = int(cfg.get("tokens_per_month", 0))
-
-    req_used_today = int(user.get("req_used_today") or 0)
     tokens_used_month = int(user.get("token_used_month") or 0)
-
-    if req_limit != -1 and req_used_today >= req_limit:
-        return _error(
-            429,
-            "daily_limit_exceeded",
-            "Daily request limit reached. Try again tomorrow or upgrade your plan.",
-            {"req_used_today": req_used_today, "req_limit_day": req_limit, "plan": plan},
-        )
 
     tokens_remaining = tokens_limit - tokens_used_month if tokens_limit != -1 else 2**63 - 1
     if tokens_limit != -1 and tokens_remaining <= 0:
+        today_d = date.today()
+        if today_d.month == 12:
+            reset_date = date(today_d.year + 1, 1, 1)
+        else:
+            reset_date = date(today_d.year, today_d.month + 1, 1)
+        resets_on = reset_date.strftime("%B %d, %Y")
+        msg = f"Monthly budget finished. Resets {reset_date.strftime('%B %d')}."
         return _error(
             429,
             "token_budget_exhausted",
-            "Monthly token budget exhausted. Try again next month or upgrade your plan.",
-            {"tokens_used_month": tokens_used_month, "tokens_limit_month": tokens_limit, "plan": plan},
+            msg,
+            {
+                "error": "token_budget_exhausted",
+                "plan": plan,
+                "used": tokens_used_month,
+                "limit": tokens_limit,
+                "resets_on": resets_on,
+                "message": msg,
+            },
         )
 
-    budget_warning = bool(tokens_limit != -1 and tokens_remaining < 20_000)
-    req_remaining = (req_limit - req_used_today) if req_limit != -1 else 2**31 - 1
+    budget_remaining = max(0, int(tokens_remaining)) if tokens_limit != -1 else int(tokens_remaining)
+    budget_warning = bool(tokens_limit != -1 and budget_remaining < 50_000)
+    budget_pct_used = 0.0
+    if tokens_limit > 0 and tokens_limit != -1:
+        budget_pct_used = round((tokens_used_month / tokens_limit) * 100, 1)
 
     today = date.today()
     month_start = date(today.year, today.month, 1)
@@ -294,21 +284,24 @@ async def check_limits(
         user_id=str(email),
         email=email,
         plan=plan,  # type: ignore[arg-type]
-        req_used_today=req_used_today,
-        req_limit_day=req_limit,
         tokens_used_month=tokens_used_month,
         tokens_limit_month=tokens_limit,
-        tokens_remaining=max(0, int(tokens_remaining)) if tokens_limit != -1 else int(tokens_remaining),
+        tokens_remaining=budget_remaining,
+        budget_remaining=budget_remaining,
+        budget_pct_used=budget_pct_used,
         budget_warning=budget_warning,
-        req_remaining=max(0, int(req_remaining)) if req_limit != -1 else int(req_remaining),
         today=today,
         month_start=month_start,
     )
 
 
+# Backward compatibility: older name used by some imports/tests
+check_limits = check_monthly_budget
+
+
 async def check_category(
     question: str,
-    usage: UsageSnapshot | JSONResponse = Depends(check_limits),
+    usage: UsageSnapshot | JSONResponse = Depends(check_monthly_budget),
 ) -> UsageSnapshot | JSONResponse:
     """Guard blocked categories and languages for the current plan.
 

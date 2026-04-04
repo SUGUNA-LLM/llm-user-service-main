@@ -70,8 +70,9 @@
         </div>
         <div class="divider"></div>
         <div class="line"><span>Plan</span><strong id="sPlan">—</strong></div>
-        <div class="line"><span>Today Usage</span><strong id="sReq">—</strong></div>
         <div class="line"><span>Monthly Tokens</span><strong id="sTok">—</strong></div>
+        <div class="line"><span>Resets On</span><strong id="sReset">—</strong></div>
+        <div class="line"><span>Max input / output (per request)</span><strong id="sIO">—</strong></div>
         <div class="line"><span>Expires</span><strong id="sExp">—</strong></div>
       </div>
 
@@ -128,8 +129,11 @@
 
     function renderStatus(st) {
       document.getElementById("sPlan").textContent = (st.plan || "free").toUpperCase();
-      document.getElementById("sReq").textContent = `${st.req_used_today || 0} / ${st.req_limit_day === -1 ? "∞" : (st.req_limit_day || 0)}`;
       document.getElementById("sTok").textContent = `${fmtCompact(st.tokens_used_month || 0)} / ${st.tokens_limit_month === -1 ? "∞" : fmtCompact(st.tokens_limit_month || 0)}`;
+      const sReset = document.getElementById("sReset");
+      if (sReset) sReset.textContent = st.resets_on || "—";
+      const sIO = document.getElementById("sIO");
+      if (sIO) sIO.textContent = `${st.max_input_tokens || "—"} / ${st.max_output_tokens || "—"}`;
       document.getElementById("sExp").textContent = st.plan_expires_at || "—";
 
       const cats = Array.isArray(st.categories_allowed) ? st.categories_allowed.join(", ") : "All";

@@ -15,8 +15,9 @@ function buildComparison(plans) {
   const ent = plans.find((p) => p.plan === "enterprise")?.features || {};
 
   const rows = [
-    ["Questions / day", v(free.requests_per_day), v(pro.requests_per_day), v(ent.requests_per_day)],
     ["Tokens / month", v(free.tokens_per_month), v(pro.tokens_per_month), v(ent.tokens_per_month)],
+    ["Max input tokens (per request)", v(free.max_input_tokens), v(pro.max_input_tokens), v(ent.max_input_tokens)],
+    ["Max total per request (in+out)", v(free.max_total_tokens_per_request), v(pro.max_total_tokens_per_request), v(ent.max_total_tokens_per_request)],
     ["Max chunks", v(free.max_chunks), v(pro.max_chunks), v(ent.max_chunks)],
     ["Max output tokens", v(free.max_output_tokens), v(pro.max_output_tokens), v(ent.max_output_tokens)],
     ["History days", v(free.history_days), v(pro.history_days), v(ent.history_days)],
@@ -127,9 +128,9 @@ function buildFeatureList(theme, f) {
   const canContinue = Boolean(f?.can_continue_chat ?? (theme !== "free"));
 
   const list = [
-    `✅ ${req === -1 ? "Unlimited" : req} questions/day`,
+    `✅ No daily question cap`,
     `✅ ${formatCompact(tok)} tokens/month`,
-    `✅ Detailed answers (${formatCompact(maxOut)} output tokens)`,
+    `✅ Up to ${formatCompact(maxIn)} input / ${formatCompact(maxOut)} output tokens per request`,
     `✅ ${history === -1 ? "Permanent" : `${history} days`} history`,
     `✅ ${canContinue ? "Continue old chat" : "New chat only"}`,
     theme === "free" ? `❌ TDS questions` : `✅ TDS questions`,
@@ -140,7 +141,7 @@ function buildFeatureList(theme, f) {
   // Ensure exact requested messaging for Free
   if (theme === "free") {
     return [
-      `✅ 20 questions/day`,
+      `✅ No daily question cap`,
       `✅ GST questions`,
       `✅ Income Tax questions`,
       `✅ Auto-save history`,
@@ -148,7 +149,7 @@ function buildFeatureList(theme, f) {
       `❌ TDS questions`,
       `❌ ROC questions`,
       `❌ Tamil / Hindi`,
-      `✅ Continue old chat (within limits)`,
+      `❌ Continue old chat (upgrade to Pro)`,
     ]
       .map((x) => `<li>${x}</li>`)
       .join("");
@@ -156,7 +157,7 @@ function buildFeatureList(theme, f) {
 
   if (theme === "pro") {
     return [
-      `✅ 200 questions/day`,
+      `✅ No daily question cap`,
       `✅ All tax categories`,
       `✅ TDS questions`,
       `✅ ROC questions`,

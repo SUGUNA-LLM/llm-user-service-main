@@ -26,28 +26,10 @@ router = APIRouter(tags=["Chat"])
 # Limit enforcement helpers (sync Session, enforced BEFORE RAG/LLM)
 # -----------------------------------------------------------------------------
 
-_IST_OFFSET = timedelta(hours=5, minutes=30)
-
-
-def _seconds_until_midnight_ist() -> int:
-    now_utc = datetime.now(timezone.utc)
-    now_ist = now_utc + _IST_OFFSET
-    # Midnight end-of-day IST (23:59:59)
-    midnight_ist = now_ist.replace(hour=23, minute=59, second=59, microsecond=0)
-    sec = int((midnight_ist - now_ist).total_seconds())
-    return max(0, sec)
-
-
-def _format_hm(seconds: int) -> str:
-    s = max(0, int(seconds))
-    h = s // 3600
-    m = (s % 3600) // 60
-    return f"{h}h {m}m"
-
 
 def _track_usage_atomic(db: Session, *, email: str, tokens_used: int, prompt_tokens: int, completion_tokens: int) -> None:
     """
-    Increment request + token counters for a user (best-effort).
+    Increment monthly token counters for a user (best-effort). Daily request counters are not used.
     Used by chat and edit endpoints (enterprise edits may skip calling this).
     """
     if not email:
@@ -57,9 +39,7 @@ def _track_usage_atomic(db: Session, *, email: str, tokens_used: int, prompt_tok
             text(
                 """
                 UPDATE users
-                SET
-                  req_used_today = req_used_today + 1,
-                  token_used_month = token_used_month + :tokens_used
+                SET token_used_month = token_used_month + :tokens_used
                 WHERE email = :email
                 """
             ),
@@ -91,10 +71,9 @@ def _track_usage_atomic(db: Session, *, email: str, tokens_used: int, prompt_tok
 
 
 def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
-    """Apply daily/monthly resets (next-request behavior) and return user usage row.
+    """Apply monthly resets (next-request behavior) and return user usage row.
 
-    Returns dict with keys:
-      id, subscription, req_used_today, req_reset_at, token_used_month, token_reset_at
+    Returns dict with keys: id, subscription, token_used_month, token_reset_at
     """
     row = db.execute(
         text(
@@ -102,8 +81,6 @@ def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
             SELECT
               id,
               subscription,
-              COALESCE(req_used_today, 0) AS req_used_today,
-              COALESCE(req_reset_at, CURRENT_DATE) AS req_reset_at,
               COALESCE(token_used_month, 0) AS token_used_month,
               COALESCE(token_reset_at, date_trunc('month', NOW())::date) AS token_reset_at
             FROM users
@@ -120,19 +97,6 @@ def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
     today = date.today()
     month_start = date(today.year, today.month, 1)
 
-    # Daily reset if stale
-    db.execute(
-        text(
-            """
-            UPDATE users
-            SET
-              req_used_today = CASE WHEN req_reset_at < :today THEN 0 ELSE req_used_today END,
-              req_reset_at   = CASE WHEN req_reset_at < :today THEN :today ELSE req_reset_at END
-            WHERE id = :user_id
-            """
-        ),
-        {"today": today, "user_id": user_id},
-    )
     # Monthly reset if stale
     db.execute(
         text(
@@ -185,36 +149,14 @@ def _ensure_resets_and_fetch_usage(db: Session, email: str) -> dict:
     return dict(row2) if row2 else dict(row)
 
 
-def _enforce_limits_or_429(db: Session, email: str) -> dict:
-    """Enforce tier limits. Raises HTTPException(429) when blocked."""
+def _check_monthly_budget_or_429(db: Session, email: str) -> dict:
+    """Enforce monthly token budget only. Raises HTTPException(429) when blocked."""
     u = _ensure_resets_and_fetch_usage(db, email)
     plan = str(u.get("subscription") or "free").strip().lower()
     cfg = TIER_CONFIG.get(plan, TIER_CONFIG["free"])
-    req_limit = int(cfg.get("requests_per_day", 0))
     tok_limit = int(cfg.get("tokens_per_month", 0))
 
-    req_used = int(u.get("req_used_today") or 0)
     tok_used = int(u.get("token_used_month") or 0)
-
-    if req_limit != -1 and req_used >= req_limit:
-        sec = _seconds_until_midnight_ist()
-        msg = f"You have used all {req_limit} daily questions for today."
-        # Free continuation UX: clear upgrade prompt
-        if plan == "free":
-            msg = "Free limit reached. Please upgrade."
-        raise HTTPException(
-            status_code=429,
-            detail={
-                "error": "daily_limit_reached",
-                "plan": plan,
-                "used": req_used,
-                "limit": req_limit,
-                "resets_in": _format_hm(sec),
-                "resets_at": "midnight IST",
-                "message": msg,
-                "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
-            },
-        )
 
     if tok_limit != -1 and (tok_limit - tok_used) <= 0:
         today_d = date.today()
@@ -222,9 +164,8 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
             reset_date = date(today_d.year + 1, 1, 1)
         else:
             reset_date = date(today_d.year, today_d.month + 1, 1)
-        msg = f"Monthly token budget finished. Resets on {reset_date.strftime('%B %d')}."
-        if plan == "free":
-            msg = "Free limit reached. Please upgrade."
+        resets_on = reset_date.strftime("%B %d, %Y")
+        msg = f"Monthly budget finished. Resets {reset_date.strftime('%B %d')}."
         raise HTTPException(
             status_code=429,
             detail={
@@ -232,7 +173,7 @@ def _enforce_limits_or_429(db: Session, email: str) -> dict:
                 "plan": plan,
                 "used": tok_used,
                 "limit": tok_limit,
-                "resets_on": reset_date.strftime("%B %d, %Y"),
+                "resets_on": resets_on,
                 "message": msg,
                 "upgrade_plan": ("pro" if plan == "free" else "enterprise"),
             },
@@ -432,7 +373,7 @@ async def chat(
         # ------------------------------------------------------------------
         # LIMITS CHECK (MUST BE FIRST) — stop execution before RAG/LLM
         # ------------------------------------------------------------------
-        lim = _enforce_limits_or_429(db, current_user_id)
+        lim = _check_monthly_budget_or_429(db, current_user_id)
         # NOTE: Reopen/continue old chats is allowed for all plans.
         access = _enforce_category_and_language_or_403(
             question=question,
@@ -550,7 +491,17 @@ async def chat(
             prompt_tokens=int(result.get("prompt_tokens") or 0),
             completion_tokens=int(result.get("completion_tokens") or 0),
         )
-        
+
+        spent = int(result.get("tokens_used") or 0)
+        tok_lim = int(lim.get("tokens_limit_month") or 0)
+        tok_before = int(lim.get("tokens_used_month") or 0)
+        remaining_after = (
+            max(0, tok_lim - tok_before - spent) if tok_lim != -1 else 2**63 - 1
+        )
+        pct_after = (
+            min(100.0, (tok_before + spent) / tok_lim * 100.0) if tok_lim > 0 else 0.0
+        )
+
         # Return format expected by frontend (session_id from active session)
         resp = {
             "status": "success",
@@ -567,6 +518,14 @@ async def chat(
             "category": result.get("category"),
             # Pass through usage fields for UI if needed
             "tokens_used": result.get("tokens_used", 0),
+            "prompt_tokens": result.get("prompt_tokens"),
+            "completion_tokens": result.get("completion_tokens"),
+            "finish_reason": result.get("finish_reason"),
+            "max_output_used": result.get("max_output_used"),
+            "plan_max_output": result.get("plan_max_output"),
+            "budget_remaining": remaining_after,
+            "budget_warning": remaining_after < 50_000 if tok_lim != -1 else False,
+            "pct_tokens_used": pct_after,
             "access_control": access,
         }
         return resp
@@ -601,7 +560,7 @@ async def new_chat(
                 detail="Authentication required. Use cookie or Authorization: Bearer token.",
             )
 
-        lim = _enforce_limits_or_429(db, current_user_id)
+        lim = _check_monthly_budget_or_429(db, current_user_id)
         plan = str(lim.get("plan") or "free")
         cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
 
@@ -875,7 +834,7 @@ async def chat_edit(
     # Only Free/Pro edits consume a request slot (enterprise edits are "free")
     lim = None
     if edit_costs:
-        lim = _enforce_limits_or_429(db, current_user_id)
+        lim = _check_monthly_budget_or_429(db, current_user_id)
     else:
         lim = {"plan": plan, "cfg": cfg}
 
@@ -1107,7 +1066,7 @@ async def chat_regenerate(
     session = crud.get_chat_session_by_session_id(db, query_row.session_id or "")
     if not session or session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only regenerate your own messages")
-    lim = _enforce_limits_or_429(db, current_user_id)
+    lim = _check_monthly_budget_or_429(db, current_user_id)
     raw_question = (query_row.query_text or "").strip()
     access = _enforce_category_and_language_or_403(
         question=raw_question,

@@ -20,7 +20,8 @@ MISTRAL_CHAT_COMPLETIONS_URL = "https://api.mistral.ai/v1/chat/completions"
 MAX_RETRIES = 5
 INITIAL_RETRY_DELAY = 2
 MAX_RETRY_DELAY = 15
-RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504]
+# 520 = Cloudflare / origin unknown error (Mistral occasionally returns HTML body)
+RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504, 520, 522, 524]
 
 # ── MODEL TRUE LIMITS (ministral-8b-2512 official) ───────────────────────────
 # Used for safety checks/caps (we still keep an app "safe default" below).
@@ -32,7 +33,7 @@ MODEL_MAX_OUTPUT_TOKENS = 16_000
 # production budget to avoid latency/cost spikes and truncation edge cases.
 MAX_MODEL_TOKENS = 32_000
 SAFETY_BUFFER = 500
-MIN_OUTPUT_TOKENS = 1_024
+MIN_OUTPUT_TOKENS = 256
 MAX_OUTPUT_TOKENS = 8_192
 
 # ── RAG CHUNKING SAFETY (guard rails; prompt builders may exceed) ─────────────
@@ -221,26 +222,35 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # Add user message
     messages.append({"role": "user", "content": user_content})
     
-    # Dynamic max token control: keep a stable production budget.
-    # KEY FIX: compute with MAX_MODEL_TOKENS=32,000 so available_tokens doesn't collapse to near-zero.
-    approx_prompt_tokens = len(prompt_text) // 4
-    available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
     # Support both `max_output_tokens` and `max_tokens` kwargs (some callers use OpenAI-style naming).
     cap = max_output_tokens if max_output_tokens is not None else max_tokens
     effective_max_output_tokens = int(cap) if cap is not None else MAX_OUTPUT_TOKENS
     if effective_max_output_tokens < 0:
         effective_max_output_tokens = MAX_OUTPUT_TOKENS
 
-    max_tokens = max(
-        MIN_OUTPUT_TOKENS,
-        min(effective_max_output_tokens, available_tokens, MODEL_MAX_OUTPUT_TOKENS),
-    )
-    if max_tokens <= 0:
-        max_tokens = MIN_OUTPUT_TOKENS
-    logger.debug(
-        "🔢 Token budget: prompt_chars=%d approx_tokens=%d available=%d max_tokens=%d",
-        len(prompt_text), approx_prompt_tokens, available_tokens, max_tokens
-    )
+    # Explicit max_output_tokens: dynamic budget from measured input — do not shrink with heuristic window.
+    if max_output_tokens is not None:
+        max_tokens = max(
+            MIN_OUTPUT_TOKENS,
+            min(effective_max_output_tokens, MODEL_MAX_OUTPUT_TOKENS),
+        )
+        logger.debug("🔢 Dynamic max_tokens=%d (explicit cap from caller)", max_tokens)
+    else:
+        approx_prompt_tokens = len(prompt_text) // 4
+        available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
+        max_tokens = max(
+            MIN_OUTPUT_TOKENS,
+            min(effective_max_output_tokens, available_tokens, MODEL_MAX_OUTPUT_TOKENS),
+        )
+        if max_tokens <= 0:
+            max_tokens = MIN_OUTPUT_TOKENS
+        logger.debug(
+            "🔢 Token budget: prompt_chars=%d approx_tokens=%d available=%d max_tokens=%d",
+            len(prompt_text),
+            approx_prompt_tokens,
+            available_tokens,
+            max_tokens,
+        )
  
     data = {
         "model": model,
@@ -269,46 +279,58 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             llm_request_end = time.time()
             ttft_ms = int((llm_request_end - llm_request_start) * 1000)
 
-            # Non-JSON response check
-            try:
-                response_data = resp.json()
-            except (ValueError, requests.exceptions.JSONDecodeError) as json_error:
-                logger.error(f"❌ LLM returned non-JSON response. Status: {resp.status_code}, Text: {resp.text[:500]}")
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"LLM returned non-JSON response: {resp.text[:200]}"
-                )
+            status_code = int(resp.status_code)
 
-            # Check if we got a retryable error
+            # Retry transient HTTP errors *before* resp.json(): HTML error pages are not JSON.
             if not resp.ok:
-                error_detail = "Unknown error"
-                try:
-                    error_json = response_data if isinstance(response_data, dict) else {}
-                    error_detail = error_json.get("error", {}).get("message", resp.text) if isinstance(error_json.get("error"), dict) else resp.text
-                except:
-                    error_detail = resp.text
-                
-                # Check if this is a retryable error
-                status_code = int(resp.status_code)  # Ensure it's an integer
                 if status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES - 1:
+                    snippet = (resp.text or "")[:200].replace("\n", " ")
                     delay = _compute_backoff_delay(attempt, resp)
-                    # Use debug level to avoid cluttering terminal with retry messages
-                    logger.debug(
-                        f"MISTRAL API error {status_code} (attempt {attempt + 1}/{MAX_RETRIES}): {error_detail[:100]}. "
-                        f"Retrying in {delay}s..."
+                    logger.warning(
+                        "MISTRAL API HTTP %s (attempt %s/%s); retrying in %.1fs. Body: %s",
+                        status_code,
+                        attempt + 1,
+                        MAX_RETRIES,
+                        delay,
+                        snippet,
                     )
                     time.sleep(delay)
-                    continue  # Retry the request
-                else:
-                    # Non-retryable error or max retries reached
-                    req_id = (resp.headers.get("x-request-id") or resp.headers.get("x-requestid") or "").strip()
-                    req_suffix = f" (request_id={req_id})" if req_id else ""
-                    msg = f"MISTRAL API error {status_code}: {error_detail}{req_suffix}".replace("errror", "error")
-                    if attempt == MAX_RETRIES - 1:
-                        msg += f" (after {MAX_RETRIES} attempts)"
-                    logger.error(f"❌ {msg}")
-                    raise HTTPException(status_code=502, detail=msg)
-            
+                    continue
+
+                error_detail = resp.text[:500] if resp.text else "Unknown error"
+                try:
+                    err_json = resp.json()
+                    if isinstance(err_json, dict) and isinstance(err_json.get("error"), dict):
+                        error_detail = err_json["error"].get("message", error_detail)
+                except (ValueError, requests.exceptions.JSONDecodeError):
+                    pass
+                req_id = (resp.headers.get("x-request-id") or resp.headers.get("x-requestid") or "").strip()
+                req_suffix = f" (request_id={req_id})" if req_id else ""
+                msg = f"MISTRAL API error {status_code}: {error_detail}{req_suffix}".replace("errror", "error")
+                if attempt == MAX_RETRIES - 1:
+                    msg += f" (after {MAX_RETRIES} attempts)"
+                logger.error(f"❌ {msg}")
+                raise HTTPException(status_code=502, detail=msg[:2000])
+
+            # Success HTTP status — parse JSON body
+            try:
+                response_data = resp.json()
+            except (ValueError, requests.exceptions.JSONDecodeError):
+                logger.error(
+                    "❌ LLM returned non-JSON on success status. Status: %s, Text: %s",
+                    resp.status_code,
+                    (resp.text or "")[:500],
+                )
+                if attempt < MAX_RETRIES - 1:
+                    delay = _compute_backoff_delay(attempt, resp)
+                    logger.warning("Retrying after malformed JSON body in %.1fs", delay)
+                    time.sleep(delay)
+                    continue
+                raise HTTPException(
+                    status_code=502,
+                    detail="LLM returned a non-JSON response. Please retry shortly.",
+                )
+
             # Success - break out of retry loop
             break
             
@@ -401,6 +423,9 @@ Your response must be 100% in Tamil when the question is in Tamil."""
         "model": response_data.get("model") or model,
         "id": response_data.get("id"),
         "ttft_ms": ttft_ms,
+        "finish_reason": finish_reason,
+        "max_tokens_used": max_tokens,
+        "plan_output_cap": effective_max_output_tokens,
     }
 
     if getattr(settings, "LOG_LLM_USAGE", True):

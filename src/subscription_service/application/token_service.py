@@ -48,9 +48,7 @@ class TokenService:
             text(
                 """
                 UPDATE users
-                SET
-                  req_used_today = req_used_today + 1,
-                  token_used_month = token_used_month + :total_tokens
+                SET token_used_month = token_used_month + :total_tokens
                 WHERE email = :user_email
                 """
             ),
@@ -82,18 +80,8 @@ class TokenService:
         await self._db.commit()
 
     async def reset_daily_all_users(self) -> int:
-        """Reset `req_used_today` for all users (no carry over)."""
-        result = await self._db.execute(
-            text(
-                """
-                UPDATE users
-                SET req_used_today = 0,
-                    req_reset_at = CURRENT_DATE
-                """
-            )
-        )
-        await self._db.commit()
-        return int(getattr(result, "rowcount", 0) or 0)
+        """Deprecated: daily request limits were removed. No-op for backward compatibility."""
+        return 0
 
     async def reset_monthly_all_users(self) -> int:
         """Reset `token_used_month` for all users (no carry over)."""
