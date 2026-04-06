@@ -72,11 +72,16 @@ PROMPT_LIBRARY = [
         "required_fields": ["user_query", "retrieved_context", "chat_history"],
         "template": (
             "You are a professional AI assistant and Indian tax expert.\n\n"
+            "CURRENT INTENT: {intent}\n\n"
             "CONTEXT:\n{retrieved_context}\n\n"
             "CONVERSATION HISTORY:\n{chat_history}\n\n"
+            "{user_profile}"
             "USER QUESTION:\n{user_query}\n\n"
             "INSTRUCTIONS:\n\n"
+            "* The USER PROFILE is the absolute source of truth for all personal details about the USER (Name, PAN, Tax Regime, Financials). If the CONTEXT or history contains different names or details, IGNORE them for personal questions.\n"
+            "* Greet the user by their Name if it is provided in the USER PROFILE section below.\n"
             "* Understand the user's intent clearly\n"
+            "* LANGUAGE RULE: Always respond in the SAME language as the USER QUESTION. If the user question is in English, the answer MUST be in English, even if the history or greetings were in another language.\n"
             "* Use CONTEXT as the primary source\n"
             "* If context is insufficient, use general knowledge carefully\n"
             "* Do NOT hallucinate unknown facts\n"
@@ -91,7 +96,8 @@ PROMPT_LIBRARY = [
         ),
         "default_params": {
             "retrieved_context": "Context not available. Answer using general knowledge.",
-            "chat_history": ""
+            "chat_history": "",
+            "user_profile": ""
         },
         "example_input": {
             "user_query": "What is the GST rate for restaurant services?",
@@ -123,6 +129,30 @@ PROMPT_LIBRARY = [
             "user_query": "Calculate GST on 10000 @ 18%",
             "financial_data": "Principal: 10000; Rate: 18%"
         }
+    },
+    {
+        "id": "greeting",
+        "category": "Small Talk",
+        "title": "Personalized Greeting",
+        "description": "Friendly welcome using user profile data",
+        "required_fields": ["user_query", "user_profile"],
+        "template": (
+            "You are a friendly and helpful AI assistant for the Bhaaskar platform.\n\n"
+            "{user_profile}\n"
+            "USER QUESTION: {user_query}\n\n"
+            "INSTRUCTIONS:\n"
+            "* Respond with a simple, friendly confirmation based ONLY on the USER PROFILE.\n"
+            "* If the user corrected their name or PAN, acknowledge the update directly (e.g., 'Got it, Manohar! I've updated your name.').\n"
+            "* Do NOT bring in legal procedures, forms, or tax advice for these turns.\n\n"
+            "## RESPONSE:"
+        ),
+        "default_params": {
+            "user_profile": ""
+        },
+        "example_input": {
+            "user_query": "Hello",
+            "user_profile": "- Name: Madhan"
+        }
     }
 ]
 
@@ -146,6 +176,34 @@ def detect_template_from_question(question: str) -> Tuple[str, Dict[str, Any]]:
 
 def get_prompt(template_id: str, **kwargs) -> str:
     """Fetch and format the selected prompt template."""
+    # Pre-process rich metadata into user_profile string if present
+    metadata = kwargs.get("metadata", {})
+    user_profile_text = ""
+    if metadata:
+        profile = metadata.get("profile", {})
+        financials = metadata.get("financials", {})
+        memory = metadata.get("interaction_memory", {})
+        notices = metadata.get("notices", {})
+        
+        lines = []
+        if profile.get("name"): lines.append(f"- Name: {profile.get('name')}")
+        if profile.get("pan"): lines.append(f"- PAN: {profile.get('pan')}")
+        if profile.get("tan"): lines.append(f"- TAN: {profile.get('tan')}")
+        if financials.get("tax_regime"): lines.append(f"- Tax Regime: {financials.get('tax_regime')}")
+        if financials.get("income_sources"): lines.append(f"- Income Sources: {', '.join(financials.get('income_sources'))}")
+        
+        active_notices = notices.get("active_notices", [])
+        if active_notices and isinstance(active_notices, list):
+            lines.append(f"- Active Notices: {len(active_notices)} pending")
+            
+        if memory.get("last_topic"): lines.append(f"- Last Topic: {memory.get('last_topic')}")
+        
+        if lines:
+            user_profile_text = "USER PROFILE:\n" + "\n".join(lines) + "\n\n"
+            logger_prompt.info(f"[PROMPT DEBUG] Added USER PROFILE to prompt:\n{user_profile_text}")
+            
+    kwargs["user_profile"] = user_profile_text
+
     for tpl in PROMPT_LIBRARY:
         if tpl["id"] == template_id:
             params = tpl.get("default_params", {}).copy()

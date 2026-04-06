@@ -307,9 +307,11 @@ def create_chat_session(db: Session, data: schemas.ChatSessionCreate, session_id
     if not session_id:
         import uuid
         session_id = str(uuid.uuid4())
+    latest_metadata = get_latest_user_metadata(db, data.user_id)
     chat_session = models.ChatSession(
         user_id=data.user_id,
         session_id=session_id,
+        session_metadata=latest_metadata,
     )
     db.add(chat_session)
     try:
@@ -343,6 +345,30 @@ def get_chat_sessions_by_user(db: Session, user_id: str, limit: int = 100) -> Li
     )
 
 
+def get_latest_user_metadata(db: Session, user_id: str) -> dict:
+    """Finds the most recently updated session for this user that has a profile name."""
+    latest_session = (
+        db.query(models.ChatSession)
+        .filter(
+            models.ChatSession.user_id == user_id,
+            models.ChatSession.session_metadata != None
+        )
+        .order_by(desc(models.ChatSession.updated_at))
+        .first()
+    )
+    if latest_session and isinstance(latest_session.session_metadata, dict):
+        # We only really want to inherit the Profile and Financials, not the chat memory
+        meta = latest_session.session_metadata
+        return {
+            "profile": meta.get("profile", {}),
+            "financials": meta.get("financials", {}),
+            "notices": meta.get("notices", {}),
+            "compliance": meta.get("compliance", {}),
+            "deductions": meta.get("deductions", {})
+        }
+    return {}
+
+
 def update_chat_session(db: Session, session_id: str, data: schemas.ChatSessionUpdate) -> Optional[models.ChatSession]:
     chat = get_chat_session_by_session_id(db, session_id)
     if not chat:
@@ -371,6 +397,44 @@ def update_chat_session_history(db: Session, session_id: str, history: dict) -> 
     except Exception as e:
         db.rollback()
         logger.error("❌ Update failed: %s", e)
+        return None
+    db.refresh(chat)
+    return chat
+
+
+def deep_merge_dict(dest: dict, src: dict) -> dict:
+    """Recursively deeply merges src into dest. Missing keys are added, existing dicts are merged."""
+    if not isinstance(dest, dict) or not isinstance(src, dict):
+        return src if isinstance(src, dict) else (dest if isinstance(dest, dict) else {})
+    for key, val in src.items():
+        if isinstance(val, dict) and key in dest and isinstance(dest[key], dict):
+            dest[key] = deep_merge_dict(dest[key], val)
+        else:
+            dest[key] = val
+    return dest
+
+
+def update_session_metadata(db: Session, session_id: str, updates: dict) -> Optional[models.ChatSession]:
+    """Deep merges given updates into the chat session's rich metadata."""
+    chat = get_chat_session_by_session_id(db, session_id)
+    if not chat:
+        return None
+        
+    current = chat.session_metadata
+    if not isinstance(current, dict):
+        current = {}
+        
+    import copy
+    new_metadata = copy.deepcopy(current)
+    new_metadata = deep_merge_dict(new_metadata, updates)
+    
+    chat.session_metadata = new_metadata
+    
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("❌ session_metadata Update failed: %s", e)
         return None
     db.refresh(chat)
     return chat

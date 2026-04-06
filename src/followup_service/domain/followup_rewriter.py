@@ -41,6 +41,11 @@ STRICT RULES (MANDATORY):
 6. NO EXTRA OUTPUT
 - Return ONLY the final rewritten search query.
 
+7. LANGUAGE CONSISTENCY (CRITICAL)
+- Always rewrite the query in the SAME language as the original USER QUERY.
+- If the USER QUERY is in English, the output MUST be in English.
+- Do NOT translate the query into a language found in the HISTORY if the USER QUERY is in a different language.
+
 ---
 
 EXAMPLES:

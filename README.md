@@ -2,12 +2,15 @@
 
 <div align="center">
 
-**Production-Grade RAG System with Hybrid Retrieval**
+**Enterprise-Grade RAG System with Modular Monolith Architecture**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-green.svg)](https://fastapi.tiangolo.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-12+-blue.svg)](https://www.postgresql.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-green.svg)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-blue.svg)](https://www.postgresql.org/)
+[![pgvector](https://img.shields.io/badge/pgvector-Supported-orange.svg)](https://github.com/pgvector/pgvector)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+*A sophisticated Retrieval-Augmented Generation (RAG) platform built for high-accuracy domain-specific search and chat.*
 
 </div>
 
@@ -16,455 +19,129 @@
 ## 📋 Table of Contents
 
 - [Overview](#overview)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Quick Start](#quick-start)
-- [Documentation](#documentation)
-- [API Endpoints](#api-endpoints)
-- [Configuration](#configuration)
-- [Development](#development)
-- [Testing](#testing)
-- [Deployment](#deployment)
-- [Contributing](#contributing)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [The RAG Pipeline](#the-rag-pipeline)
+- [User Lifecycle & Onboarding](#user-lifecycle--onboarding)
+- [Quick Start Guide](#quick-start-guide)
+- [Core Service Breakdown](#core-service-breakdown)
+- [API Reference](#api-reference)
+- [Configuration (.env)](#configuration-env)
+- [Monitoring & Diagnostics](#monitoring--diagnostics)
 
 ---
 
 ## 🎯 Overview
 
-The **LLM User Service** is a production-grade **Retrieval-Augmented Generation (RAG)** system built as a **Modular Monolith**. It provides intelligent question-answering capabilities by combining:
-
-- **Vector Search** (pgvector) for semantic similarity
-- **Hybrid Retrieval** (Dense + Sparse BM25) for optimal accuracy
-- **Query Expansion** with multiple strategies
-- **Reranking** for improved relevance
-- **Multi-LLM Support** (OpenRouter, OpenAI, Google AI)
-
-### Key Capabilities
-
-✅ **Semantic Search** - Find relevant information using vector embeddings  
-✅ **Hybrid Retrieval** - Combine vector and keyword search for best results  
-✅ **Query Enhancement** - Expand queries for better retrieval  
-✅ **Smart Reranking** - Improve result relevance with cross-encoders  
-✅ **Multi-LLM** - Support for multiple LLM providers  
-✅ **Session Management** - Persistent chat history  
-✅ **Document Ingestion** - Automated document processing
+The **LLM User Service** is a production-ready **Modular Monolith** designed to bridge the gap between messy unstructured data and high-quality LLM responses. Unlike simple wrappers, this system treats retrieval as a first-class citizen, implementing a multi-stage pipeline that combines **Vector Similarity (Dense)** and **Keyword Matching (Sparse)** with advanced query expansion and reranking.
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
-### RAG Pipeline
-- **Dense Search** - Vector similarity using pgvector
-- **Sparse Search** - BM25 keyword matching
-- **Hybrid Search** - Reciprocal Rank Fusion (RRF)
-- **Query Expansion** - Static, LLM, Hybrid, Module-wise, Token-optimized
-- **Reranking** - Cross-Encoder, Cohere, BGE, LLM-based
+### 🔍 Advanced Retrieval (Hybrid 2.0)
+- **Dense Search**: Leveraging `pgvector` for semantic similarity embeddings.
+- **Sparse Search**: Native BM25 implementation for precise terminology matching.
+- **Hybrid Fusion**: Reciprocal Rank Fusion (RRF) to combine search strategies for optimal precision.
+- **Multi-Source Support**: Seamlessly query across multiple document sets and knowledge bases.
 
-### LLM Integration
-- **OpenRouter** - Access to 100+ models
-- **OpenAI** - GPT-3.5, GPT-4
-- **Google AI** - Gemini models
-- **Retry Logic** - Automatic retry with exponential backoff
-- **Streaming** - Real-time response streaming (planned)
+### 🧠 Intelligence Layer
+- **Query Expansion**: Strategies include Static, LLM-driven, and Hybrid methods to catch semantic nuances.
+- **Smart Reranking**: Cross-Encoder and LLM-based reranking to ensure only the most relevant context reaches the prompt.
+- **Mistral AI Integration**: Optimized for the **Ministral 8B** family:
+  - **Primary Model**: `ministral-8b-2512` (for high-speed, high-accuracy RAG).
+  - **Query Rewriting**: `mistralai/ministral-8b-2512` (for conversational history expansion).
+- **Multi-LLM Agnostic**: Support for OpenAI, Gemini, and OpenRouter for maximum model flexibility.
 
-### Document Management
-- **Multi-Format** - PDF, TXT, DOCX, MD
-- **Smart Chunking** - Semantic-aware text splitting
-- **Batch Processing** - Efficient bulk uploads
-- **Metadata** - Rich document metadata
-
-### User Management
-- **Authentication** - JWT-based auth
-- **Profiles** - User profiles and preferences
-- **History** - Query and session history
-- **Analytics** - Usage statistics
+### 🛡️ Enterprise Security & Trust
+- **Consent Gate**: Privacy-first approach ensuring user data usage is explicitly authorized.
+- **JWT Authentication**: Secure, stateless token management with access cookies.
+- **Modular Design**: Completely decoupled services (`Auth`, `User`, `Chat`, `Vector`) within a single deployable unit.
 
 ---
 
-## 🏗️ Architecture
+## 🏗️ System Architecture
 
-### System Architecture
+The project follows a **Modular Monolith** pattern, where logically independent services share a common database but maintain strict boundary separation.
 
 ```mermaid
 graph TB
-    UI[Web UI] --> API[FastAPI Gateway]
-    API --> CHAT[Chat Service]
-    API --> AUTH[Auth Service]
-    API --> ADMIN[Admin Service]
-    
-    CHAT --> RAG[RAG Service]
-    CHAT --> VECTOR[Vector Service]
-    CHAT --> DB[DB Service]
-    
-    RAG --> LLM[LLM Service]
-    RAG --> RERANK[Reranking]
-    VECTOR --> SEARCH[BM25 Search]
-    
-    DB --> POSTGRES[(PostgreSQL<br/>+ pgvector)]
-    
-    style API fill:#4CAF50,color:#fff
-    style CHAT fill:#2196F3,color:#fff
-    style POSTGRES fill:#FF9800,color:#fff
+    subgraph "External Integration"
+        UI[Web Dashboard/Frontend]
+    end
+
+    subgraph "API Gateway (FastAPI)"
+        MAIN[app.main]
+    end
+
+    subgraph "Core Business Logic"
+        AUTH[Auth Service]
+        ONB[Onboarding Service]
+        CHAT[Chat Service]
+        USER[User Service]
+    end
+
+    subgraph "RAG Infrastructure"
+        RAG[RAG Orchestrator]
+        VS[Vector Service]
+        ING[Ingestion Service]
+    end
+
+    subgraph "Persistence Layer"
+        DB[(PostgreSQL + pgvector)]
+    end
+
+    UI --> MAIN
+    MAIN --> AUTH
+    MAIN --> ONB
+    MAIN --> CHAT
+    MAIN --> USER
+    CHAT --> RAG
+    RAG --> VS
+    RAG --> FOLLOW[Followup Service]
+    VS --> DB
+    AUTH --> DB
+    ONB --> DB
 ```
-
-### Service Modules
-
-| Service | Purpose | Documentation |
-|---------|---------|---------------|
-| **Admin Service** | System monitoring and management | [README](src/admin_service/README.md) |
-| **Auth Service** | Authentication and authorization | [README](src/auth_service/README.md) |
-| **Chat Service** | RAG pipeline orchestration | [README](src/chat_service/README.md) |
-| **DB Service** | Database access and models | [README](src/db_service/README.md) |
-| **Ingestion Service** | Document processing | [README](src/ingestion_service/README.md) |
-| **RAG Service** | Query enhancement and LLM | [README](src/rag_service/README.md) |
-| **User Service** | User management | [README](src/user_service/README.md) |
-| **Vector Service** | Vector and hybrid search | [README](src/vector_service/README.md) |
 
 ---
 
-## 🚀 Quick Start
+## 🚀 The RAG Pipeline
+
+Every query processed by the **Chat Service** goes through an intensive 5-stage lifecycle:
+
+1.  **Intent & Expansion**: The raw query is expanded into multiple variations to cover synonyms and related concepts.
+2.  **Hybrid Retrieval**: Simultaneously queries the Vector DB (Semantic) and BM25 Index (Keywords).
+3.  **Context Merging**: Uses RRF to unify results into a single ranked list.
+4.  **Reranking**: A secondary model validates context relevance against the original query to filter noise.
+5.  **Generation**: The final "Gold Context" is sent to the LLM with instructions to synthesize a grounded response.
+
+---
+
+## 👤 User Lifecycle & Onboarding
+
+The system implements a structured user journey to ensure data completeness and compliance:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Registration: POST /api/auth/register
+    Registration --> Login: POST /api/auth/login
+    Login --> Welcome: Redirect to /onboarding/welcome
+    Welcome --> Consent: Permission for RAG training
+    Consent --> UserProfile: Full name & Interests
+    UserProfile --> Profession: Select domain expertise
+    Profession --> Dashboard: Final Redirect to /chat
+```
+
+---
+
+## ⚡ Quick Start Guide
 
 ### Prerequisites
-
-- Python 3.10+
-- PostgreSQL 12+ with pgvector extension
-- 8GB+ RAM (for ML models)
+- **Python 3.10+**
+- **PostgreSQL 15+** with the `pgvector` extension installed.
+- **API Keys**: Mistral (default) or OpenAI/OpenRouter.
 
 ### Installation
 
-1. **Clone the repository**
-```bash
-git clone <repository-url>
-cd llm-user-service-main
-```
-
-2. **Create virtual environment**
-```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-```
-
-3. **Install dependencies**
-```bash
-pip install -r requirements.txt
-```
-
-4. **Set up PostgreSQL with pgvector**
-```sql
-CREATE DATABASE llm_service;
-\c llm_service
-CREATE EXTENSION vector;
-```
-
-5. **Configure environment variables**
-```bash
-cp .env.example .env
-# Edit .env with your configuration
-```
-
-6. **Run the application**
-```bash
-uvicorn src.main:app --reload
-```
-
-7. **Access the application**
-- Web UI: http://localhost:8000
-- API Docs: http://localhost:8000/docs
-- Health Check: http://localhost:8000/health
-
----
-
-## 📚 Documentation
-
-### Core Documentation
-- **[Architecture Overview](docs/ARCHITECTURE.md)** - System design, diagrams, data flows
-- **[Tech Stack](docs/tech_stack.md)** - Complete technology stack
-- **[API Documentation](http://localhost:8000/docs)** - Interactive API docs (Swagger)
-
-### Service Documentation
-Each service has detailed documentation:
-- [Admin Service](src/admin_service/README.md)
-- [Auth Service](src/auth_service/README.md)
-- [Chat Service](src/chat_service/README.md)
-- [DB Service](src/db_service/README.md)
-- [Ingestion Service](src/ingestion_service/README.md)
-- [RAG Service](src/rag_service/README.md)
-- [User Service](src/user_service/README.md)
-- [Vector Service](src/vector_service/README.md)
-
----
-
-## 🔌 API Endpoints
-
-### Core Endpoints
-
-#### Health & Status
-```
-GET  /health              - System health check
-GET  /api/diagnostics     - Detailed diagnostics
-```
-
-#### Chat & Query
-```
-POST /api/chat            - Simple chat endpoint
-POST /api/query           - Full RAG pipeline
-GET  /api/history         - Query history
-```
-
-#### Document Management
-```
-POST /api/ingest          - Upload document
-GET  /api/documents       - List documents
-DELETE /api/documents/:id - Delete document
-```
-
-#### Authentication
-```
-POST /api/auth/login      - User login
-POST /api/auth/register   - User registration
-GET  /api/auth/me         - Current user
-```
-
-#### User Management
-```
-GET  /api/user/profile    - Get profile
-PUT  /api/user/profile    - Update profile
-GET  /api/user/activity   - User activity
-```
-
-For complete API documentation, visit http://localhost:8000/docs
-
----
-
-## ⚙️ Configuration
-
-### Environment Variables
-
-Create a `.env` file with the following configuration:
-
-```env
-# Database
-DATABASE_URL=postgresql://user:password@localhost:5432/llm_service
-DB_POOL_SIZE=5
-DB_MAX_OVERFLOW=10
-
-# LLM Configuration
-OPENROUTER_API_KEY=your_openrouter_api_key
-OPENROUTER_MODEL=mistralai/mistral-7b-instruct
-COHERE_API_KEY=your_cohere_api_key
-
-# Authentication
-SECRET_KEY=your_secret_key_here
-ACCESS_TOKEN_EXPIRE_MINUTES=11520  # 8 days
-
-# Feature Flags
-ENABLE_HYBRID_SEARCH=true
-ENABLE_RERANKING=true
-ENABLE_QUERY_EXPANSION=true
-
-# Embedding
-EMBEDDING_MODEL_NAME=all-MiniLM-L6-v2
-EXPECTED_EMBEDDING_DIM=384
-
-# Application
-PROJECT_NAME=LLM RAG Enterprise
-APP_ENV=development
-DEBUG=false
-```
-
-### Configuration Details
-
-See [Configuration Guide](docs/ARCHITECTURE.md#configuration-settings) for detailed configuration options.
-
----
-
-## 💻 Development
-
-### Project Structure
-
-```
-llm-user-service-main/
-├── src/
-│   ├── main.py                 # FastAPI application
-│   ├── admin_service/          # Admin and monitoring
-│   ├── auth_service/           # Authentication
-│   ├── chat_service/           # Chat and RAG orchestration
-│   ├── db_service/             # Database access
-│   ├── ingestion_service/      # Document processing
-│   ├── rag_service/            # Query enhancement, LLM
-│   ├── user_service/           # User management
-│   ├── vector_service/         # Vector search
-│   └── shared/                 # Shared utilities
-├── docs/                       # Documentation
-├── tests/                      # Test suite
-├── static/                     # Static files
-├── requirements.txt            # Dependencies
-└── README.md                   # This file
-```
-
-### Development Workflow
-
-1. **Create feature branch**
-```bash
-git checkout -b feature/your-feature
-```
-
-2. **Make changes and test**
-```bash
-pytest tests/
-```
-
-3. **Run linting**
-```bash
-flake8 src/
-black src/
-```
-
-4. **Commit and push**
-```bash
-git add .
-git commit -m "feat: your feature description"
-git push origin feature/your-feature
-```
-
----
-
-## 🧪 Testing
-
-### Run All Tests
-```bash
-pytest
-```
-
-### Run Specific Test Suite
-```bash
-pytest tests/chat_service/
-pytest tests/integration/
-```
-
-### Run with Coverage
-```bash
-pytest --cov=src tests/
-```
-
-### Test Categories
-- **Unit Tests** - Test individual components
-- **Integration Tests** - Test service interactions
-- **End-to-End Tests** - Test complete workflows
-
----
-
-## 🚢 Deployment
-
-### Production Checklist
-
-- [ ] Set `APP_ENV=production`
-- [ ] Configure secure `SECRET_KEY`
-- [ ] Set up HTTPS/TLS
-- [ ] Configure database connection pooling
-- [ ] Set up monitoring and logging
-- [ ] Configure CORS origins
-- [ ] Set up backup strategies
-- [ ] Implement rate limiting
-- [ ] Configure health checks
-
-### Docker Deployment (Planned)
-
-```bash
-docker-compose up -d
-```
-
-### Cloud Deployment
-
-See [Deployment Guide](docs/ARCHITECTURE.md#deployment-architecture) for cloud deployment options.
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Please follow these guidelines:
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests
-5. Run linting and tests
-6. Submit a pull request
-
-### Code Style
-- Follow PEP 8
-- Use type hints
-- Write docstrings
-- Add tests for new features
-
----
-
-## 📊 Performance
-
-### Benchmarks
-
-| Operation | Latency | Throughput |
-|-----------|---------|------------|
-| Dense Search | ~50ms | 200 req/s |
-| Hybrid Search | ~100ms | 100 req/s |
-| RAG Pipeline | ~1.5s | 20 req/s |
-| Document Ingestion | ~5s/doc | - |
-
-*Benchmarks on: 4-core CPU, 16GB RAM, PostgreSQL 14*
-
----
-
-## 🔒 Security
-
-- **JWT Authentication** - Secure token-based auth
-- **Password Hashing** - bcrypt with salt
-- **SQL Injection Protection** - SQLAlchemy ORM
-- **Input Validation** - Pydantic schemas
-- **CORS Configuration** - Configurable origins
-
-See [Security Best Practices](src/auth_service/README.md#security-best-practices)
-
----
-
-## 📈 Monitoring
-
-### Health Checks
-- `GET /health` - System health status
-- `GET /api/diagnostics` - Detailed diagnostics
-- `GET /api/metrics/performance` - Performance metrics
-
-### Metrics
-- Request count and latency
-- LLM token usage
-- Cache hit rates
-- Database query performance
-
----
-
-## 📝 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- **FastAPI** - Modern Python web framework
-- **pgvector** - PostgreSQL vector extension
-- **Sentence Transformers** - Embedding models
-- **OpenRouter** - LLM API gateway
-
----
-
-## 📞 Support
-
-For issues or questions:
-- Open an issue on GitHub
-- Check the [documentation](docs/ARCHITECTURE.md)
-- Review [service READMEs](src/)
-
----
-
-**Version**: 0.2.0  
-**Last Updated**: February 2026  
 **Maintained By**: Development Team
