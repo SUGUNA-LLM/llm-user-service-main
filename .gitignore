@@ -1,5 +1,4 @@
-# User requested
-venv/
+# Project Specific
 node_modules/
 target/
 *.log
@@ -7,6 +6,8 @@ target/
 debug.log
 
 # Python
+venv/
+.venv/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -18,17 +19,4 @@ __pycache__/
 .vscode/
 .DS_Store
 .cursor/
-src/.cursor/
-
-
-venv/
-__pycache__/
-*.pyc
-.vscode/
-.env
-debug.log
-.cursor/debug.log
-.cursor/
-src/.cursor/
-src/.cursor/debug.log
 src/.cursor/
