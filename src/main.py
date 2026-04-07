@@ -1,11 +1,11 @@
 """
-LLM User Service - Main Application
+LLM User Service - Main Application.
 Handles user queries, RAG pipeline, and responses.
 """
 
 from contextlib import asynccontextmanager
 import os
-import logging
+import logging 
 import sys
 
 from fastapi import FastAPI, Request, Depends, HTTPException
