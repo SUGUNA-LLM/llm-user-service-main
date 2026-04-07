@@ -4,6 +4,9 @@ class IntentClassifier:
     def classify(query: str) -> str:
         q = query.lower().strip()
 
+        if any(k in q for k in ["my name", "who am i", "my pan", "my tan", "my regime", "my profile", "my status", "what do you know about me", "tell me about myself"]):
+            return "IDENTITY"
+
         if q.startswith(("who is", "what is", "define", "explain")):
             return "DEFINITION"
 

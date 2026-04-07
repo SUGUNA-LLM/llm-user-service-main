@@ -3,6 +3,7 @@ import time
 import uuid
 import asyncio
 import re
+import re
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Union
 
@@ -138,6 +139,86 @@ class ChatService:
         if embedding_model is None:
             logger.warning("ChatService initialised without an embedding model — vector search will be skipped.")
 
+    def _analyze_query(self, query: str, metadata: dict) -> dict:
+        q_low = query.lower()
+        intent = "general"
+        if any(greet in q_low for greet in ["hi", "hello", "hey", "hola", "greetings", "good morning", "good evening", "vanakkam"]):
+            intent = "greeting"
+        elif any(greet in q_low for greet in ["hi ", " hello", " hey"]):
+             intent = "greeting"
+        elif "types" in q_low or "list" in q_low:
+            intent = "classification"
+        elif "what is" in q_low or "define" in q_low:
+            intent = "definition"
+        elif "how to" in q_low or "process" in q_low:
+            intent = "process"
+        elif any(k in q_low for k in ["my name", "who am i", "my pan", "my tan", "my regime", "my profile", "my status", "what do you know about me", "tell me about myself"]):
+            intent = "identity"
+        elif "who is" in q_low or "who" in q_low:
+            intent = "entity"
+
+        entity = None
+        if "bhaaskar" in q_low:
+            entity = "Bhaaskar"
+        
+        topic = metadata.get("interaction_memory", {}).get("last_topic", "")
+        gst_keywords = ["gst", "tax", "itc", "gstr", "cgst", "sgst", "igst", "return"]
+        if any(kw in q_low for kw in gst_keywords):
+            if "gst" in q_low or "tax" in q_low:
+                topic = "Tax/GST"
+            elif "itc" in q_low:
+                topic = "Input Tax Credit"
+            else:
+                topic = "General GST"
+
+        last_queries = metadata.get("interaction_memory", {}).get("last_queries", [])
+        
+        # --- CONVERSATIONAL ENTITY EXTRACTION ---
+        profile_updates = {}
+        
+        # 1. PAN Pattern (5 letters, 4 digits, 1 letter)
+        pan_match = re.search(r"([A-Z]{5}[0-9]{4}[A-Z]{1})", query.upper())
+        if pan_match:
+            profile_updates["pan"] = pan_match.group(1)
+            
+        # 2. TAN Pattern (4 letters, 5 digits, 1 letter)
+        tan_match = re.search(r"([A-Z]{4}[0-9]{5}[A-Z]{1})", query.upper())
+        if tan_match:
+            profile_updates["tan"] = tan_match.group(1)
+            
+        # 3. Name Extraction (Supports "My name is X", "I am X", "Call me X", etc.)
+        name_patterns = [
+            r"my name is\s+([a-zA-Z\s]+)",
+            r"i am\s+([a-zA-Z\s]+)",
+            r"this is\s+([a-zA-Z\s]+)",
+            r"call me\s+([a-zA-Z\s]+)",
+            r"change my name to\s+([a-zA-Z\s]+)"
+        ]
+        for pattern in name_patterns:
+            name_match = re.search(pattern, q_low)
+            if name_match:
+                name = name_match.group(1).strip().title()
+                # Basic validation: ensure it's a reasonable name length
+                if 2 <= len(name) <= 50 and len(name.split()) <= 4:
+                    profile_updates["name"] = name
+                    break
+
+        result = {
+            "interaction_memory": {
+                "last_intent": intent,
+                "last_entity": entity,
+                "last_topic": topic,
+                "last_queries": (last_queries[-4:] + [query]) if isinstance(last_queries, list) else [query]
+            }
+        }
+        
+        # Merge profile updates into the analysis result
+        if profile_updates:
+            result["profile"] = profile_updates
+            
+        return result
+
+
     async def process_chat(
         self,
         payload: schemas.QueryCreate,
@@ -164,7 +245,28 @@ class ChatService:
         chat_history_list = HistoryRepository.get_history_list(self.db, payload.session_id, limit=5)
         chat_history_text = HistoryRepository.get_history_text(self.db, payload.session_id, limit=5)
 
-        intent = IntentClassifier.classify(question)
+        session_obj = crud.get_chat_session_by_session_id(self.db, payload.session_id)
+        session_metadata = session_obj.session_metadata if session_obj and session_obj.session_metadata else {}
+        
+        # --- GLOBAL METADATA HYDRATION ---
+        # Ensure we always have the latest user profile (Name, PAN, etc.)
+        if not session_metadata or not session_metadata.get("profile") or not session_metadata.get("profile").get("name"):
+            latest_global = crud.get_latest_user_metadata(self.db, payload.user_id)
+            if latest_global and latest_global.get("profile", {}).get("name"):
+                # Hydrate the current session with the global profile
+                crud.update_session_metadata(self.db, payload.session_id, latest_global)
+                session_metadata = latest_global
+        
+        metadata_updates = self._analyze_query(question, session_metadata)
+        
+        import copy
+        merged_metadata = copy.deepcopy(session_metadata)
+        merged_metadata = crud.deep_merge_dict(merged_metadata, metadata_updates)
+
+
+        intent = metadata_updates["interaction_memory"].get("last_intent", "general").lower()
+        if intent == "general":
+            intent = IntentClassifier.classify(question).lower()
         last_query = chat_history_list[-1]["content"] if chat_history_list else None
 
         # Use the full-fledged FollowupPipeline for detection and rewriting
@@ -264,6 +366,18 @@ class ChatService:
             )
 
             context = self._build_context(chunks)
+            
+            # --- FIX TOPIC STICKINESS (IN-BETWEEN QUESTIONS) ---
+            # If the best search score is very low AND the intent is not a general one, 
+            # we should treat this as a context-switch and hide the old topic memory.
+            top_score = chunks[0].get("score", 0) if chunks else 0
+            is_unrelated = top_score < 0.015 # High threshold for relevance
+            
+            if intent in ["greeting", "identity"] or (is_unrelated and intent in ["entity", "definition", "process", "side_topic"]):
+                context = "(No relevant tax documents found for this specific query. Respond only to the current question using the USER PROFILE data provided in the prompt.)"
+                # For unrelated turns, we don't want the AI to see the old GST topic
+                if intent not in ["greeting", "identity"]:
+                    intent = "side_topic"
 
             answer_data = await self._generate_answer(
                 rewritten_question,
@@ -272,7 +386,9 @@ class ChatService:
                 important_words,
                 chat_history=chat_history_text,
                 original_query=question,
-                llm_category=payload.category
+                llm_category=payload.category,
+                session_metadata=merged_metadata,
+                intent=intent
             )
 
             response_timestamp = get_current_timestamp()
@@ -316,6 +432,9 @@ class ChatService:
             )
         except Exception as e:
             logger.warning(f"ChatMessage creation failed: {e}")
+
+        # Save the updated rich metadata to the session
+        crud.update_session_metadata(self.db, payload.session_id, metadata_updates)
 
         return {
             "answer": answer_data["answer"],
@@ -616,17 +735,51 @@ class ChatService:
         important_words,
         chat_history="",
         original_query="",
-        llm_category="GENERAL"
+        llm_category="GENERAL",
+        session_metadata=None,
+        intent="general"
     ) -> Dict[str, Any]:
-        template_id, params = detect_template_from_question(query)
+        if intent in ["greeting", "identity"]:
+            # For identity/greetings, we use the simpler "greeting" template
+            # and explicitly clear most tax-heavy params to avoid confusion.
+            template_id = "greeting"
+            params = {}
+            if intent == "greeting":
+                # Clear history for greeting turns to break the GST/Tax stickiness
+                chat_history = "Greeting: This is a fresh start."
+            elif intent == "identity":
+                # For identity updates, we clear history so it doesn't repeat old tax procedures
+                chat_history = "Identity Confirmation: Updating user profile records."
+            else:
+                # For identity questions, we want to keep history but prioritize profile
+                pass
+        else:
+            template_id, params = detect_template_from_question(query)
+
+        # Build user profile string
+        profile_str = ""
+        if session_metadata:
+            p = session_metadata.get("profile", {})
+            f = session_metadata.get("financials", {})
+            n = session_metadata.get("notices", {})
+            lines = []
+            if p.get("name"): lines.append(f"- Name: {p.get('name')}")
+            if f.get("tax_regime"): lines.append(f"- Tax Regime: {f.get('tax_regime')}")
+            if f.get("income_sources"): lines.append(f"- Income Sources: {', '.join(f.get('income_sources'))}")
+            if n.get("active_notices"): lines.append(f"- Active Notices: {len(n.get('active_notices'))} pending")
+            profile_str = "\n".join(lines)
+
         params.update({
             "retrieved_context": context,
-            "retrieved_chunks": context,
             "user_query": query,
             "chat_history": chat_history,
+            "user_profile": profile_str,
             "original_query": original_query,
-            "rewritten_query": query
+            "rewritten_query": query,
+            "intent": intent,
+            "metadata": session_metadata or {}
         })
+        
         prompt = build_prompt_from_template(template_id, params)
         answer = ""
         llm_model = settings.MISTRAL_MODEL

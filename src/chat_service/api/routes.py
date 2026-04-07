@@ -341,6 +341,35 @@ def get_session_favourites(
     return crud.get_chat_messages_by_session(db, session_id, favourites_only=True, limit=limit)
 
 
+@router.put("/sessions/{session_id}/metadata")
+def update_session_metadata(
+    session_id: str,
+    data: schemas.ChatSessionMetadataUpdate,
+    db: Session = Depends(get_db),
+    current_user_id: Optional[str] = Depends(get_current_user_email),
+):
+    """
+    Update rich user profile metadata for a session (deep merge).
+    Requires authentication (cookie or Authorization: Bearer).
+    Verifies that the session belongs to the user.
+    """
+    if not current_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required. Use cookie or Authorization: Bearer token.")
+
+    # Verify session ownership
+    session = crud.get_chat_session_by_session_id(db, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="You can only access your own sessions.")
+
+    updated_session = crud.update_session_metadata(db, session_id, data.metadata_)
+    if not updated_session:
+        raise HTTPException(status_code=500, detail="Failed to update session metadata")
+
+    return {"status": "success", "session_id": session_id, "metadata": updated_session.session_metadata}
+
+
 # =============================================================================
 # Single emoji reaction (POST /chat/react, GET /chat/react/{message_id})
 # =============================================================================

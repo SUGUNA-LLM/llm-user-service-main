@@ -42,6 +42,7 @@ class ChatSession(Base):
     # Fintax-style sidebar: title and first question stored here (no new tables)
     history = Column(JSON, nullable=True)  # PostgreSQL: JSONB via migration. Structure: {"title": "...", "first_question": "..."}. Default '{}' in DB.
     is_temporary = Column(Boolean, default=False, nullable=False)  # Temporary chat sessions (e.g. quick try without saving to sidebar)
+    session_metadata = Column(JSON, nullable=True)  # Rich JSON user profile/metadata context
 
 
 class ChatMessage(Base):

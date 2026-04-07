@@ -31,6 +31,15 @@ class FollowupPipeline:
         if not question or not session_id:
             return question, False
 
+        # --- BYPASS FOR GREETINGS AND PERSONA ---
+        # Greetings and persona questions ("Who is Bhaaskar?") never need context.
+        q_low = question.lower().strip()
+        greetings = ["hi", "hello", "hey", "hola", "greetings", "morning", "evening", "vanakkam", "bhaaskar"]
+        if any(greet in q_low for greet in greetings):
+            # If it's a short greeting or a persona question, don't rewrite it.
+            if len(q_low.split()) <= 4 or "who is" in q_low or "what is" in q_low:
+                return question, False
+
         # 1. Fetch the last query to improve detection precision
         prev_query = HistoryRepository.get_last_query(db, session_id)
 

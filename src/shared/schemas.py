@@ -117,6 +117,11 @@ class SessionHistoryTitleUpdate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
 
 
+class ChatSessionMetadataUpdate(BaseModel):
+    """Body for PUT /session/{session_id}/metadata - update rich user profile metadata."""
+    metadata_: Dict[str, Any] = Field(..., alias="metadata")
+
+
 class HistorySearchSuggestion(BaseModel):
     """One suggestion item for ChatGPT-style sidebar history search."""
     session_id: str

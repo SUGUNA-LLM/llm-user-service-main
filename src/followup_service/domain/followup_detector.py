@@ -12,6 +12,26 @@ try:
 except ImportError:
     logger.warning("tax_vocabulary.py not found, using base keywords for follow-up detection.")
     TAX_SYNONYMS = {}
+
+# Build a comprehensive set of standalone keywords from the tax vocabulary
+_CORE_STANDALONE_KEYWORDS = {
+    "gst", "gstr", "section", "income", "tax", "tds", "tcs", "itr", 
+    "deduction", "exemption", "audit", "compliance", "return", "pan", "aadhar",
+    "bhaaskar"
+}
+
+def _get_all_standalone_keywords():
+    keywords = set(_CORE_STANDALONE_KEYWORDS)
+    if isinstance(TAX_SYNONYMS, dict):
+        for k, v in TAX_SYNONYMS.items():
+            keywords.add(k.lower())
+            if isinstance(v, list):
+                for syn in v:
+                    if isinstance(syn, str):
+                        keywords.add(syn.lower())
+    return keywords
+
+STANDALONE_KEYWORDS_REGISTRY = _get_all_standalone_keywords()
 # -----------------------------
 
 _nlp = None
@@ -44,20 +64,8 @@ class FollowupDetector:
     # These should NOT trigger a follow-up on their own
     FIRST_PERSON_PRONOUNS = {"i", "me", "my", "mine", "we", "us", "our", "ours"}
 
-    # Base keywords that usually indicate a standalone query
-    _BASE_STANDALONE_KEYWORDS = {
-        "gst", "gstr", "section", "income", "tax", "tds", "tcs", "itr", 
-        "deduction", "exemption", "audit", "compliance", "return"
-    }
-    
-    # Build a comprehensive set of standalone keywords from the tax vocabulary
-    STANDALONE_KEYWORDS = set(_BASE_STANDALONE_KEYWORDS)
-    for k, v in TAX_SYNONYMS.items():
-        STANDALONE_KEYWORDS.add(k.lower())
-        if isinstance(v, list):
-            for syn in v:
-                if isinstance(syn, str):
-                    STANDALONE_KEYWORDS.add(syn.lower())
+    # Class attributes for standalone keywords
+    _STANDALONE_CACHE = STANDALONE_KEYWORDS_REGISTRY
 
     PHRASE_MARKERS = [
         "how does it work",
@@ -110,17 +118,15 @@ class FollowupDetector:
                 return True
 
         # Tokenization fallback
-        # Use regex to find words even if concatenated with digits or symbols
-        tokens = set(re.findall(r"[a-zA-Z]+", question_lower))
+        tokens = set(re.findall(r"\b[a-zA-Z]{2,}\b", question_lower))
 
         # Context markers (excluding first-person)
         if tokens.intersection(cls.CONTEXTUAL_MARKERS - cls.FIRST_PERSON_PRONOUNS):
             return True
 
         # Short question heuristic: Only if it lacks standalone keywords
-        # We check if ANY standalone keyword is a SUBSTRING if tokenization fails
         has_standalone = False
-        for kw in cls.STANDALONE_KEYWORDS:
+        for kw in cls._STANDALONE_CACHE:
             if kw in question_lower:
                 has_standalone = True
                 break

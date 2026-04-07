@@ -63,11 +63,11 @@ def sparse_search_postgres(db: Session, query: str, k: int = 5) -> List[SearchRe
     """)
 
     try:
-        # DB-level timeout guard
-        db.execute(text("SET statement_timeout = '2s'"))
+        # DB-level timeout guard (Increased to 10s for stability)
+        db.execute(text("SET statement_timeout = '10s'"))
         rows = db.execute(sql, {"query": query, "k": k}).fetchall()
     except Exception as e:
-        logger.error(f"❌ Sparse search error: {e}")
+        logger.error(f"❌ Sparse search error (Timeout?): {e}")
         db.rollback()
         return []
 
@@ -136,10 +136,11 @@ def dense_search_pgvector(db: Session, query_embedding: List[float], k: int = 5)
     """)
 
     try:
-        db.execute(text("SET statement_timeout = '2s'"))
+        # DB-level timeout guard (Increased to 10s for stability)
+        db.execute(text("SET statement_timeout = '10s'"))
         rows = db.execute(sql, {"emb": emb_str, "k": k}).fetchall()
     except Exception as e:
-        logger.error(f"❌ Dense search error: {e}")
+        logger.error(f"❌ Dense search error (Timeout?): {e}")
         db.rollback()
         return []
 
