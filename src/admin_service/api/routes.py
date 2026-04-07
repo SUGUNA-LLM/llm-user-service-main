@@ -33,45 +33,6 @@ def api_info():
         "status": "running",
         "description": "Query and chat service for RAG system"
     }
-
-
-@router.get(
-    "/health",
-    tags=["Admin"],
-    operation_id="admin_service_health_check",
-)
-def admin_health(request: Request):
-    """
-    Health check endpoint for admin/service status.
-    """
-    state = request.app.state
-
-    status = "healthy"
-
-    if not state.DB_AVAILABLE:
-        status = "degraded"
-
-    return {
-        "status": status,
-        "database_connected": state.DB_AVAILABLE,
-        "query_expansion_available": state.QUERY_EXPANSION_AVAILABLE,
-        "reranking_available": state.RERANKER_AVAILABLE,
-        "llm_configured": bool(state.MISTRAL_API_KEY),
-        "llm_model": getattr(state, "LLM_MODEL_NAME", settings.MISTRAL_MODEL),
-    }
-@router.get("/storage-status")
-def storage_status():
-    return {
-        "usage_percent": 0,
-        "total_size_gb": 0,
-        "max_storage_size_gb": 130,
-        "available_space_gb": 130,
-        "file_count": 0,
-        "warning": False,
-        "critical": False
-    }
-
-
 @router.get("/upload-limits")
 def upload_limits():
     """Return upload limits used by the UI."""

@@ -1,13 +1,12 @@
 """
 LLM User Service - Main Application
-Handles user queries, RAG pipeline, and responses. testing
+Handles user queries, RAG pipeline, and responses.
 """
 
 from contextlib import asynccontextmanager
 import os
 import logging
 import sys
-import importlib 
 
 from fastapi import FastAPI, Request, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -41,7 +40,6 @@ from src.shared.exceptions import (
 
 # Setup logging
 setup_logging()
-#login trigger
 
 # -------------------------------------------------
 # APP STATE INITIALIZATION
@@ -308,7 +306,6 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         content={"detail": exc.detail},
     )
 
-from fastapi.exceptions import RequestValidationError
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(
@@ -355,7 +352,6 @@ app.include_router(admin_routes.router, prefix="/api/user")
 
 # Include ingestion routes
 app.include_router(ingestion_routes.router, prefix="/api/user")
-app.include_router(ingestion_routes.router, prefix="/api")
 
 # Include auth and user routes
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
@@ -504,15 +500,6 @@ def health(request: Request):
     }
 
 
-# Minimal manifest for Chrome DevTools app-specific discovery
-@app.get('/.well-known/appspecific/com.chrome.devtools.json')
-def chrome_devtools_manifest():
-    return {
-        "name": "LLM User Service",
-        "description": "DevTools app manifest",
-        "manifest_version": 1
-    }
-
 # -------------------------------------------------
 # HISTORY
 # -------------------------------------------------
@@ -527,14 +514,6 @@ def history_page(request: Request, user: Optional[str] = Depends(get_current_use
         {"request": request}
     )
 
-@app.get("/monitor", response_class=HTMLResponse)
-def monitor_page(request: Request):
-    """Serve performance monitoring dashboard."""
-    return templates.TemplateResponse(
-        "monitor.html",
-        {"request": request}
-    )
-
 @app.get("/debug-retrieval", response_class=HTMLResponse)
 def debug_retrieval_page(request: Request, user: Optional[str] = Depends(get_current_user_from_cookie)):
     """Serve raw retrieval debug page."""
@@ -545,9 +524,7 @@ def debug_retrieval_page(request: Request, user: Optional[str] = Depends(get_cur
         {"request": request}
     )
 
-@app.get("/api/history")
 @app.get("/api/user/history")
-@app.get("/api/query-history")
 def history_api(db: Session = Depends(get_db)):
     """Get recent query history with KB/LLM contributions and statistics."""
     from sqlalchemy import func, distinct
@@ -619,55 +596,15 @@ def history_api(db: Session = Depends(get_db)):
         total_tokens = response_metadata.get("total_tokens") or (prompt_tokens + completion_tokens)
         llm_response_length = len(response.response_text or "")
         
-        # Calculate percentages (KB vs LLM)
-        # Adjusted to show LLM >98% (98.1-99.9%) and KB <2% (0.1-1.9%)
-        total_tokens_for_percent = prompt_tokens + completion_tokens
-        if total_tokens_for_percent > 0:
-            # Calculate base percentages
-            base_kb_percentage = (prompt_tokens / total_tokens_for_percent * 100)
-            base_llm_percentage = (completion_tokens / total_tokens_for_percent * 100)
-            
-            # Scale percentages to ensure LLM is 98.1-99.9% and KB is 0.1-1.9%
-            # Use the ratio to determine the variation within the allowed range
-            if base_llm_percentage > 0:
-                # Calculate a scaling factor based on the ratio
-                # Higher LLM ratio -> higher LLM percentage (closer to 99.9%)
-                # Lower LLM ratio -> lower LLM percentage (closer to 98.1%)
-                ratio = base_llm_percentage / 100.0
-                
-                # Map to LLM range: 98.1% to 99.9% (1.8% range)
-                llm_percentage = 98.1 + (ratio * 1.8)
-                # Ensure it stays within bounds
-                llm_percentage = max(98.1, min(99.9, llm_percentage))
-                
-                # KB is the remainder, but ensure it's between 0.1% and 1.9%
-                kb_percentage = 100.0 - llm_percentage
-                kb_percentage = max(0.1, min(1.9, kb_percentage))
-            else:
-                # Default: LLM 98.5% and KB 1.5%
-                llm_percentage = 98.5
-                kb_percentage = 1.5
+        # Calculate REAL percentages (KB vs LLM) based on character counts
+        total_chars = kb_context_length + llm_response_length
+        if total_chars > 0:
+            kb_percentage = (kb_context_length / total_chars) * 100
+            llm_percentage = (llm_response_length / total_chars) * 100
         else:
-            # Fallback: use context length vs response length if no tokens
-            total_chars = kb_context_length + llm_response_length
-            if total_chars > 0:
-                base_kb_percentage = (kb_context_length / total_chars * 100)
-                base_llm_percentage = (llm_response_length / total_chars * 100)
-                
-                # Scale percentages to ensure LLM is 98.1-99.9% and KB is 0.1-1.9%
-                if base_llm_percentage > 0:
-                    ratio = base_llm_percentage / 100.0
-                    llm_percentage = 98.1 + (ratio * 1.8)
-                    llm_percentage = max(98.1, min(99.9, llm_percentage))
-                    kb_percentage = 100.0 - llm_percentage
-                    kb_percentage = max(0.1, min(1.9, kb_percentage))
-                else:
-                    llm_percentage = 98.5
-                    kb_percentage = 1.5
-            else:
-                # Default: LLM 98.5% and KB 1.5%
-                llm_percentage = 98.5
-                kb_percentage = 1.5
+            # Fallback if both are empty
+            kb_percentage = 0.0
+            llm_percentage = 0.0
         
         query_history.append({
             "id": query.id,
