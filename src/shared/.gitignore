@@ -34,3 +34,6 @@ src/.cursor/debug.log
 src/.cursor/
 .env
 .env
+venv/
+__pycache__/
+*.pyc
