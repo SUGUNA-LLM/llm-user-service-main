@@ -440,34 +440,41 @@ def health(request: Request):
     """Detailed health check endpoint for UI. Optimized for fast response."""
     state = request.app.state
     
-    # Check database/vectorstore status - optimized for speed
+    # Check database/vectorstore status - optimized for speed and resilience
     vectorstore_initialized = False
     database_connected = False
     
-    try:
-        # Quick connection test (should be fast - uses connection pool)
-        with engine.connect() as conn:
-            # Simple connection test
-            conn.execute(text("SELECT 1"))
-            database_connected = True
-            
-            # Quick table existence check (optimized query) - Check docs_chunks as the new source of truth
-            result = conn.execute(
-                text("""
-                    SELECT EXISTS (
-                        SELECT 1 FROM information_schema.tables 
-                        WHERE table_name = 'docs_chunks'
-                    )
-                """)
-            )
-            vectorstore_initialized = result.scalar()
-    except Exception as e:
-        # If database check fails, use cached state if available for faster response
-        if hasattr(state, 'DB_AVAILABLE'):
-            database_connected = state.DB_AVAILABLE
-            vectorstore_initialized = getattr(state, 'VECTORSTORE_INITIALIZED', False)
-        else:
-            logger.debug(f"Database check failed: {e}")
+    # Use cached state if we just checked recently (< 10s) to avoid connection slot hogging
+    last_check_time = getattr(state, '_last_db_check_time', 0)
+    import time
+    current_time = time.time()
+    
+    if current_time - last_check_time < 10 and hasattr(state, 'DB_AVAILABLE'):
+        database_connected = state.DB_AVAILABLE
+        vectorstore_initialized = getattr(state, 'VECTORSTORE_INITIALIZED', False)
+    else:
+        try:
+            # Quick connection test (should be fast - uses connection pool)
+            with engine.connect() as conn:
+                # Simple connection test
+                conn.execute(text("SELECT 1"))
+                database_connected = True
+                
+                # Update state
+                state._last_db_check_time = current_time
+                
+                # Quick table existence check (optimized query)
+                result = conn.execute(
+                    text("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM information_schema.tables 
+                            WHERE table_name = 'docs_chunks'
+                        )
+                    """)
+                )
+                vectorstore_initialized = result.scalar()
+        except Exception as e:
+            logger.warning(f"Database health check failed: {e}")
             database_connected = False
             vectorstore_initialized = False
     

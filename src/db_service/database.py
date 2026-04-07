@@ -15,11 +15,12 @@ if not ASYNC_DATABASE_URL.startswith("postgresql+asyncpg"):
 
 engine = create_engine(
     DATABASE_URL,
-    pool_pre_ping=settings.DB_POOL_PRE_PING,
-    pool_size=settings.DB_POOL_SIZE,
-    max_overflow=settings.DB_MAX_OVERFLOW,
-    pool_recycle=3600,
-    pool_timeout=30,
+    pool_pre_ping=settings.DB_POOL_SIZE > 0,
+    pool_size=settings.DB_POOL_SIZE if settings.DB_POOL_SIZE > 0 else None,
+    max_overflow=settings.DB_MAX_OVERFLOW if settings.DB_POOL_SIZE > 0 else None,
+    pool_recycle=1800, # Reduced to 30 mins to flush stale connections
+    pool_timeout=15,   # Faster failure when pool is exhausted
+    connect_args={"connect_timeout": 10},
 )
 
 SessionLocal = sessionmaker(
@@ -32,11 +33,12 @@ SessionLocal = sessionmaker(
 # Async engine and session (connection pooling via create_async_engine)
 async_engine = create_async_engine(
     ASYNC_DATABASE_URL,
-    pool_pre_ping=settings.DB_POOL_PRE_PING,
-    pool_size=settings.DB_POOL_SIZE,
-    max_overflow=settings.DB_MAX_OVERFLOW,
-    pool_recycle=3600,
-    pool_timeout=30,
+    pool_pre_ping=settings.DB_POOL_SIZE > 0,
+    pool_size=settings.DB_POOL_SIZE if settings.DB_POOL_SIZE > 0 else None,
+    max_overflow=settings.DB_MAX_OVERFLOW if settings.DB_POOL_SIZE > 0 else None,
+    pool_recycle=1800,
+    pool_timeout=15,
+    connect_args={"command_timeout": 10},
 )
 
 AsyncSessionLocal = async_sessionmaker(

@@ -143,5 +143,23 @@ stateDiagram-v2
 - **API Keys**: Mistral (default) or OpenAI/OpenRouter.
 
 ### Installation
+[Standard Python setup steps here...]
+
+---
+
+## 🗄️ Database Connection Management
+
+To ensure stability on cloud databases (like AWS RDS), the system implements several connection optimization strategies:
+
+### ⚙️ Pool Configuration
+- **Conservative Pooling**: Default `DB_POOL_SIZE` is set to `2` with a `DB_MAX_OVERFLOW` of `4`. This prevents connection exhaustion on smaller instances (e.g., `db.t3.micro`).
+- **Connection Intervals**: `pool_recycle` is set to 1800 seconds to automatically flush stale connections.
+- **Resilience**: `pool_pre_ping` is enabled to verify connection health before use, preventing `closed connection` errors.
+
+### 🏥 Health Check Optimization
+- **Smart Caching**: The `/health` endpoint caches database status for 10 seconds. This prevents high-frequency UI refreshes from hammering the database with new connection requests.
+- **Fail-Fast**: Implementation of `connect_timeout=10` ensures that the application doesn't hang indefinitely if the database is unreachable.
+
+---
 
 **Maintained By**: Development Team
