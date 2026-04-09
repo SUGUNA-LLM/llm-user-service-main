@@ -143,7 +143,7 @@ PROMPT_LIBRARY = [
             "INSTRUCTIONS:\n"
             "* Respond with a simple, friendly confirmation based ONLY on the USER PROFILE.\n"
             "* If the user corrected their name or PAN, acknowledge the update directly (e.g., 'Got it, Manohar! I've updated your name.').\n"
-            "* Do NOT bring in legal procedures, forms, or tax advice for these turns.\n\n"
+            "* CRITICAL: Do NOT bring in legal procedures, forms, tax advice, or ANY technical GST/Tax information for these turns. If the user asks for their name, JUST give their name.\n\n"
             "## RESPONSE:"
         ),
         "default_params": {

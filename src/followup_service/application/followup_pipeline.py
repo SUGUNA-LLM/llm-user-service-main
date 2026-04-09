@@ -16,9 +16,9 @@ class FollowupPipeline:
     """
 
     @classmethod
-    def process(cls, db: Session, session_id: str, question: str) -> tuple[str, bool]:
+    async def process(cls, db: Session, session_id: str, question: str) -> tuple[str, bool]:
         """
-        Executes the follow-up rewriting pipeline.
+        Executes the follow-up rewriting pipeline asynchronously.
 
         Args:
             db: SQLAlchemy Session
@@ -60,7 +60,7 @@ class FollowupPipeline:
             return question, True
 
         # 4. Rewrite using history context
-        rewritten = FollowupRewriter.rewrite(history, question)
+        rewritten = await FollowupRewriter.rewrite(history, question)
 
         # If LLM returned the same question unchanged, still mark it as a follow-up
         # because detection already confirmed it — just skip the rewrite

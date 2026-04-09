@@ -112,7 +112,7 @@ class QueryExpansionService:
         """Get list of available expansion strategies."""
         return [s.value for s in self._available_strategies]
     
-    def expand(
+    async def expand(
         self,
         query: str,
         strategy: Optional[ExpansionStrategy] = None,
@@ -160,9 +160,9 @@ class QueryExpansionService:
             if strategy == ExpansionStrategy.static:
                 return self._expand_static(query, use_important_words)
             elif strategy == ExpansionStrategy.llm:
-                return self._expand_llm(query, use_important_words)
+                return await self._expand_llm(query, use_important_words)
             elif strategy == ExpansionStrategy.hybrid:
-                return self._expand_hybrid(query, use_important_words)
+                return await self._expand_hybrid(query, use_important_words)
             elif strategy == ExpansionStrategy.module_wise:
                 return self._expand_module_wise(query, use_important_words)
             elif strategy == ExpansionStrategy.token_optimized:
@@ -436,7 +436,7 @@ class QueryExpansionService:
         
         return [k for k in keywords if k and len(k) > 2]
     
-    def _expand_llm(self, query: str, use_important_words: bool) -> Dict:
+    async def _expand_llm(self, query: str, use_important_words: bool) -> Dict:
         """Expand using LLM-based dynamic expansion."""
         if not self._llm_expansion_available:
             return {
@@ -446,7 +446,7 @@ class QueryExpansionService:
             }
         
         try:
-            from ..infrastructure.mistral import call_mistral_chat
+            from ..infrastructure.mistral import async_call_mistral_chat
             
             prompt = f"""You are a query expansion assistant for a tax and GST knowledge base. 
 Given a user query, expand it with relevant synonyms, related terms, and domain-specific keywords that would help find relevant documents.
@@ -466,7 +466,7 @@ Expanded Query:"""
             api_key = settings.MISTRAL_API_KEY
             model = settings.MISTRAL_MODEL
             
-            result = call_mistral_chat(prompt, api_key, model)
+            result = await async_call_mistral_chat(prompt, api_key, model)
             expanded_text = result.get("content", "").strip()
             
             # Clean up the response
@@ -502,7 +502,7 @@ Expanded Query:"""
                 "error": str(e)
             }
     
-    def _expand_hybrid(self, query: str, use_important_words: bool) -> Dict:
+    async def _expand_hybrid(self, query: str, use_important_words: bool) -> Dict:
         """Expand using hybrid approach (static + LLM) with comprehensive mappings."""
         # Start with static expansion (includes comprehensive mappings)
         static_result = self._expand_static(query, use_important_words)
@@ -510,7 +510,7 @@ Expanded Query:"""
         # If LLM is available, enhance with LLM expansion
         if self._llm_expansion_available:
             try:
-                llm_result = self._expand_llm(query, use_important_words)
+                llm_result = await self._expand_llm(query, use_important_words)
                 
                 # Combine expanded queries (prioritize LLM, then static)
                 llm_expanded = llm_result.get("expanded_queries", [query])

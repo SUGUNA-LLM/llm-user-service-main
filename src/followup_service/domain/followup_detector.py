@@ -89,6 +89,13 @@ class FollowupDetector:
             return False
 
         question_lower = question.lower()
+        
+        # 0. PERSONAL INTENT BYPASS (Enterprise-safe)
+        # If the user is asking about themselves or greeting, NEVER treat as a follow-up.
+        personal_markers = ["my name", "who am i", "my pan", "my tan", "my regime", "my profile", "my status", "tell me about myself", "hi", "hello", "hey", "vanakkam"]
+        if any(marker in question_lower for marker in personal_markers):
+            return False
+
         nlp = get_nlp()
         
         if nlp:

@@ -1,6 +1,9 @@
 import logging
 from src.shared.config import settings
-from src.rag_service.infrastructure.mistral import call_openrouter_chat, call_mistral_chat
+from src.rag_service.infrastructure.mistral import (
+    async_call_openrouter_chat, 
+    async_call_mistral_chat
+)
 
 logger = logging.getLogger("fintax")
 
@@ -74,7 +77,7 @@ USER QUERY:
 """
 
     @classmethod
-    def rewrite(cls, history_text: str, current_question: str) -> str:
+    async def rewrite(cls, history_text: str, current_question: str) -> str:
         if not history_text:
             return current_question
 
@@ -87,29 +90,40 @@ USER QUERY:
         model = str(model_setting) if model_setting else str(settings.OPENROUTER_MODEL)
 
         try:
+            # --- PHASE 1: MISTRAL FIRST ---
+            if settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
+                try:
+                    response = await async_call_mistral_chat(
+                        prompt_text=prompt,
+                        api_key=str(settings.MISTRAL_API_KEY),
+                        model=settings.MISTRAL_MODEL,
+                        timeout=10
+                    )
+                    rewritten = response.get("content", "").strip()
+                    if rewritten:
+                        logger.info(f"🔄 Follow-up Rewritten (Mistral): '{current_question}' -> '{rewritten}'")
+                        return rewritten
+                except Exception as me:
+                    logger.warning(f"Mistral follow-up rewrite failed, falling back to OpenRouter: {me}")
+
+            # --- PHASE 2: OPENROUTER FALLBACK ---
             if settings.OPENROUTER_API_KEY:
-                response = call_openrouter_chat(
+                model_setting = getattr(settings, "REWRITE_MODEL", settings.OPENROUTER_MODEL)
+                model = str(model_setting) if model_setting else str(settings.OPENROUTER_MODEL)
+                
+                response = await async_call_openrouter_chat(
                     prompt_text=prompt,
                     api_key=str(settings.OPENROUTER_API_KEY),
                     model=model,
                     timeout=10
                 )
-            elif settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
-                model = settings.MISTRAL_MODEL
-                response = call_mistral_chat(
-                    prompt_text=prompt,
-                    api_key=str(settings.MISTRAL_API_KEY),
-                    model=model,
-                    timeout=10
-                )
-            else:
-                logger.warning("No LLM API keys configured for follow-up rewriting")
-                return current_question
+                rewritten = response.get("content", "").strip()
+                if rewritten:
+                    logger.info(f"🔄 Follow-up Rewritten (OpenRouter): '{current_question}' -> '{rewritten}'")
+                    return rewritten
 
-            rewritten = response.get("content", "").strip()
-            if rewritten:
-                logger.info(f"🔄 Follow-up Rewritten: '{current_question}' -> '{rewritten}'")
-                return rewritten
+            logger.warning("No LLM API keys configured or calls failed for follow-up rewriting")
+            return current_question
 
         except Exception as e:
             logger.warning(f"Failed to rewrite follow-up question: {e}")

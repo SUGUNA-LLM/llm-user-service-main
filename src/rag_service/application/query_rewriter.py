@@ -1,7 +1,10 @@
 # src/rag_service/application/query_rewriter.py
 import logging
 from typing import List, Dict, Any, Optional
-from src.rag_service.infrastructure.mistral import call_openrouter_chat, call_mistral_chat
+from src.rag_service.infrastructure.mistral import (
+    async_call_openrouter_chat, 
+    async_call_mistral_chat
+)
 from src.shared.config import settings
 
 logger = logging.getLogger("fintax")
@@ -99,7 +102,7 @@ how to file GST returns
 """
 
     @classmethod
-    def rewrite(cls, query: str, chat_history: List[Dict[str, Any]]) -> str:
+    async def rewrite(cls, query: str, chat_history: List[Dict[str, Any]]) -> str:
         """
         Rewrites and normalizes the query using LLM, returning an ultra-concise string.
         """
@@ -124,22 +127,26 @@ how to file GST returns
         
         try:
             raw_response = ""
-            # Try OpenRouter first (default)
-            if settings.OPENROUTER_API_KEY:
-                response = call_openrouter_chat(
+            
+            # --- PHASE 1: MISTRAL FIRST ---
+            if settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
+                try:
+                    response = await async_call_mistral_chat(
+                        prompt_text=prompt,
+                        api_key=str(settings.MISTRAL_API_KEY),
+                        model=settings.MISTRAL_MODEL,
+                        timeout=10
+                    )
+                    raw_response = response.get("content", "").strip()
+                except Exception as me:
+                    logger.warning(f"Mistral rewrite failed, falling back to OpenRouter: {me}")
+            
+            # --- PHASE 2: OPENROUTER FALLBACK ---
+            if not raw_response and settings.OPENROUTER_API_KEY:
+                response = await async_call_openrouter_chat(
                     prompt_text=prompt,
                     api_key=str(settings.OPENROUTER_API_KEY),
                     model=settings.OPENROUTER_MODEL,
-                    timeout=10
-                )
-                raw_response = response.get("content", "").strip()
-            
-            # Fallback to Mistral
-            if not raw_response and settings.MISTRAL_ENABLED and settings.MISTRAL_API_KEY:
-                response = call_mistral_chat(
-                    prompt_text=prompt,
-                    api_key=str(settings.MISTRAL_API_KEY),
-                    model=settings.MISTRAL_MODEL,
                     timeout=10
                 )
                 raw_response = response.get("content", "").strip()

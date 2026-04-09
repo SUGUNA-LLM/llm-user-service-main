@@ -5,7 +5,9 @@ import logging
 import random
 import time
 import requests
-from typing import Dict, Any
+import httpx
+import asyncio
+from typing import Dict, Any, Optional, List
 from fastapi import HTTPException
 
 from .llm_service import detect_language
@@ -41,64 +43,20 @@ MAX_CONTEXT_CHARS = 60_000
 
 # ── CONNECTION REUSE (enterprise: lower latency, fewer handshake failures) ───
 _session = requests.Session()
+_async_client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=120.0), follow_redirects=True)
 
 
-def _parse_retry_after_seconds(value: str) -> int:
+def _parse_prompt_for_chat(prompt_text: str) -> tuple[str, Optional[str]]:
     """
-    Retry-After can be delta-seconds or an HTTP-date. We only reliably support
-    delta-seconds here; otherwise fall back to backoff.
+    Parse prompt to extract system role and user content for better chat model integration.
+    Returns (user_content, system_content).
     """
-    if not value:
-        return 0
-    try:
-        secs = int(str(value).strip())
-        return max(0, min(secs, MAX_RETRY_DELAY))
-    except Exception:
-        return 0
-
-
-def _compute_backoff_delay(attempt: int, resp: requests.Response | None) -> float:
-    base = min(INITIAL_RETRY_DELAY * (2 ** attempt), MAX_RETRY_DELAY)
-    retry_after = 0
-    try:
-        if resp is not None:
-            retry_after = _parse_retry_after_seconds(resp.headers.get("Retry-After", "") or "")
-    except Exception:
-        retry_after = 0
-    delay = float(max(base, retry_after))
-    # Add a small jitter to avoid thundering herd.
-    jitter = delay * random.uniform(0.0, 0.25)
-    return min(delay + jitter, float(MAX_RETRY_DELAY))
-
-
-def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int = 120) -> Dict[str, Any]:
-    """Call MISTRAL API with the given prompt."""
-    if not api_key:
-        raise HTTPException(
-            status_code=500,
-            detail="MISTRAL_API_KEY is missing or empty in .env file."
-        )
-    
-    if not api_key.strip():
-        raise HTTPException(
-            status_code=500,
-            detail="MISTRAL_API_KEY is missing or empty in .env file."
-        )
-
-    headers = {
-        "Authorization": "Bearer {}".format(api_key),
-        "Content-Type": "application/json",
-        # Official Mistral API doesn't require HTTP-Referer / X-Title
-    }
-    
-    # Parse prompt to extract system role and user content for better chat model integration
-    messages = []
     system_content = None
     user_content = prompt_text
-
-    #now detect the language 
-    question_lang = detect_language(user_content)
     
+    # now detect the language
+    question_lang = detect_language(user_content)
+
     # Check if prompt contains SYSTEM ROLE section (from enterprise prompt template)
     if "SYSTEM ROLE:" in prompt_text:
         # Extract system role and rules
@@ -163,26 +121,15 @@ def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int =
             # Always combine CONTEXT + USER QUESTION for user message (Our Data's must be in user message)
             if context_section and context_section.strip():
                 user_content = f"{context_section.strip()}\n\n{user_question_section}"
-                logger.debug(f"✅ Prompt template: KB context (Our Data's) included in user message ({len(context_section)} chars)")
             else:
                 user_content = user_question_section
-                logger.warning("⚠️ Prompt template: No KB context in prompt; answer may be generic")
             
             # Set system content (rules only, no KB data)
             system_content = system_section
-            logger.debug(f"✅ Prompt template: System message contains rules only ({len(system_content)} chars)")
-    
-    # Add system message
-    if system_content:
-        messages.append({
-            "role": "system",
-            "content": system_content
-        })
-    elif question_lang == "tamil":
-        # Add strong system message for Tamil responses if no system content
-        messages.append({
-            "role": "system",
-            "content": """You are a professional tax assistant for Indian taxation and GST.
+
+    if not system_content and question_lang == "tamil":
+        # Add strong system message for Tamil responses
+        system_content = """You are a professional tax assistant for Indian taxation and GST.
 
 CRITICAL LANGUAGE REQUIREMENT:
 - When the user asks in Tamil (தமிழ்), you MUST respond ENTIRELY in Tamil language
@@ -193,19 +140,72 @@ CRITICAL LANGUAGE REQUIREMENT:
 - If technical terms are needed, use Tamil translations with English in parentheses
 
 Your response must be 100% in Tamil when the question is in Tamil."""
+
+    return user_content, system_content
+
+
+def _parse_retry_after_seconds(value: str) -> int:
+    """
+    Retry-After can be delta-seconds or an HTTP-date. We only reliably support
+    delta-seconds here; otherwise fall back to backoff.
+    """
+    if not value:
+        return 0
+    try:
+        secs = int(str(value).strip())
+        return max(0, min(secs, MAX_RETRY_DELAY))
+    except Exception:
+        return 0
+
+
+def _compute_backoff_delay(attempt: int, resp: requests.Response | None) -> float:
+    base = min(INITIAL_RETRY_DELAY * (2 ** attempt), MAX_RETRY_DELAY)
+    retry_after = 0
+    try:
+        if resp is not None:
+            retry_after = _parse_retry_after_seconds(resp.headers.get("Retry-After", "") or "")
+    except Exception:
+        retry_after = 0
+    delay = float(max(base, retry_after))
+    # Add a small jitter to avoid thundering herd.
+    jitter = delay * random.uniform(0.0, 0.25)
+    return min(delay + jitter, float(MAX_RETRY_DELAY))
+
+
+def call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int = 120) -> Dict[str, Any]:
+    """Call MISTRAL API with the given prompt."""
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="MISTRAL_API_KEY is missing or empty in .env file."
+        )
+    
+    if not api_key.strip():
+        raise HTTPException(
+            status_code=500,
+            detail="MISTRAL_API_KEY is missing or empty in .env file."
+        )
+
+    headers = {
+        "Authorization": "Bearer {}".format(api_key),
+        "Content-Type": "application/json",
+        # Official Mistral API doesn't require HTTP-Referer / X-Title
+    }
+    
+    # Parse prompt to extract system role and user content
+    messages = []
+    user_content, system_content = _parse_prompt_for_chat(prompt_text)
+    
+    # Add system message
+    if system_content:
+        messages.append({
+            "role": "system",
+            "content": system_content
         })
     
     # Debug logging for computation template prompts
     if "REQUIRED RESPONSE FORMAT" in prompt_text or "Formula Used" in prompt_text:
         logger.info(f"🔍 [COMPUTATION DEBUG] Prompt contains computation format instructions")
-        logger.info(f"🔍 [COMPUTATION DEBUG] Full prompt length: {len(prompt_text)}")
-        logger.info(f"🔍 [COMPUTATION DEBUG] User content length: {len(user_content)}")
-        logger.info(f"🔍 [COMPUTATION DEBUG] User content preview: {user_content[:500]}")
-        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'REQUIRED RESPONSE FORMAT': {'REQUIRED RESPONSE FORMAT' in user_content}")
-        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'Formula Used': {'Formula Used' in user_content}")
-        logger.info(f"🔍 [COMPUTATION DEBUG] Contains 'CRITICAL': {'CRITICAL' in user_content}")
-        if getattr(settings, "DEBUG", False):
-            print(f"[DEBUG] [COMPUTATION] User content being sent to LLM:\n{user_content[:800]}")
     
     # Add user message
     messages.append({"role": "user", "content": user_content})
@@ -380,6 +380,7 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
             "completion_tokens": usage.get("completion_tokens", 0) or 0,
             "total_tokens": usage.get("total_tokens", (usage.get("prompt_tokens", 0) or 0) + (usage.get("completion_tokens", 0) or 0)) or 0,
+            "cached_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0,
         },
         "model": response_data.get("model") or model,
         "id": response_data.get("id"),
@@ -389,11 +390,13 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     if getattr(settings, "LOG_LLM_USAGE", True):
         u = result["usage"]
         logger.info(
-            "LLM | model=%s ttft=%dms prompt=%d completion=%d total=%d max_tokens=%d finish=%s",
+            "LLM | model=%s ttft=%dms prompt=%d completion=%d total=%d cached=%d max_tokens=%d finish=%s",
             result["model"], ttft_ms,
-            u["prompt_tokens"], u["completion_tokens"], u["total_tokens"],
+            u["prompt_tokens"], u["completion_tokens"], u["total_tokens"], u["cached_tokens"],
             max_tokens, finish_reason
         )
+        if u["cached_tokens"] > 0:
+            logger.info("✨ LLM CACHE HIT: Reused %d tokens (90%% cheaper!)", u["cached_tokens"])
     
     return result
 
@@ -430,4 +433,119 @@ def call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: in
         }
     except Exception as e:
         logger.error(f"OpenRouter LLM failed: {e}")
+        raise HTTPException(status_code=502, detail=f"OpenRouter LLM failed: {e}")
+
+
+async def async_call_mistral_chat(prompt_text: str, api_key: str, model: str, timeout: int = 120) -> Dict[str, Any]:
+    """Asynchronous call to MISTRAL API."""
+    if not api_key or not api_key.strip():
+        raise HTTPException(status_code=500, detail="MISTRAL_API_KEY is missing or empty.")
+
+    user_content, system_content = _parse_prompt_for_chat(prompt_text)
+    messages = []
+    if system_content:
+        messages.append({"role": "system", "content": system_content})
+    messages.append({"role": "user", "content": user_content})
+
+    # Token budget logic (simplified version of the sync one)
+    approx_prompt_tokens = len(user_content + (system_content or "")) // 4
+    available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
+    max_tokens = min(MAX_OUTPUT_TOKENS, max(100, available_tokens))
+
+    data = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": max_tokens
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            start_time = time.time()
+            resp = await _async_client.post(
+                MISTRAL_CHAT_COMPLETIONS_URL,
+                headers=headers,
+                json=data,
+                timeout=timeout
+            )
+            ttft_ms = int((time.time() - start_time) * 1000)
+
+            if resp.status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES - 1:
+                delay = _compute_backoff_delay(attempt, None) # httpx response not exactly same as requests; but delay logic is similar
+                await asyncio.sleep(delay)
+                continue
+
+            resp.raise_for_status()
+            response_data = resp.json()
+
+            if "choices" not in response_data or not response_data["choices"]:
+                raise HTTPException(status_code=502, detail="Invalid LLM response: No choices.")
+
+            message_obj = response_data["choices"][0].get("message", {})
+            content = (message_obj.get("content") or "").strip()
+            content = content.replace("BOS", "").replace("EOS", "").strip()
+            usage = response_data.get("usage", {}) or {}
+
+            result = {
+                "content": content,
+                "usage": {
+                    "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
+                    "completion_tokens": usage.get("completion_tokens", 0) or 0,
+                    "total_tokens": usage.get("total_tokens", 0) or 0,
+                    "cached_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0,
+                },
+                "model": response_data.get("model") or model,
+                "ttft_ms": ttft_ms,
+            }
+
+            if getattr(settings, "LOG_LLM_USAGE", True):
+                u = result["usage"]
+                logger.info(
+                    "LLM (Async) | model=%s ttft=%dms prompt=%d completion=%d total=%d cached=%d",
+                    result["model"], ttft_ms, u["prompt_tokens"], u["completion_tokens"], u["total_tokens"], u["cached_tokens"]
+                )
+            return result
+
+        except Exception as e:
+            if attempt == MAX_RETRIES - 1:
+                logger.error(f"❌ Async Mistral call failed after {MAX_RETRIES} attempts: {e}")
+                raise HTTPException(status_code=502, detail=f"Mistral API error: {e}")
+            delay = INITIAL_RETRY_DELAY * (2**attempt)
+            await asyncio.sleep(delay)
+
+    raise HTTPException(status_code=502, detail="Mistral API failed after retries")
+
+
+async def async_call_openrouter_chat(prompt_text: str, api_key: str, model: str, timeout: int = 60) -> Dict[str, Any]:
+    """Asynchronous call to OpenRouter API."""
+    if not api_key:
+        raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is missing")
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://fintax.ai",
+        "X-Title": "FinTax Tax Assistant",
+    }
+    data = {"model": model, "messages": [{"role": "user", "content": prompt_text}]}
+
+    try:
+        resp = await _async_client.post(OPENROUTER_CHAT_COMPLETIONS_URL, headers=headers, json=data, timeout=timeout)
+        resp.raise_for_status()
+        response_data = resp.json()
+        
+        if "choices" not in response_data or not response_data["choices"]:
+            raise HTTPException(status_code=502, detail="Invalid OpenRouter response")
+
+        return {
+            "content": response_data["choices"][0]["message"]["content"],
+            "usage": response_data.get("usage", {}),
+            "model": response_data.get("model", model)
+        }
+    except Exception as e:
+        logger.error(f"Async OpenRouter LLM failed: {e}")
         raise HTTPException(status_code=502, detail=f"OpenRouter LLM failed: {e}")

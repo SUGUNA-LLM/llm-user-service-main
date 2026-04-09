@@ -138,6 +138,28 @@ class ChatService:
         if embedding_model is None:
             logger.warning("ChatService initialised without an embedding model — vector search will be skipped.")
 
+    def _sanitize_question(self, question: str) -> str:
+        """Removes common category prefixes that might be prepended by UI (e.g. 'GENERALwhat')."""
+        if not question:
+            return ""
+        
+        # List of prefixes to check (case-insensitive)
+        prefixes = ["GENERAL", "GST", "INCOME_TAX", "TDS", "ROC", "COMPLIANCE"]
+        clean_q = question.strip()
+        
+        for p in prefixes:
+            if clean_q.upper().startswith(p):
+                # Check if the prefix is immediately followed by a lowercase letter (likely a concatenation)
+                # or if it's just the prefix itself + space
+                prefix_len = len(p)
+                if len(clean_q) > prefix_len:
+                    # Case 1: Concatenated like 'GENERALwhat'
+                    remainder = clean_q[prefix_len:].strip()
+                    if remainder:
+                        logger.info(f"🧹 Sanitized query: Removed '{p}' prefix from '{clean_q}'")
+                        return remainder
+        return clean_q
+
     def _analyze_query(self, query: str, metadata: dict) -> dict:
         q_low = query.lower()
         intent = "general"
@@ -230,7 +252,8 @@ class ChatService:
         use_legacy_retrieval: bool = False,
     ) -> Dict[str, Any]:
         start_time = time.time()
-        question = payload.get_question_text()
+        raw_question = payload.get_question_text()
+        question = self._sanitize_question(raw_question)
 
         if not question:
             raise HTTPException(status_code=400, detail="Missing question text")
@@ -268,7 +291,7 @@ class ChatService:
         last_query = chat_history_list[-1]["content"] if chat_history_list else None
 
         # Use the full-fledged FollowupPipeline for detection and rewriting
-        rewritten_question, is_followup = FollowupPipeline.process(self.db, payload.session_id, question)
+        rewritten_question, is_followup = await FollowupPipeline.process(self.db, payload.session_id, question)
         if is_followup:
             logger.info(f"🔄 Follow-up detected: '{question}' -> '{rewritten_question}'")
         search_queries = [question, rewritten_question]
@@ -289,21 +312,27 @@ class ChatService:
         answer_data: Optional[Dict[str, Any]] = None
 
         try:
-            expanded_query, important_words = self._expand_query(
+            expanded_query, important_words = await self._expand_query(
                 rewritten_question,
                 query_expansion_enabled,
                 expansion_strategy,
             )
 
-            chunks = await self._retrieve_documents(
-                original_query=question,
-                search_query=rewritten_question,
-                limit=limit,
-                reranking_enabled=reranking_enabled,
-                hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-                intent=intent,
-                use_legacy=use_legacy_retrieval
-            )
+            # --- HYBRID RETRIEVAL BYPASS ---
+            if intent in ["greeting", "identity"]:
+                logger.info(f"⚡ Personal intent detected ({intent}): Bypassing RAG retrieval.")
+                chunks = []
+                important_words = []
+            else:
+                chunks = await self._retrieve_documents(
+                    original_query=question,
+                    search_query=rewritten_question,
+                    limit=limit,
+                    reranking_enabled=reranking_enabled,
+                    hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+                    intent=intent,
+                    use_legacy=use_legacy_retrieval
+                )
 
             # --- DEBUG: Capture Raw Retrieval Results ---
             raw_retrieval_debug = [
@@ -482,14 +511,14 @@ class ChatService:
             except Exception as e:
                 logger.warning(f"Failed to track session: {e}")
 
-    def _expand_query(self, query: str, enabled: bool, strategy: Optional[str]):
+    async def _expand_query(self, query: str, enabled: bool, strategy: Optional[str]):
         if not enabled:
             return query, []
         try:
             from src.rag_service.application.query_expansion_service import get_expansion_service, parse_strategy
             service = get_expansion_service()
             strat_enum = parse_strategy(strategy or settings.QUERY_EXPANSION_STRATEGY)
-            result = service.expand(query, strat_enum, max_tokens=200, use_important_words=True)
+            result = await service.expand(query, strat_enum, max_tokens=200, use_important_words=True)
             expandeds = result.get("expanded_queries", [query])
             expanded = expandeds[0] if expandeds and isinstance(expandeds[0], str) else query
             words = [w for w in result.get("important_words", []) if isinstance(w, str) and w.strip()]
@@ -777,7 +806,8 @@ class ChatService:
         llm_model = settings.MISTRAL_MODEL
         if settings.MISTRAL_ENABLED:
             try:
-                response = call_mistral_chat(prompt, settings.MISTRAL_API_KEY, llm_model)
+                from src.rag_service.infrastructure.mistral import async_call_mistral_chat
+                response = await async_call_mistral_chat(prompt, settings.MISTRAL_API_KEY, llm_model)
                 answer = clean_markdown_formatting(response.get("content", ""))
             except Exception as e:
                 logger.error(f"LLM failed: {e}")
