@@ -14,6 +14,8 @@ class TierConfig(TypedDict, total=False):
     """Configuration values enforced per subscription tier."""
 
     tokens_per_month: int
+    requests_per_minute: int
+    tokens_per_minute: int
     max_input_tokens: int
     max_output_tokens: int
     max_total_tokens_per_request: int
@@ -61,7 +63,7 @@ def next_calendar_month_start_utc(reference: datetime) -> datetime:
     months (reset on the 1st), not 30 days from signup or a rolling window.
 
     Examples:
-        March 1, 2026 10:00 -> April 30, 2026 00:00:00
+        March 1, 2026 00:00:00 -> April 1, 2026 00:00:00
     """
     if reference.month == 12:
         return datetime(reference.year + 1, 1, 1, 0, 0, 0)

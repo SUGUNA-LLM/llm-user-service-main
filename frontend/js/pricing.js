@@ -16,6 +16,8 @@ function buildComparison(plans) {
 
   const rows = [
     ["Tokens / month", v(free.tokens_per_month), v(pro.tokens_per_month), v(ent.tokens_per_month)],
+    ["Requests / minute", v(free.requests_per_minute), v(pro.requests_per_minute), v(ent.requests_per_minute)],
+    ["Tokens / minute (burst cap)", v(free.tokens_per_minute), v(pro.tokens_per_minute), v(ent.tokens_per_minute)],
     ["Max input tokens (per request)", v(free.max_input_tokens), v(pro.max_input_tokens), v(ent.max_input_tokens)],
     ["Max total per request (in+out)", v(free.max_total_tokens_per_request), v(pro.max_total_tokens_per_request), v(ent.max_total_tokens_per_request)],
     ["Max chunks", v(free.max_chunks), v(pro.max_chunks), v(ent.max_chunks)],
@@ -115,33 +117,18 @@ function card(theme, title, subtitle, amountPaise, features = {}, btn, popular =
 }
 
 function buildFeatureList(theme, f) {
-  const req = f?.requests_per_day ?? (theme === "free" ? 20 : theme === "pro" ? 200 : -1);
   const tok = f?.tokens_per_month ?? (theme === "free" ? 3_000_000 : theme === "pro" ? 15_000_000 : 50_000_000);
+  const maxIn = f?.max_input_tokens ?? (theme === "free" ? 8000 : theme === "pro" ? 16000 : 32000);
   const maxOut = f?.max_output_tokens ?? (theme === "free" ? 2048 : theme === "pro" ? 8192 : 16000);
-  const history = f?.history_days ?? (theme === "free" ? 30 : theme === "pro" ? 365 : -1);
-  const cats = f?.categories_allowed ?? (theme === "free" ? ["GST", "INCOME_TAX", "GENERAL"] : "all");
-  const langs = f?.languages ?? (theme === "free" ? ["en"] : "all");
-
-  const hasTds = cats === "all" ? true : Array.isArray(cats) && cats.includes("TDS");
-  const hasRoc = cats === "all" ? true : Array.isArray(cats) && cats.includes("ROC");
-  const hasTamilHindi = langs === "all" ? true : Array.isArray(langs) && (langs.includes("ta") || langs.includes("hi"));
-  const canContinue = Boolean(f?.can_continue_chat ?? (theme !== "free"));
-
-  const list = [
-    `✅ No daily question cap`,
-    `✅ ${formatCompact(tok)} tokens/month`,
-    `✅ Up to ${formatCompact(maxIn)} input / ${formatCompact(maxOut)} output tokens per request`,
-    `✅ ${history === -1 ? "Permanent" : `${history} days`} history`,
-    `✅ ${canContinue ? "Continue old chat" : "New chat only"}`,
-    theme === "free" ? `❌ TDS questions` : `✅ TDS questions`,
-    theme === "free" ? `❌ ROC questions` : `✅ ROC questions`,
-    theme === "free" ? `❌ Tamil / Hindi` : `✅ Tamil + Hindi`,
-  ];
+  const rpm = f?.requests_per_minute ?? (theme === "free" ? 10 : theme === "pro" ? 30 : 50);
+  const tpm = f?.tokens_per_minute ?? (theme === "free" ? 50_000 : theme === "pro" ? 150_000 : 500_000);
 
   // Ensure exact requested messaging for Free
   if (theme === "free") {
     return [
-      `✅ No daily question cap`,
+      `✅ ${rpm} requests/minute · ${formatCompact(tpm)} tokens/minute`,
+      `✅ ${formatCompact(tok)} tokens/month`,
+      `✅ Up to ${formatCompact(maxIn)} input / ${formatCompact(maxOut)} output tokens per request`,
       `✅ GST questions`,
       `✅ Income Tax questions`,
       `✅ Auto-save history`,
@@ -157,7 +144,9 @@ function buildFeatureList(theme, f) {
 
   if (theme === "pro") {
     return [
-      `✅ No daily question cap`,
+      `✅ ${rpm} requests/minute · ${formatCompact(tpm)} tokens/minute`,
+      `✅ ${formatCompact(tok)} tokens/month`,
+      `✅ Up to ${formatCompact(maxIn)} input / ${formatCompact(maxOut)} output tokens per request`,
       `✅ All tax categories`,
       `✅ TDS questions`,
       `✅ ROC questions`,
@@ -171,7 +160,9 @@ function buildFeatureList(theme, f) {
   }
 
   return [
-    `✅ Unlimited queries`,
+    `✅ ${rpm} requests/minute · ${formatCompact(tpm)} tokens/minute`,
+    `✅ ${formatCompact(tok)} tokens/month`,
+    `✅ Up to ${formatCompact(maxIn)} input / ${formatCompact(maxOut)} output tokens per request`,
     `✅ All categories`,
     `✅ All languages`,
     `✅ Permanent history`,

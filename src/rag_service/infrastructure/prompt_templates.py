@@ -1040,7 +1040,10 @@ def build_prompt_from_template(template_id: str, params: Dict[str, Any]) -> str:
             f.write(json.dumps({"sessionId":"debug-session","runId":"run1","hypothesisId":"C","location":"prompt_templates.py:build_prompt_from_template","message":"Prompt built successfully","data":{"template_id":template_id,"prompt_length":len(result)},"timestamp":int(time.time()*1000)}) + '\n')
     except: pass
     # #endregion
-    return result
+    from src.subscription_service.application.token_limit_service import get_length_instruction
+
+    user_plan = str(params.get("user_plan", "free") or "free")
+    return result + get_length_instruction(user_plan)
 
 
 # ==========================================================

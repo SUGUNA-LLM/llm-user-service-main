@@ -31,6 +31,7 @@ from src.user_service.api import routes as user_routes
 from src.category_service.api import routes as category_routes
 from src.history_search_service.api import routes as history_search_routes
 from src.subscription_service.api import routes as subscription_routes
+from src.web_search_service.api import routes as web_search_routes
 from src.vector_service.infrastructure.search_service import get_search_service
 
 from src.shared.logging import setup_logging, logger
@@ -521,6 +522,8 @@ def upload_metadata_alias():
 app.include_router(auth_routes.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(user_routes.router, prefix="/api/user", tags=["User"])
 app.include_router(subscription_routes.router, prefix="/api/user", tags=["Subscription"])
+
+app.include_router(web_search_routes.router, prefix="/api", tags=["web-search"])
 
 # Include followup handling routes
 from src.followup_service.api import followup_routes

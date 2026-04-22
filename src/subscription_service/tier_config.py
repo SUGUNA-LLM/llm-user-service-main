@@ -9,6 +9,8 @@ PlanName = Literal["free", "pro", "enterprise"]
 TIER_CONFIG: Final[Dict[PlanName, Dict[str, Any]]] = {
     "free": {
         "tokens_per_month": 3_000_000,
+        "requests_per_minute": 10,
+        "tokens_per_minute": 50_000,
         "max_input_tokens": 8_000,
         "max_output_tokens": 2_048,
         "max_total_tokens_per_request": 10_048,
@@ -24,6 +26,8 @@ TIER_CONFIG: Final[Dict[PlanName, Dict[str, Any]]] = {
     },
     "pro": {
         "tokens_per_month": 15_000_000,
+        "requests_per_minute": 30,
+        "tokens_per_minute": 150_000,
         "max_input_tokens": 16_000,
         "max_output_tokens": 8_192,
         "max_total_tokens_per_request": 24_192,
@@ -39,6 +43,8 @@ TIER_CONFIG: Final[Dict[PlanName, Dict[str, Any]]] = {
     },
     "enterprise": {
         "tokens_per_month": 50_000_000,
+        "requests_per_minute": 50,
+        "tokens_per_minute": 500_000,
         "max_input_tokens": 32_000,
         "max_output_tokens": 16_000,
         "max_total_tokens_per_request": 48_000,

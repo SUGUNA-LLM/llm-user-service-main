@@ -38,12 +38,22 @@ class Settings(BaseSettings):
     MISTRAL_API_KEY: str = Field("", description="MISTRAL API Key")
     MISTRAL_MODEL: str = "ministral-8b-2512"
     REWRITE_MODEL: str = Field("ministral-8b-2512", description="Mistral model id for rewriting follow-up questions")
-    TOKENIZER_MODEL: str = Field("mistralai/Mistral-7B-Instruct-v0.1", description="HuggingFace tokenizer model for ExtendedTokenizer")
+    TOKENIZER_MODEL: str = Field("ministral-8b-2512", description="Mistral model id")
     MISTRAL_ENABLED: bool = True
 
     
     # Cohere
     COHERE_API_KEY: str = Field("", description="Cohere API Key")
+
+    # Web search (Serper — https://serper.dev); empty disables tax web search
+    SERPER_API_KEY: str = Field("", description="Serper API key for tax web search")
+
+    # User query sanitization: if True, inbound chat text uses ASCII-only strict strip (no Tamil/Unicode).
+    # Default False keeps multilingual + Unicode-safe cleaning in tokenizer_service.
+    USER_INPUT_STRICT_ASCII: bool = Field(
+        False,
+        description="Strict ASCII-only cleaning for user queries (English-only deployments)",
+    )
     
     # Search / Retrieval
     EMBEDDING_MODEL_NAME: str = "all-MiniLM-L6-v2"

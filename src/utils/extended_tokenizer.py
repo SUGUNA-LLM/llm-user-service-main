@@ -1,4 +1,7 @@
 import logging
+import os
+import re
+from datetime import datetime, timezone
 from typing import List, Dict, Any
 
 logger = logging.getLogger("fintax")
@@ -327,25 +330,59 @@ GST_DOMAIN_TOKENS: List[str] = [
 class ExtendedTokenizer:
 
     def __init__(self) -> None:
+        # NOTE: We intentionally avoid HuggingFace downloads at runtime.
+        # Token counting for Mistral API calls uses a lightweight offline tokenizer fallback.
+        # If you *explicitly* want HF tokenizers (local only), set USE_HF_TOKENIZER=true.
         self.tokenizer = None
+        self.model_name: str = ""
+        self.backend: str = "offline"
 
         try:
-            from transformers import AutoTokenizer
             from src.shared.config import settings
 
-            model_name = settings.TOKENIZER_MODEL
-            logger.info(f"[Tokenizer] Loading: {model_name}")
+            model_name = getattr(settings, "TOKENIZER_MODEL", "") or ""
+            self.model_name = model_name
+            use_hf = str(os.getenv("USE_HF_TOKENIZER", "")).strip().lower() in ("1", "true", "yes", "on")
 
-            self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+            if use_hf:
+                # Local-only HF tokenizer (no network). This keeps existing feature optional.
+                from transformers import AutoTokenizer  # type: ignore
 
-            added = self.tokenizer.add_tokens(GST_DOMAIN_TOKENS)
-            logger.info(f"[Tokenizer] Added {added} custom tokens")
+                logger.info(f"[Tokenizer] Loading (local HF): {model_name}")
+                self.tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=True)
+                self.backend = "hf_local"
+                try:
+                    added = self.tokenizer.add_tokens(GST_DOMAIN_TOKENS)
+                    logger.info(f"[Tokenizer] Added {added} custom tokens")
+                except Exception:
+                    # Non-fatal; some tokenizers are immutable.
+                    pass
+            else:
+                # Default: offline fallback (no HF / no network).
+                self.backend = "offline"
+                if model_name:
+                    logger.info(f"[Tokenizer] Loading (offline): {model_name}")
+                else:
+                    logger.info("[Tokenizer] Loading (offline): <default>")
 
         except Exception as exc:
-            logger.error(f"[Tokenizer] INIT FAILED: {exc}", exc_info=True)
-            self.tokenizer = None  # 🔴 DO NOT crash app
+            # Never crash app on tokenizer init.
+            logger.warning(f"[Tokenizer] INIT fallback: {exc}", exc_info=True)
+            self.tokenizer = None
+            self.backend = "offline"
 
     # ------------------------------------------------------------------
+
+    def _simple_tokenize(self, text: str) -> List[str]:
+        """
+        Offline tokenization approximation:
+        - keeps Unicode words
+        - keeps punctuation as separate tokens
+        """
+        if not text:
+            return []
+        # \w is Unicode-aware in Python; this works for Tamil/Devanagari too.
+        return re.findall(r"\w+|[^\w\s]", text, flags=re.UNICODE)
 
     def get_token_details(self, text: str) -> Dict[str, Any]:
 
@@ -354,18 +391,17 @@ class ExtendedTokenizer:
             logger.error(f"[Tokenizer] Invalid input: {text}")
             return {"text": str(text), "tokens": [], "count": 0}
 
-        # ❌ Tokenizer not loaded
-        if self.tokenizer is None:
-            logger.error("[Tokenizer] Tokenizer not initialized")
-            return {"text": text, "tokens": [], "count": 0}
-
         try:
-            ids = self.tokenizer.encode(text, add_special_tokens=False)
-            tokens = self.tokenizer.convert_ids_to_tokens(ids)
+            tokenization_start = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            model_display = self.model_name or "<default>"
+            backend_display = self.backend or ("hf_local" if self.tokenizer is not None else "offline")
 
-            clean_tokens = [
-                t for t in tokens if t and t.strip() and t != "▁"
-            ]
+            if self.tokenizer is not None:
+                ids = self.tokenizer.encode(text, add_special_tokens=False)
+                tokens = self.tokenizer.convert_ids_to_tokens(ids)
+                clean_tokens = [t for t in tokens if t and t.strip() and t != "▁"]
+            else:
+                clean_tokens = [t for t in self._simple_tokenize(text) if t and t.strip()]
 
             result = {
                 "text": text,
@@ -375,6 +411,8 @@ class ExtendedTokenizer:
 
             # 🔥 EXACT TERMINAL OUTPUT (your required format)
             print("\n==============================", flush=True)
+            print(f"Tokenizer Start (UTC): {tokenization_start}", flush=True)
+            print(f"Tokenizer Model: {model_display} ({backend_display})", flush=True)
             print(f"Question: {text}", flush=True)
             print(f"Token Count: {result['count']}", flush=True)
             print(f"Tokens: {result['tokens']}", flush=True)

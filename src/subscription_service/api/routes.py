@@ -159,7 +159,7 @@ async def subscription_status(
     db: AsyncSession = Depends(get_async_db),
     email: Optional[str] = Depends(get_current_user_email),
 ):
-    """Return subscription status and monthly token quota (no daily request limits)."""
+    """Return subscription status, monthly token quota, and per-minute rate limits."""
     if not email:
         return _error(
             401,
@@ -209,6 +209,8 @@ async def subscription_status(
         resets_on=resets_on,
         max_input_tokens=int(cfg.get("max_input_tokens") or 0),
         max_output_tokens=int(cfg.get("max_output_tokens") or 0),
+        requests_per_minute=int(cfg.get("requests_per_minute") or 0),
+        tokens_per_minute=int(cfg.get("tokens_per_minute") or 0),
         plan_expires_at=user.get("plan_expires_at"),
         categories_allowed=cfg.get("categories_allowed"),
         languages=cfg.get("languages"),

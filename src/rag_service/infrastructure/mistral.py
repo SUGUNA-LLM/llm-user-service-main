@@ -36,6 +36,11 @@ SAFETY_BUFFER = 500
 MIN_OUTPUT_TOKENS = 256
 MAX_OUTPUT_TOKENS = 8_192
 
+# Reserve headroom so the model can finish the last sentence (finish=stop).
+# Subscription `calculate_dynamic_max_output` applies the same buffer before
+# passing `plan_max_tokens` here; we only cap to model limits below.
+COMPLETION_BUFFER = 150
+
 # ── RAG CHUNKING SAFETY (guard rails; prompt builders may exceed) ─────────────
 MAX_CONTEXT_CHARS = 60_000
 
@@ -79,10 +84,12 @@ def call_mistral_chat(
     max_output_tokens: int | None = None,
     # Backward/forward compatible aliases + optional metadata (safe to ignore)
     max_tokens: int | None = None,
+    plan_max_tokens: int | None = None,
     temperature: float = 0.2,
     task_type: str | None = None,
     plan_type: str | None = None,
-    **_: Any,
+    tier_plan_max_tokens: int | None = None,
+    **extra: Any,
 ) -> Dict[str, Any]:
     """Call MISTRAL API with the given prompt."""
     if not api_key:
@@ -222,19 +229,31 @@ Your response must be 100% in Tamil when the question is in Tamil."""
     # Add user message
     messages.append({"role": "user", "content": user_content})
     
-    # Support both `max_output_tokens` and `max_tokens` kwargs (some callers use OpenAI-style naming).
-    cap = max_output_tokens if max_output_tokens is not None else max_tokens
+    # Prefer subscription/computed cap (`plan_max_tokens`), then explicit max_output_tokens / max_tokens.
+    cap = plan_max_tokens
+    if cap is None:
+        cap = max_output_tokens if max_output_tokens is not None else max_tokens
     effective_max_output_tokens = int(cap) if cap is not None else MAX_OUTPUT_TOKENS
     if effective_max_output_tokens < 0:
         effective_max_output_tokens = MAX_OUTPUT_TOKENS
 
-    # Explicit max_output_tokens: dynamic budget from measured input — do not shrink with heuristic window.
-    if max_output_tokens is not None:
-        max_tokens = max(
-            MIN_OUTPUT_TOKENS,
-            min(effective_max_output_tokens, MODEL_MAX_OUTPUT_TOKENS),
+    if cap is not None:
+        # `plan_max_tokens` from subscription is already (tier plan_max − buffer).
+        final_max_tokens = min(effective_max_output_tokens, MODEL_MAX_OUTPUT_TOKENS)
+        if plan_max_tokens is not None:
+            # At least min(512, allocation) so small budgets are not inflated past tier cap
+            final_max_tokens = max(
+                final_max_tokens,
+                min(512, int(plan_max_tokens)),
+            )
+        else:
+            final_max_tokens = max(final_max_tokens, MIN_OUTPUT_TOKENS)
+        max_tokens = final_max_tokens
+        logger.info(
+            "LLM call | plan_max_passed=%d final_max=%d",
+            plan_max_tokens if plan_max_tokens is not None else 0,
+            final_max_tokens,
         )
-        logger.debug("🔢 Dynamic max_tokens=%d (explicit cap from caller)", max_tokens)
     else:
         approx_prompt_tokens = len(prompt_text) // 4
         available_tokens = max(0, MAX_MODEL_TOKENS - SAFETY_BUFFER - approx_prompt_tokens)
@@ -377,6 +396,9 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             detail=f"Invalid LLM response: No choices in response."
         )
 
+    usage = response_data.get("usage", {}) or {}
+    completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+
     # Safely extract message content
     try:
         first_choice = response_data["choices"][0]
@@ -392,18 +414,38 @@ Your response must be 100% in Tamil when the question is in Tamil."""
             message_content = ""
 
         finish_reason = first_choice.get("finish_reason", "") or ""
-        if finish_reason == "length":
-            logger.warning(
-                "⚠️ Answer truncated at max_tokens=%d. Consider increasing MAX_OUTPUT_TOKENS.",
-                max_tokens
+        plan_label = plan_type or "unknown"
+        if finish_reason == "stop":
+            logger.info(
+                "Answer complete | finish=stop | completion=%d/%d tokens",
+                completion_tokens,
+                max_tokens,
             )
+        elif finish_reason == "length":
+            if (
+                tier_plan_max_tokens is not None
+                and max_tokens < tier_plan_max_tokens - COMPLETION_BUFFER
+            ):
+                logger.error(
+                    "BUG: Answer cut at %d but tier plan allows %d (minus %d buffer). "
+                    "Buffer or token calc may be wrong.",
+                    max_tokens,
+                    tier_plan_max_tokens,
+                    COMPLETION_BUFFER,
+                )
+            else:
+                logger.warning(
+                    "finish=length at plan limit. plan=%s max=%d completion=%d. "
+                    "System prompt may need stronger instruction.",
+                    plan_label,
+                    max_tokens,
+                    completion_tokens,
+                )
     except HTTPException:
         raise
     except (KeyError, IndexError, AttributeError) as e:
         logger.error("❌ Error parsing MISTRAL response: %s", str(e))
         raise HTTPException(status_code=502, detail=f"Error parsing LLM response: {str(e)}")
-    
-    usage = response_data.get("usage", {}) or {}
     
     # Ensure message_content is a string
     if not isinstance(message_content, str):

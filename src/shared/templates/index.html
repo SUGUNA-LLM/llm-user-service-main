@@ -315,6 +315,31 @@
             color: #ececf1;
         }
 
+        .web-search-badge {
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-size: 12px;
+            color: #60A5FA;
+            display: inline-block;
+            margin-bottom: 8px;
+        }
+
+        .web-sources {
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 13px;
+        }
+
+        .web-sources a {
+            color: #60A5FA;
+            text-decoration: none;
+            display: block;
+            margin-top: 4px;
+        }
+
         /* Category badge for user questions */
         .category-badge {
             display: inline-block;
@@ -1525,7 +1550,7 @@
                 <div class="free-plan-row"><span>Resets on</span><strong id="fpReset">—</strong></div>
                 <div class="free-plan-row"><span>Category access</span><strong>GST, Income Tax, General</strong></div>
                 <div class="free-plan-features">
-                    <div>✅ No daily question cap</div>
+                    <div>✅ 10 req/min · 50k tok/min</div>
                     <div>✅ 3M tokens/month</div>
                     <div>✅ 30 days history</div>
                     <div>❌ TDS / ROC</div>
@@ -1904,8 +1929,8 @@
             toast.className = "welcome-toast";
             const title = p === "enterprise" ? "Welcome to Enterprise!" : "Welcome to Pro!";
             const sub = p === "enterprise"
-                ? "16k output tokens. Highest limits unlocked."
-                : "200 questions/day. TDS & ROC unlocked.";
+                ? "100 req/min · 500k tok/min. 16k output. Highest limits unlocked."
+                : "30 req/min · 150k tok/min. TDS & ROC unlocked.";
             toast.innerHTML = `
               <span class="icon">🎉</span>
               <div>
@@ -2749,7 +2774,8 @@
                 }
                 const body = messageEl.querySelector('.message-body');
                 if (body && data.answer != null) {
-                    body.innerHTML = `${formatMessageContent(data.answer)}${buildUpgradeCtaForBlockedMessage(data.answer)}`;
+                    const webExtras = buildWebSearchExtras(data.web_search_used, data.web_sources);
+                    body.innerHTML = `${webExtras}${formatMessageContent(data.answer)}${buildUpgradeCtaForBlockedMessage(data.answer)}`;
                     const asstIdx = messageHistory.findIndex(m => m.role === 'assistant' && (m.queryId == queryId || messageEl.getAttribute('data-query-id') == queryId));
                     if (asstIdx !== -1) messageHistory[asstIdx].content = data.answer;
                 }
@@ -2871,6 +2897,20 @@
             return 'GENERAL';
         }
 
+        function buildWebSearchExtras(webSearchUsed, webSources) {
+            if (!webSearchUsed) return '';
+            let html = '<div class="web-search-badge">🌐 Web search used for latest info</div>';
+            if (webSources && webSources.length > 0) {
+                const links = webSources.map((s) => {
+                    const t = (s && s.title) ? String(s.title) : 'Source';
+                    const u = (s && s.url) ? String(s.url) : '#';
+                    return `<a href="${u.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">🔗 ${t}</a>`;
+                }).join('<br>');
+                html += `<div class="web-sources"><strong>Sources:</strong><br>${links}</div>`;
+            }
+            return html;
+        }
+
         function addMessage(role, content, files = [], messageId = null, reactionEmoji = 'no_react', options = {}) {
             const messagesArea = document.getElementById('messagesArea');
             const welcomeScreen = document.getElementById('welcomeScreen');
@@ -2878,6 +2918,9 @@
             const responseId = options.responseId != null ? options.responseId : null;
             const isEdited = !!options.isEdited;
             const category = options.category || null;
+            const webExtras = (role === 'assistant')
+                ? buildWebSearchExtras(options.webSearchUsed, options.webSources)
+                : '';
 
             if (welcomeScreen) {
                 welcomeScreen.style.display = 'none';
@@ -2942,13 +2985,14 @@
             const wrapContent = shouldWrap
                 ? `<div class="message-content-wrap">
                         <div class="message-body">
+                            ${webExtras}
                             ${categoryBadge}
                             ${bodyContent}
                             ${upgradeCtaHtml}
                         </div>
                         ${controlsHtml}${editedLabel}
                    </div>`
-                : `${bodyContent}${upgradeCtaHtml}`;
+                : `${webExtras}${bodyContent}${upgradeCtaHtml}`;
 
             // Emoji picker below each bot message; one active emoji per message
             let actionsHtml = '';
@@ -3343,7 +3387,13 @@
                 const ac = (data && data.access_control && typeof data.access_control === 'object') ? data.access_control : {};
                 const blockedCats = Array.isArray(ac.blocked_categories) ? ac.blocked_categories : [];
                 const forceUpgradeCta = blockedCats.length > 0 && String(currentPlanName || "free").toLowerCase() === "free";
-                addMessage('assistant', answerText, [], messageId, 'no_react', { queryId: data.query_id, responseId: data.response_id, forceUpgradeCta });
+                addMessage('assistant', answerText, [], messageId, 'no_react', {
+                    queryId: data.query_id,
+                    responseId: data.response_id,
+                    forceUpgradeCta,
+                    webSearchUsed: data.web_search_used,
+                    webSources: data.web_sources
+                });
                 // Patch the user message we added earlier (no query_id yet) with ids and controls
                 patchLastUserMessageWithIds(data.query_id, data.response_id, question, data.category || null);
 

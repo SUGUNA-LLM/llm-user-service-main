@@ -218,6 +218,7 @@ def update_response_content(
     latency_ms: Optional[int] = None,
     tags: Optional[list] = None,
     language_response: Optional[dict] = None,
+    response_metadata_merge: Optional[dict] = None,
 ) -> Optional[models.QueryResponse]:
     """
     Update existing response row with new answer and optional metadata.
@@ -237,6 +238,10 @@ def update_response_content(
         r.tags = tags
     if language_response is not None:
         r.language_response = language_response
+    if response_metadata_merge:
+        base = dict(r.response_metadata or {})
+        base.update(response_metadata_merge)
+        r.response_metadata = base
     db.commit()
     db.refresh(r)
     return r

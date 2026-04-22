@@ -5,6 +5,7 @@ Refactored to use ChatService (Controller Pattern).
 import logging
 import uuid
 import time
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -17,6 +18,10 @@ from src.db_service import crud, models
 from src.shared import schemas
 from src.shared.security import get_current_user_email
 from src.chat_service.application.chat_service import ChatService
+from src.subscription_service.application.minute_rate_limit_service import (
+    enforce_chat_minute_limits,
+    finalize_chat_minute_limits,
+)
 from src.subscription_service.constants import TIER_CONFIG
 
 logger = logging.getLogger("fintax")
@@ -179,7 +184,32 @@ def _check_monthly_budget_or_429(db: Session, email: str) -> dict:
             },
         )
 
-    return {"plan": plan, "user_db_id": int(u["id"]), "cfg": cfg}
+    return {
+        "plan": plan,
+        "user_db_id": int(u["id"]),
+        "cfg": cfg,
+        "tokens_limit_month": tok_limit,
+        "tokens_used_month": tok_used,
+    }
+
+
+@contextmanager
+def _chat_minute_limit_scope(user_email: str, cfg: dict):
+    """Enforce per-minute limits, then release reservation and record actual LLM tokens."""
+    enforce_chat_minute_limits(user_email=user_email, cfg=cfg)
+    recorded: list[int] = [0]
+
+    def record_minute_tokens(n: int) -> None:
+        recorded[0] = max(0, int(n or 0))
+
+    try:
+        yield record_minute_tokens
+    finally:
+        finalize_chat_minute_limits(
+            user_email=user_email,
+            cfg=cfg,
+            actual_tokens=recorded[0],
+        )
 
 
 def _detect_all_categories_safe(question: str) -> list[str]:
@@ -374,161 +404,166 @@ async def chat(
         # LIMITS CHECK (MUST BE FIRST) — stop execution before RAG/LLM
         # ------------------------------------------------------------------
         lim = _check_monthly_budget_or_429(db, current_user_id)
-        # NOTE: Reopen/continue old chats is allowed for all plans.
+        minute_limit_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
         access = _enforce_category_and_language_or_403(
             question=question,
             plan=str(lim.get("plan") or "free"),
-            cfg=dict(lim.get("cfg") or {}),
+            cfg=minute_limit_cfg,
         )
 
-        # If every detected topic is restricted, return a soft locked response (no hard error).
-        if access.get("all_restricted"):
-            return {
-                "status": "success",
-                "answer": _build_blocked_only_message(),
-                "reply": _build_blocked_only_message(),
-                "important_words": [],
-                "language_response": None,
-                "tags": [],
-                "query_id": None,
-                "response_id": None,
-                "message_id": None,
-                "session_id": payload.get("session_id"),
-                "category": (access.get("detected_categories") or ["GENERAL"])[0],
-                "tokens_used": 0,
-                "access_control": access,
-            }
+        with _chat_minute_limit_scope(current_user_id or "", minute_limit_cfg) as record_minute_tokens:
+            # If every detected topic is restricted, return a soft locked response (no hard error).
+            if access.get("all_restricted"):
+                return {
+                    "status": "success",
+                    "answer": _build_blocked_only_message(),
+                    "reply": _build_blocked_only_message(),
+                    "important_words": [],
+                    "language_response": None,
+                    "tags": [],
+                    "query_id": None,
+                    "response_id": None,
+                    "message_id": None,
+                    "session_id": payload.get("session_id"),
+                    "category": (access.get("detected_categories") or ["GENERAL"])[0],
+                    "tokens_used": 0,
+                    "access_control": access,
+                }
 
-        # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
-        # If provided and valid → continue; else create new session.
-        is_temporary = payload.get("is_temporary", False)
-        user_id = current_user_id
+            # Fintax-style: frontend sends session_id (from sessionStorage) to continue session.
+            # If provided and valid → continue; else create new session.
+            is_temporary = payload.get("is_temporary", False)
+            user_id = current_user_id
 
-        # Subscription tier config (used for enterprise-only features like larger context/chunks/output tokens).
-        # Safe fallback to free if DB value is missing/invalid.
-        tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
+            # Subscription tier config (used for enterprise-only features like larger context/chunks/output tokens).
+            tier_cfg = minute_limit_cfg
 
-        # ------------------------------------------------------------------
-        # SOFT CAP: max_sessions (when creating a NEW session via /chat)
-        # - Only applies when session_id is NOT provided (new chat thread)
-        # - Only for non-temporary sessions
-        # - Enterprise max_sessions = -1 (unlimited)
-        # ------------------------------------------------------------------
-        if (not session_id_from_frontend) and (not is_temporary):
-            max_sessions = int(tier_cfg.get("max_sessions", -1) or -1)
-            if max_sessions != -1:
-                history_days = int(tier_cfg.get("history_days", -1) or -1)
-                cutoff = (datetime.utcnow() - timedelta(days=history_days)) if history_days != -1 else None
-                q = db.query(func.count(models.ChatSession.id)).filter(
-                    models.ChatSession.user_id == user_id,
-                    models.ChatSession.is_temporary.is_(False),
-                )
-                if cutoff:
-                    q = q.filter(models.ChatSession.created_at >= cutoff)
-                session_count = int(q.scalar() or 0)
-                if session_count >= max_sessions:
-                    oldest = (
-                        db.query(models.ChatSession.session_id)
-                        .filter(
-                            models.ChatSession.user_id == user_id,
-                            models.ChatSession.is_temporary.is_(False),
+            # ------------------------------------------------------------------
+            # SOFT CAP: max_sessions (when creating a NEW session via /chat)
+            # - Only applies when session_id is NOT provided (new chat thread)
+            # - Only for non-temporary sessions
+            # - Enterprise max_sessions = -1 (unlimited)
+            # ------------------------------------------------------------------
+            if (not session_id_from_frontend) and (not is_temporary):
+                max_sessions = int(tier_cfg.get("max_sessions", -1) or -1)
+                if max_sessions != -1:
+                    history_days = int(tier_cfg.get("history_days", -1) or -1)
+                    cutoff = (datetime.utcnow() - timedelta(days=history_days)) if history_days != -1 else None
+                    q = db.query(func.count(models.ChatSession.id)).filter(
+                        models.ChatSession.user_id == user_id,
+                        models.ChatSession.is_temporary.is_(False),
+                    )
+                    if cutoff:
+                        q = q.filter(models.ChatSession.created_at >= cutoff)
+                    session_count = int(q.scalar() or 0)
+                    if session_count >= max_sessions:
+                        oldest = (
+                            db.query(models.ChatSession.session_id)
+                            .filter(
+                                models.ChatSession.user_id == user_id,
+                                models.ChatSession.is_temporary.is_(False),
+                            )
+                            .order_by(models.ChatSession.created_at.asc())
+                            .first()
                         )
-                        .order_by(models.ChatSession.created_at.asc())
-                        .first()
-                    )
-                    if oldest and oldest[0]:
-                        try:
-                            crud.delete_chat_session_cascade(db, str(oldest[0]))
-                        except Exception as e:
-                            logger.warning("Soft-cap deletion failed for session %s: %s", oldest[0], e, exc_info=True)
+                        if oldest and oldest[0]:
+                            try:
+                                crud.delete_chat_session_cascade(db, str(oldest[0]))
+                            except Exception as e:
+                                logger.warning("Soft-cap deletion failed for session %s: %s", oldest[0], e, exc_info=True)
 
-        query_create = schemas.QueryCreate(
-            query_text=question,
-            language=payload.get("language"),
-            session_id=session_id_from_frontend,
-            is_temporary=is_temporary,
-            user_id=user_id,
-            query_metadata={
+            query_create = schemas.QueryCreate(
+                query_text=question,
+                language=payload.get("language"),
+                session_id=session_id_from_frontend,
+                is_temporary=is_temporary,
+                user_id=user_id,
+                query_metadata={
+                    "access_control": access,
+                    "llm_question_override": (
+                        (
+                            f"{question}\n\n"
+                            f"Answer ONLY about these allowed topics: {', '.join(access.get('allowed_detected') or [])}. "
+                            f"Do NOT explain restricted topics: {', '.join(access.get('blocked_categories') or [])}."
+                        )
+                        if access.get("mixed")
+                        else question
+                    ),
+                },
+            )
+
+            service = ChatService(
+                db,
+                embedding_model,
+                tier_config=dict(tier_cfg),
+                subscription_plan=str(lim.get("plan") or "free"),
+            )
+            result = await service.process_chat(
+                payload=query_create,
+                reranking_enabled=reranking_enabled,
+                reranker_type=reranker_type,
+                limit=limit,
+                hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+                query_expansion_enabled=True,  # Default for chat endpoint
+            )
+
+            # Add restricted topic blocks for mixed queries in strict format.
+            if access.get("mixed"):
+                result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
+
+            record_minute_tokens(int(result.get("tokens_used") or 0))
+
+            # -------------------------------------------------------------
+            # Subscription usage tracking (atomic SQL update, no race)
+            # -------------------------------------------------------------
+            _track_usage_atomic(
+                db,
+                email=current_user_id or "",
+                tokens_used=int(result.get("tokens_used") or 0),
+                prompt_tokens=int(result.get("prompt_tokens") or 0),
+                completion_tokens=int(result.get("completion_tokens") or 0),
+            )
+
+            spent = int(result.get("tokens_used") or 0)
+            tok_lim = int(lim.get("tokens_limit_month") or 0)
+            tok_before = int(lim.get("tokens_used_month") or 0)
+            remaining_after = (
+                max(0, tok_lim - tok_before - spent) if tok_lim != -1 else 2**63 - 1
+            )
+            pct_after = (
+                min(100.0, (tok_before + spent) / tok_lim * 100.0) if tok_lim > 0 else 0.0
+            )
+
+            # Return format expected by frontend (session_id from active session)
+            resp = {
+                "status": "success",
+                "message": ("Chat continued successfully" if session_id_from_frontend else "Chat created successfully"),
+                "answer": result["answer"],
+                "reply": result["answer"],
+                "important_words": result.get("important_words", []),
+                "language_response": result.get("language_response"),
+                "tags": result.get("tags", []),
+                "query_id": result.get("query_id"),
+                "response_id": result.get("response_id"),
+                "message_id": result.get("message_id"),
+                "session_id": result.get("session_id"),
+                "category": result.get("category"),
+                # Pass through usage fields for UI if needed
+                "tokens_used": result.get("tokens_used", 0),
+                "prompt_tokens": result.get("prompt_tokens"),
+                "completion_tokens": result.get("completion_tokens"),
+                "finish_reason": result.get("finish_reason"),
+                "max_output_used": result.get("max_output_used"),
+                "plan_max_output": result.get("plan_max_output"),
+                "budget_remaining": remaining_after,
+                "budget_warning": remaining_after < 50_000 if tok_lim != -1 else False,
+                "pct_tokens_used": pct_after,
                 "access_control": access,
-                "llm_question_override": (
-                    (
-                        f"{question}\n\n"
-                        f"Answer ONLY about these allowed topics: {', '.join(access.get('allowed_detected') or [])}. "
-                        f"Do NOT explain restricted topics: {', '.join(access.get('blocked_categories') or [])}."
-                    )
-                    if access.get("mixed")
-                    else question
-                ),
-            },
-        )
-        
-        service = ChatService(
-            db,
-            embedding_model,
-            tier_config=dict(tier_cfg),
-            subscription_plan=str(lim.get("plan") or "free"),
-        )
-        result = await service.process_chat(
-            payload=query_create,
-            reranking_enabled=reranking_enabled,
-            reranker_type=reranker_type,
-            limit=limit,
-            hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-            query_expansion_enabled=True # Default for chat endpoint
-        )
-
-        # Add restricted topic blocks for mixed queries in strict format.
-        if access.get("mixed"):
-            result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
-
-        # -------------------------------------------------------------
-        # Subscription usage tracking (atomic SQL update, no race)
-        # -------------------------------------------------------------
-        _track_usage_atomic(
-            db,
-            email=current_user_id or "",
-            tokens_used=int(result.get("tokens_used") or 0),
-            prompt_tokens=int(result.get("prompt_tokens") or 0),
-            completion_tokens=int(result.get("completion_tokens") or 0),
-        )
-
-        spent = int(result.get("tokens_used") or 0)
-        tok_lim = int(lim.get("tokens_limit_month") or 0)
-        tok_before = int(lim.get("tokens_used_month") or 0)
-        remaining_after = (
-            max(0, tok_lim - tok_before - spent) if tok_lim != -1 else 2**63 - 1
-        )
-        pct_after = (
-            min(100.0, (tok_before + spent) / tok_lim * 100.0) if tok_lim > 0 else 0.0
-        )
-
-        # Return format expected by frontend (session_id from active session)
-        resp = {
-            "status": "success",
-            "message": ("Chat continued successfully" if session_id_from_frontend else "Chat created successfully"),
-            "answer": result["answer"],
-            "reply": result["answer"],
-            "important_words": result.get("important_words", []),
-            "language_response": result.get("language_response"),
-            "tags": result.get("tags", []),
-            "query_id": result.get("query_id"),
-            "response_id": result.get("response_id"),
-            "message_id": result.get("message_id"),
-            "session_id": result.get("session_id"),
-            "category": result.get("category"),
-            # Pass through usage fields for UI if needed
-            "tokens_used": result.get("tokens_used", 0),
-            "prompt_tokens": result.get("prompt_tokens"),
-            "completion_tokens": result.get("completion_tokens"),
-            "finish_reason": result.get("finish_reason"),
-            "max_output_used": result.get("max_output_used"),
-            "plan_max_output": result.get("plan_max_output"),
-            "budget_remaining": remaining_after,
-            "budget_warning": remaining_after < 50_000 if tok_lim != -1 else False,
-            "pct_tokens_used": pct_after,
-            "access_control": access,
-        }
-        return resp
+                "web_search_used": result.get("web_search_used", False),
+                "web_sources": result.get("web_sources") or [],
+                "web_search_reason": result.get("web_search_reason"),
+            }
+            return resp
 
     except HTTPException:
         raise
@@ -832,160 +867,164 @@ async def chat_edit(
     edit_costs = bool(cfg.get("edit_costs_request", True))
 
     # Only Free/Pro edits consume a request slot (enterprise edits are "free")
-    lim = None
     if edit_costs:
         lim = _check_monthly_budget_or_429(db, current_user_id)
     else:
         lim = {"plan": plan, "cfg": cfg}
 
-    service = ChatService(db, embedding_model)
+    minute_limit_cfg = dict(lim.get("cfg") or cfg)
 
-    # Save edit version history (Pro/Enterprise only) before overwriting
-    if bool(cfg.get("edit_version_history", False)):
-        try:
-            q_before = crud.get_query_by_id(db, data.query_id)
-            if q_before and (q_before.user_id == current_user_id):
-                sid = (q_before.session_id or "").strip()
-                if sid:
-                    resp_before = crud.get_response_by_query_id(db, data.query_id)
-                    msg_before = crud.get_chat_message_by_session_and_query(db, sid, int(data.query_id))
-                    from sqlalchemy import func as _func
+    with _chat_minute_limit_scope(current_user_id or "", minute_limit_cfg) as record_minute_tokens:
+        service = ChatService(db, embedding_model)
 
-                    last_v = (
-                        db.query(_func.max(models.SessionEditHistory.version_number))
-                        .filter(
-                            models.SessionEditHistory.session_id == sid,
-                            models.SessionEditHistory.user_id == current_user_id,
-                        )
-                        .scalar()
-                        or 0
-                    )
-                    db.add(
-                        models.SessionEditHistory(
-                            session_id=sid,
-                            user_id=current_user_id,
-                            query_id=int(data.query_id),
-                            version_number=int(last_v) + 1,
-                            question=str(q_before.query_text or ""),
-                            answer=str((resp_before.response_text if resp_before else "") or ""),
-                        )
-                    )
+        # Save edit version history (Pro/Enterprise only) before overwriting
+        if bool(cfg.get("edit_version_history", False)):
+            try:
+                q_before = crud.get_query_by_id(db, data.query_id)
+                if q_before and (q_before.user_id == current_user_id):
+                    sid = (q_before.session_id or "").strip()
+                    if sid:
+                        resp_before = crud.get_response_by_query_id(db, data.query_id)
+                        msg_before = crud.get_chat_message_by_session_and_query(db, sid, int(data.query_id))
+                        from sqlalchemy import func as _func
 
-                    # Also store per-message version history (message_versions)
-                    if msg_before:
-                        last_mv = (
-                            db.query(_func.max(models.MessageVersion.version_number))
-                            .filter(models.MessageVersion.message_id == int(msg_before.id))
+                        last_v = (
+                            db.query(_func.max(models.SessionEditHistory.version_number))
+                            .filter(
+                                models.SessionEditHistory.session_id == sid,
+                                models.SessionEditHistory.user_id == current_user_id,
+                            )
                             .scalar()
                             or 0
                         )
-                        plain = str((resp_before.response_text if resp_before else "") or "")
-                        # Backend does not store rendered HTML today; keep raw_html as plain for backward compatibility.
                         db.add(
-                            models.MessageVersion(
-                                message_id=int(msg_before.id),
-                                version_number=int(last_mv) + 1,
-                                raw_html_content=plain,
-                                plain_text_content=plain,
+                            models.SessionEditHistory(
+                                session_id=sid,
+                                user_id=current_user_id,
+                                query_id=int(data.query_id),
+                                version_number=int(last_v) + 1,
+                                question=str(q_before.query_text or ""),
+                                answer=str((resp_before.response_text if resp_before else "") or ""),
                             )
                         )
-                    db.commit()
-        except Exception as e:
-            db.rollback()
-            logger.warning("Edit version history save failed: %s", e, exc_info=True)
 
-    # 1. Update user_queries row: query_text + metadata.edited = true; commit in crud
-    query_row = service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
-    session_id = (query_row and query_row.session_id) or ""
-    if not session_id:
-        raise HTTPException(status_code=400, detail="Query has no session")
-    # 2. Mark all messages after this query in session as hidden (no physical delete)
-    service.hide_future_messages(session_id, data.query_id, current_user_id)
-    # 3. Enforce limits + category/language for edited question
-    access = _enforce_category_and_language_or_403(
-        question=data.new_text.strip(),
-        plan=str(lim.get("plan") or "free"),
-        cfg=dict(lim.get("cfg") or {}),
-    )
-    tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
+                        # Also store per-message version history (message_versions)
+                        if msg_before:
+                            last_mv = (
+                                db.query(_func.max(models.MessageVersion.version_number))
+                                .filter(models.MessageVersion.message_id == int(msg_before.id))
+                                .scalar()
+                                or 0
+                            )
+                            plain = str((resp_before.response_text if resp_before else "") or "")
+                            # Backend does not store rendered HTML today; keep raw_html as plain for backward compatibility.
+                            db.add(
+                                models.MessageVersion(
+                                    message_id=int(msg_before.id),
+                                    version_number=int(last_mv) + 1,
+                                    raw_html_content=plain,
+                                    plain_text_content=plain,
+                                )
+                            )
+                        db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.warning("Edit version history save failed: %s", e, exc_info=True)
 
-    # 4a. Fully restricted: persist locked message directly
-    if access.get("all_restricted"):
-        response_row = crud.get_response_by_query_id(db, data.query_id)
-        if not response_row:
-            raise HTTPException(status_code=404, detail="Response not found for this query")
-        locked_answer = _build_blocked_only_message()
-        crud.update_response_content(
-            db,
-            response_id=response_row.id,
-            response_text=locked_answer,
-            tags=["access_control_blocked"],
-            language_response={},
+        # 1. Update user_queries row: query_text + metadata.edited = true; commit in crud
+        query_row = service.edit_query(data.query_id, data.new_text.strip(), current_user_id)
+        session_id = (query_row and query_row.session_id) or ""
+        if not session_id:
+            raise HTTPException(status_code=400, detail="Query has no session")
+        # 2. Mark all messages after this query in session as hidden (no physical delete)
+        service.hide_future_messages(session_id, data.query_id, current_user_id)
+        # 3. Enforce limits + category/language for edited question
+        access = _enforce_category_and_language_or_403(
+            question=data.new_text.strip(),
+            plan=str(lim.get("plan") or "free"),
+            cfg=minute_limit_cfg,
         )
+        tier_cfg = minute_limit_cfg
+
+        # 4a. Fully restricted: persist locked message directly
+        if access.get("all_restricted"):
+            response_row = crud.get_response_by_query_id(db, data.query_id)
+            if not response_row:
+                raise HTTPException(status_code=404, detail="Response not found for this query")
+            locked_answer = _build_blocked_only_message()
+            crud.update_response_content(
+                db,
+                response_id=response_row.id,
+                response_text=locked_answer,
+                tags=["access_control_blocked"],
+                language_response={},
+            )
+            row_after = crud.get_query_by_id(db, data.query_id)
+            new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
+            return {
+                "status": "success",
+                "answer": locked_answer,
+                "query_text": data.new_text.strip(),
+                "query_id": data.query_id,
+                "response_id": response_row.id,
+                "edited": True,
+                "category": new_category,
+                "access_control": access,
+            }
+
+        # 4b. Allowed/mixed: regenerate with allowed-topic override (tier-aware LLM limits)
+        rag_service = ChatService(
+            db,
+            embedding_model,
+            tier_config=tier_cfg,
+            subscription_plan=str(lim.get("plan") or "free"),
+        )
+        result = await rag_service.regenerate_response(
+            data.query_id,
+            reranking_enabled=reranking_enabled,
+            reranker_type=reranker_type,
+            limit=limit,
+            hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+            query_expansion_enabled=True,
+            question_override=_build_llm_question_override(data.new_text.strip(), access),
+        )
+        if access.get("mixed"):
+            result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
+            # persist mixed formatted answer so reload shows same safe output
+            response_row = crud.get_response_by_query_id(db, data.query_id)
+            if response_row:
+                crud.update_response_content(
+                    db,
+                    response_id=response_row.id,
+                    response_text=result["answer"],
+                    tags=result.get("tags"),
+                    language_response=result.get("language_response"),
+                )
+        # Category is always recomputed from new question text in update_query_text_and_metadata (not reused).
         row_after = crud.get_query_by_id(db, data.query_id)
         new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
+
+        record_minute_tokens(int(result.get("tokens_used") or 0))
+
+        # Usage: only when edit costs a request (FREE/PRO). Enterprise: do not increment.
+        if edit_costs:
+            _track_usage_atomic(
+                db,
+                email=current_user_id or "",
+                tokens_used=int(result.get("tokens_used") or 0),
+                prompt_tokens=int(result.get("prompt_tokens") or 0),
+                completion_tokens=int(result.get("completion_tokens") or 0),
+            )
         return {
             "status": "success",
-            "answer": locked_answer,
+            "answer": result["answer"],
             "query_text": data.new_text.strip(),
-            "query_id": data.query_id,
-            "response_id": response_row.id,
+            "query_id": result["query_id"],
+            "response_id": result["response_id"],
             "edited": True,
             "category": new_category,
             "access_control": access,
         }
-
-    # 4b. Allowed/mixed: regenerate with allowed-topic override (tier-aware LLM limits)
-    rag_service = ChatService(
-        db,
-        embedding_model,
-        tier_config=tier_cfg,
-        subscription_plan=str(lim.get("plan") or "free"),
-    )
-    result = await rag_service.regenerate_response(
-        data.query_id,
-        reranking_enabled=reranking_enabled,
-        reranker_type=reranker_type,
-        limit=limit,
-        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-        query_expansion_enabled=True,
-        question_override=_build_llm_question_override(data.new_text.strip(), access),
-    )
-    if access.get("mixed"):
-        result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
-        # persist mixed formatted answer so reload shows same safe output
-        response_row = crud.get_response_by_query_id(db, data.query_id)
-        if response_row:
-            crud.update_response_content(
-                db,
-                response_id=response_row.id,
-                response_text=result["answer"],
-                tags=result.get("tags"),
-                language_response=result.get("language_response"),
-            )
-    # Category is always recomputed from new question text in update_query_text_and_metadata (not reused).
-    row_after = crud.get_query_by_id(db, data.query_id)
-    new_category = (getattr(row_after, "category", None) or "GENERAL").strip()
-
-    # Usage: only when edit costs a request (FREE/PRO). Enterprise: do not increment.
-    if edit_costs:
-        _track_usage_atomic(
-            db,
-            email=current_user_id or "",
-            tokens_used=int(result.get("tokens_used") or 0),
-            prompt_tokens=int(result.get("prompt_tokens") or 0),
-            completion_tokens=int(result.get("completion_tokens") or 0),
-        )
-    return {
-        "status": "success",
-        "answer": result["answer"],
-        "query_text": data.new_text.strip(),
-        "query_id": result["query_id"],
-        "response_id": result["response_id"],
-        "edited": True,
-        "category": new_category,
-        "access_control": access,
-    }
 
 
 @router.get("/chat/session/{session_id}/versions")
@@ -1067,67 +1106,75 @@ async def chat_regenerate(
     if not session or session.user_id != current_user_id:
         raise HTTPException(status_code=403, detail="You can only regenerate your own messages")
     lim = _check_monthly_budget_or_429(db, current_user_id)
+    minute_limit_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
     raw_question = (query_row.query_text or "").strip()
     access = _enforce_category_and_language_or_403(
         question=raw_question,
         plan=str(lim.get("plan") or "free"),
-        cfg=dict(lim.get("cfg") or {}),
+        cfg=minute_limit_cfg,
     )
 
-    if access.get("all_restricted"):
-        response_row = crud.get_response_by_query_id(db, data.query_id)
-        if not response_row:
-            raise HTTPException(status_code=404, detail="Response not found for this query")
-        locked_answer = _build_blocked_only_message()
-        crud.update_response_content(
-            db,
-            response_id=response_row.id,
-            response_text=locked_answer,
-            tags=["access_control_blocked"],
-            language_response={},
-        )
-        return {
-            "status": "success",
-            "answer": locked_answer,
-            "query_id": data.query_id,
-            "response_id": response_row.id,
-            "access_control": access,
-        }
-
-    tier_cfg = dict(lim.get("cfg") or TIER_CONFIG["free"])
-    service = ChatService(
-        db,
-        embedding_model,
-        tier_config=tier_cfg,
-        subscription_plan=str(lim.get("plan") or "free"),
-    )
-    result = await service.regenerate_response(
-        data.query_id,
-        reranking_enabled=reranking_enabled,
-        reranker_type=reranker_type,
-        limit=limit,
-        hybrid_retrieval_enabled=hybrid_retrieval_enabled,
-        query_expansion_enabled=True,
-        question_override=_build_llm_question_override(raw_question, access),
-    )
-    if access.get("mixed"):
-        result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
-        response_row = crud.get_response_by_query_id(db, data.query_id)
-        if response_row:
+    with _chat_minute_limit_scope(current_user_id or "", minute_limit_cfg) as record_minute_tokens:
+        if access.get("all_restricted"):
+            response_row = crud.get_response_by_query_id(db, data.query_id)
+            if not response_row:
+                raise HTTPException(status_code=404, detail="Response not found for this query")
+            locked_answer = _build_blocked_only_message()
             crud.update_response_content(
                 db,
                 response_id=response_row.id,
-                response_text=result["answer"],
-                tags=result.get("tags"),
-                language_response=result.get("language_response"),
+                response_text=locked_answer,
+                tags=["access_control_blocked"],
+                language_response={},
             )
-    return {
-        "status": "success",
-        "answer": result["answer"],
-        "query_id": result["query_id"],
-        "response_id": result["response_id"],
-        "access_control": access,
-    }
+            return {
+                "status": "success",
+                "answer": locked_answer,
+                "query_id": data.query_id,
+                "response_id": response_row.id,
+                "access_control": access,
+            }
+
+        tier_cfg = minute_limit_cfg
+        service = ChatService(
+            db,
+            embedding_model,
+            tier_config=tier_cfg,
+            subscription_plan=str(lim.get("plan") or "free"),
+        )
+        result = await service.regenerate_response(
+            data.query_id,
+            reranking_enabled=reranking_enabled,
+            reranker_type=reranker_type,
+            limit=limit,
+            hybrid_retrieval_enabled=hybrid_retrieval_enabled,
+            query_expansion_enabled=True,
+            question_override=_build_llm_question_override(raw_question, access),
+        )
+        if access.get("mixed"):
+            result["answer"] = _build_access_controlled_answer(result.get("answer") or "", access)
+            response_row = crud.get_response_by_query_id(db, data.query_id)
+            if response_row:
+                crud.update_response_content(
+                    db,
+                    response_id=response_row.id,
+                    response_text=result["answer"],
+                    tags=result.get("tags"),
+                    language_response=result.get("language_response"),
+                )
+
+        record_minute_tokens(int(result.get("tokens_used") or 0))
+
+        return {
+            "status": "success",
+            "answer": result["answer"],
+            "query_id": result["query_id"],
+            "response_id": result["response_id"],
+            "access_control": access,
+            "web_search_used": result.get("web_search_used", False),
+            "web_sources": result.get("web_sources") or [],
+            "web_search_reason": result.get("web_search_reason"),
+        }
 
 
 @router.post("/chat/react", response_model=schemas.ChatMessageOut)

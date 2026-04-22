@@ -3,7 +3,7 @@ import time
 import uuid
 import asyncio
 from datetime import datetime
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
@@ -14,6 +14,11 @@ from src.shared.config import settings
 from src.shared.monitoring import monitoring
 from src.rag_service.infrastructure.mistral import call_mistral_chat
 from src.rag_service.infrastructure.llm_service import clean_markdown_formatting, highlight_answer_with_keywords
+from src.subscription_service.application.token_limit_service import (
+    calculate_dynamic_max_output,
+    handle_finish_reason,
+    validate_input_tokens,
+)
 
 from src.rag_service.infrastructure.prompt_templates import (
     detect_template_from_question,
@@ -30,40 +35,6 @@ def debug_log(msg):
 DEFAULT_MAX_CONTEXT_CHARS = 5000
 DEFAULT_MAX_CHUNKS_FOR_CONTEXT = 5
 DEFAULT_MAX_CHUNK_CHARS = 1000
-
-
-def _calculate_dynamic_max_output(
-    cfg: Dict[str, Any], actual_input_tokens: int
-) -> Tuple[int, str]:
-    """Per-request output cap from tier limits and measured prompt size (input + output within total)."""
-    plan_max_output = int(cfg.get("max_output_tokens") or 2048)
-    max_total = int(cfg.get("max_total_tokens_per_request") or (plan_max_output + 8000))
-
-    output_space = max_total - int(actual_input_tokens)
-
-    if output_space <= 0:
-        logger.warning(
-            "Input overflow: input=%d > total=%d. Giving min 256.",
-            actual_input_tokens,
-            max_total,
-        )
-        return 256, "input_overflow_minimum"
-
-    final_output = min(plan_max_output, output_space)
-    final_output = max(final_output, 256)
-
-    reason = "plan_limit" if final_output == plan_max_output else "input_limited"
-
-    logger.info(
-        "Dynamic output | plan_max=%d input=%d space=%d final=%d reason=%s",
-        plan_max_output,
-        actual_input_tokens,
-        output_space,
-        final_output,
-        reason,
-    )
-
-    return final_output, reason
 
 
 def _detect_category_safe(question: str) -> str:
@@ -178,6 +149,13 @@ class ChatService:
         except Exception as e:
             logger.warning(f"Follow-up rewriting failed: {e}", exc_info=True)
 
+        # 2c. Enterprise input hygiene: strip risky markdown/symbols and cap query length (tokenizer)
+        from src.utils.tokenizer_service import sanitize_user_query
+
+        question = sanitize_user_query(question)
+        if not question:
+            raise HTTPException(status_code=400, detail="Invalid question")
+
         # 3. Category Detection (MUST run before retrieval) + Save Initial Query
         payload.category = _detect_category_safe(question)
 
@@ -246,6 +224,11 @@ class ChatService:
             # 6. Context Building
             context = self._build_context(chunks)
 
+            # 6b. Tax / GST web search (Serper) — augments context when trigger rules match
+            context, web_response = await self._maybe_augment_context_with_web(
+                question, payload.category or "GENERAL", context
+            )
+
             debug_log("STEP 5: LLM generation")
             # 7. LLM Generation
             answer_data = await self._generate_answer(
@@ -254,6 +237,11 @@ class ChatService:
                 chunks,
                 important_words,
             )
+            answer_data["web_search_used"] = web_response.search_used
+            answer_data["web_sources"] = [
+                {"title": r.title, "url": r.url} for r in web_response.results
+            ]
+            answer_data["web_search_reason"] = web_response.reason
 
         except Exception as e:
             logger.error(f"🔥 RAG FAILED: {e}", exc_info=True)
@@ -269,6 +257,9 @@ class ChatService:
                 "model": None,
                 "tags": [],
                 "language_response": {},
+                "web_search_used": False,
+                "web_sources": [],
+                "web_search_reason": None,
             }
 
         # Absolute fallback: never proceed with answer_data=None
@@ -279,6 +270,9 @@ class ChatService:
                 "model": None,
                 "tags": [],
                 "language_response": {},
+                "web_search_used": False,
+                "web_sources": [],
+                "web_search_reason": None,
             }
 
         # 8. Save QueryResponse (commit in crud, service layer) with full response_metadata
@@ -331,8 +325,43 @@ class ChatService:
             "max_output_used": answer_data.get("max_output_used"),
             "plan_max_output": answer_data.get("plan_max_output"),
             "dynamic_output_reason": answer_data.get("dynamic_output_reason"),
+            "calc_reason": answer_data.get("calc_reason"),
             "actual_input_tokens": answer_data.get("actual_input_tokens"),
+            "actual_input": answer_data.get("actual_input"),
+            "max_output_tokens": answer_data.get("max_output_tokens"),
+            "was_truncated": answer_data.get("was_truncated"),
+            "web_search_used": answer_data.get("web_search_used", False),
+            "web_sources": answer_data.get("web_sources") or [],
+            "web_search_reason": answer_data.get("web_search_reason"),
         }
+
+    async def _maybe_augment_context_with_web(
+        self, question: str, category: str, context: str
+    ):
+        """Run tax-only web search when rules allow; append excerpt block to KB context."""
+        from src.web_search_service.application.search_service import (
+            format_web_results_for_prompt,
+            search_tax_web,
+        )
+
+        web_response = await search_tax_web(
+            question=question,
+            category=category or "GENERAL",
+            max_results=3,
+        )
+        if web_response.search_used:
+            extra = format_web_results_for_prompt(web_response)
+            if extra:
+                context = context + extra
+            logger.info(
+                "Web search used | query=%s sources=%d tokens_added=%d",
+                web_response.query,
+                len(web_response.results),
+                web_response.search_tokens,
+            )
+        else:
+            logger.debug("Web search skipped | reason=%s", web_response.reason)
+        return context, web_response
 
     def _ensure_session(self, payload: schemas.QueryCreate):
         """
@@ -564,22 +593,6 @@ class ChatService:
 
         return "".join(context_parts)
 
-    def _trim_prompt_to_max_input_tokens(self, prompt: str, max_in: int) -> str:
-        """Shrink prompt until tokenizer count is within tier max_input_tokens (best-effort)."""
-        if max_in <= 0 or not (prompt or "").strip():
-            return prompt
-        from src.utils.tokenizer_service import count_prompt_tokens
-
-        p = prompt
-        for _ in range(40):
-            t = int(count_prompt_tokens(prompt_text=p).get("total_input") or 0)
-            if t <= max_in:
-                return p
-            if len(p) < 120:
-                break
-            p = p[: int(len(p) * 0.88)]
-        return p
-
     async def _generate_answer(
         self, 
         query: str, 
@@ -591,10 +604,11 @@ class ChatService:
         # Template
         template_id, params = detect_template_from_question(query)
         params.update({"retrieved_context": context, "user_query": query})
-        
+        params["user_plan"] = self.subscription_plan
+
         if template_id == "rag":
             params["template_ids_note"] = get_rag_template_ids_note()
-            
+
         prompt = build_prompt_from_template(template_id, params)
 
         max_context_chars_cap = None
@@ -607,12 +621,20 @@ class ChatService:
 
         from src.utils.tokenizer_service import count_prompt_tokens
 
-        max_in = int(self.tier_config.get("max_input_tokens") or 0)
-        prompt = self._trim_prompt_to_max_input_tokens(prompt, max_in)
         token_counts = count_prompt_tokens(prompt_text=prompt)
         actual_input = int(token_counts.get("total_input") or 0)
 
-        max_output_tokens, dynamic_reason = _calculate_dynamic_max_output(self.tier_config, actual_input)
+        validate_input_tokens(
+            actual_input,
+            self.tier_config,
+            str(self.subscription_plan or "free"),
+        )
+
+        max_output_tokens, calc_reason = calculate_dynamic_max_output(
+            self.tier_config,
+            actual_input,
+            str(self.subscription_plan or "free"),
+        )
         plan_max_out = int(self.tier_config.get("max_output_tokens") or max_output_tokens)
 
         # Call LLM
@@ -623,6 +645,7 @@ class ChatService:
         finish_reason = ""
         plan_output_cap: Optional[int] = plan_max_out
         max_tokens_used: Optional[int] = None
+        was_truncated = False
 
         if settings.MISTRAL_ENABLED:
             try:
@@ -635,10 +658,20 @@ class ChatService:
                     max_context_chars_cap=max_context_chars_cap,
                     task_type="final_answer",
                     plan_type=self.subscription_plan,
+                    tier_plan_max_tokens=plan_max_out,
                 )
                 raw = response.get("content", "")
-                answer = clean_markdown_formatting(raw)
                 usage = response.get("usage", {}) or {}
+                comp = int(usage.get("completion_tokens") or 0)
+                processed, was_truncated = handle_finish_reason(
+                    raw,
+                    str(response.get("finish_reason") or ""),
+                    max_output_tokens,
+                    plan_max_out,
+                    str(self.subscription_plan or "free"),
+                    completion_tokens=comp,
+                )
+                answer = clean_markdown_formatting(processed)
                 llm_model = response.get("model", llm_model)  # Update if different
                 finish_reason = str(response.get("finish_reason") or "")
                 max_tokens_used = response.get("max_tokens_used")
@@ -651,7 +684,11 @@ class ChatService:
                         continue_prompt = f"{prompt}\n\nContinue from where you stopped. Do not repeat."
                         cont_counts = count_prompt_tokens(prompt_text=continue_prompt)
                         cont_in = int(cont_counts.get("total_input") or 0)
-                        cont_max_out, _ = _calculate_dynamic_max_output(self.tier_config, cont_in)
+                        cont_max_out, _ = calculate_dynamic_max_output(
+                            self.tier_config,
+                            cont_in,
+                            str(self.subscription_plan or "free"),
+                        )
                         cont_response = call_mistral_chat(
                             continue_prompt,
                             settings.MISTRAL_API_KEY,
@@ -661,12 +698,22 @@ class ChatService:
                             max_context_chars_cap=max_context_chars_cap,
                             task_type="final_answer",
                             plan_type=self.subscription_plan,
+                            tier_plan_max_tokens=plan_max_out,
                         )
                         cont_raw = cont_response.get("content", "")
-                        cont_answer = clean_markdown_formatting(cont_raw)
+                        cont_usage = cont_response.get("usage", {}) or {}
+                        cont_comp = int(cont_usage.get("completion_tokens") or 0)
+                        cont_processed, cont_trunc = handle_finish_reason(
+                            cont_raw,
+                            str(cont_response.get("finish_reason") or ""),
+                            cont_max_out,
+                            plan_max_out,
+                            str(self.subscription_plan or "free"),
+                            completion_tokens=cont_comp,
+                        )
+                        cont_answer = clean_markdown_formatting(cont_processed)
                         if cont_answer:
                             answer = f"{answer.rstrip()}\n\n{cont_answer}"
-                            cont_usage = cont_response.get("usage", {}) or {}
                             usage = {
                                 "prompt_tokens": (usage.get("prompt_tokens", 0) or 0)
                                 + (cont_usage.get("prompt_tokens", 0) or 0),
@@ -678,6 +725,7 @@ class ChatService:
                         finish_reason = str(cont_response.get("finish_reason") or finish_reason)
                         max_tokens_used = cont_response.get("max_tokens_used", max_tokens_used)
                         plan_output_cap = cont_response.get("plan_output_cap", plan_output_cap)
+                        was_truncated = was_truncated or cont_trunc
                     except Exception as cont_e:
                         logger.warning(f"Auto-continue call failed: {cont_e}")
             except Exception as e:
@@ -685,14 +733,6 @@ class ChatService:
                 answer = f"Based on knowledge base:\n{context[:1000]}"
         else:
              answer = f"Based on knowledge base:\n{context[:1000]}"
-
-        if finish_reason == "length":
-            upgrade_notes = {
-                "free": "\n\n> ℹ️ Reached Free plan limit (2,048 tokens). Upgrade to Pro for 4x longer answers.",
-                "pro": "\n\n> ℹ️ Reached Pro plan limit (8,192 tokens). Upgrade to Enterprise for 16,000 tokens.",
-                "enterprise": "\n\n> ℹ️ Reached maximum length (16,000 tokens).",
-            }
-            answer += upgrade_notes.get(str(self.subscription_plan or "free").lower(), "")
 
         # Highlight
         if important_words:
@@ -732,8 +772,12 @@ class ChatService:
             "plan_output_cap": plan_output_cap,
             "max_output_used": max_output_tokens,
             "plan_max_output": plan_max_out,
-            "dynamic_output_reason": dynamic_reason,
+            "dynamic_output_reason": calc_reason,
+            "calc_reason": calc_reason,
             "actual_input_tokens": actual_input,
+            "actual_input": actual_input,
+            "max_output_tokens": max_output_tokens,
+            "was_truncated": was_truncated,
         }
 
     def _save_response(self, query_row, answer_data, chunks, start_time, retrieval_method: str = "dense"):
@@ -763,6 +807,12 @@ class ChatService:
             response_metadata["finish_reason"] = answer_data.get("finish_reason")
         if answer_data.get("plan_output_cap") is not None:
             response_metadata["plan_output_cap"] = answer_data.get("plan_output_cap")
+        if answer_data.get("web_search_used") is not None:
+            response_metadata["web_search_used"] = bool(answer_data.get("web_search_used"))
+        if answer_data.get("web_sources") is not None:
+            response_metadata["web_sources"] = answer_data.get("web_sources")
+        if answer_data.get("web_search_reason") is not None:
+            response_metadata["web_search_reason"] = answer_data.get("web_search_reason")
 
         response_create = schemas.ResponseCreate(
             query_id=query_row.id,
@@ -829,6 +879,11 @@ class ChatService:
         new_text = (new_text or "").strip()
         if not new_text:
             raise HTTPException(status_code=400, detail="Question text cannot be empty")
+        from src.utils.tokenizer_service import sanitize_user_query
+
+        new_text = sanitize_user_query(new_text)
+        if not new_text:
+            raise HTTPException(status_code=400, detail="Question text cannot be empty")
         return crud.update_query_text_and_metadata(
             self.db, query_id, new_text, metadata_merge={"edited": True}
         )
@@ -876,6 +931,11 @@ class ChatService:
         question = (question_override or query_row.query_text or "").strip()
         if not question:
             raise HTTPException(status_code=400, detail="Query has no text")
+        from src.utils.tokenizer_service import sanitize_user_query
+
+        question = sanitize_user_query(question)
+        if not question:
+            raise HTTPException(status_code=400, detail="Query has no text")
         debug_log("🔥 REGENERATE_CHAT STARTED")
         start_time = time.time()
         try:
@@ -892,11 +952,27 @@ class ChatService:
             )
             debug_log("STEP 4: Context build")
             context = self._build_context(chunks)
+            category = (getattr(query_row, "category", None) or "").strip() or _detect_category_safe(
+                question
+            )
+            context, web_response = await self._maybe_augment_context_with_web(
+                question, category, context
+            )
             debug_log("STEP 5: LLM generation")
             answer_data = await self._generate_answer(
                 question, context, chunks, important_words
             )
+            answer_data["web_search_used"] = web_response.search_used
+            answer_data["web_sources"] = [
+                {"title": r.title, "url": r.url} for r in web_response.results
+            ]
+            answer_data["web_search_reason"] = web_response.reason
             latency_ms = int((time.time() - start_time) * 1000)
+            web_meta = {
+                "web_search_used": bool(answer_data.get("web_search_used")),
+                "web_sources": answer_data.get("web_sources") or [],
+                "web_search_reason": answer_data.get("web_search_reason"),
+            }
             crud.update_response_content(
                 self.db,
                 response_id=response_row.id,
@@ -906,6 +982,7 @@ class ChatService:
                 latency_ms=latency_ms,
                 tags=answer_data.get("tags"),
                 language_response=answer_data.get("language_response"),
+                response_metadata_merge=web_meta,
             )
             return {
                 "answer": answer_data["answer"],
@@ -921,6 +998,9 @@ class ChatService:
                 "plan_max_output": answer_data.get("plan_max_output"),
                 "dynamic_output_reason": answer_data.get("dynamic_output_reason"),
                 "actual_input_tokens": answer_data.get("actual_input_tokens"),
+                "web_search_used": answer_data.get("web_search_used", False),
+                "web_sources": answer_data.get("web_sources") or [],
+                "web_search_reason": answer_data.get("web_search_reason"),
             }
         except HTTPException:
             raise

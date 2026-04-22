@@ -362,8 +362,8 @@
 
     <section class="faq" style="margin-top:18px">
       <details>
-        <summary>Do unused questions carry over?</summary>
-        <p>Daily questions reset at midnight. No carry over — fresh limit every day.</p>
+        <summary>How do per-minute limits work?</summary>
+        <p>Request and token limits use a rolling 60-second window. If you hit the cap, wait briefly and try again.</p>
       </details>
       <details>
         <summary>What happens when token budget runs out?</summary>
@@ -427,13 +427,13 @@
       const cur = window.__plan || "free";
       const root = document.getElementById("plansGrid");
       root.innerHTML = [
-        planCard("free", "FREE", "Rs.0", ["✅ GST", "✅ Income Tax", "✅ General", "❌ TDS", "❌ ROC", "20/day"], cur === "free"),
-        planCard("pro", "PRO", "Rs.499/mo", ["✅ All", "✅ TDS", "✅ ROC", "✅ Tamil/Hindi", "✅ 200/day", "✅ 1yr history"], cur === "pro", true),
+        planCard("free", "FREE", "Rs.0", ["✅ GST", "✅ Income Tax", "✅ General", "❌ TDS", "❌ ROC", "✅ 10 req/min · 50k tok/min"], cur === "free"),
+        planCard("pro", "PRO", "Rs.499/mo", ["✅ All", "✅ TDS", "✅ ROC", "✅ Tamil/Hindi", "✅ 30 req/min · 150k tok/min", "✅ 1yr history"], cur === "pro", true),
         planCard(
           "enterprise",
           "ENTERPRISE",
           "Custom",
-          ["✅ All", "✅ Unlimited", "✅ Permanent", "✅ 16k output"],
+          ["✅ All categories & languages", "✅ 100 req/min · 500k tok/min", "✅ Permanent history", "✅ 16k output"],
           cur === "enterprise"
         )
       ].join("");
@@ -523,10 +523,11 @@
 
     function renderComparison(plans) {
       const rows = [
-        ["Questions / day", "20", "200", "Unlimited"],
+        ["Requests / minute", "10", "30", "100"],
+        ["Tokens / minute", "50,000", "150,000", "500,000"],
         ["Tokens / month", "3M", "15M", "50M"],
         ["TDS / ROC", "❌", "✅", "✅"],
-        ["Tamil / Hindi", "✅", "✅", "✅"],
+        ["Tamil / Hindi", "❌", "✅", "✅"],
         ["History", "30 days", "1 year", "Permanent"],
       ];
       document.getElementById("comparisonBody").innerHTML = rows.map(r => `<tr><td><strong>${r[0]}</strong></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join("");

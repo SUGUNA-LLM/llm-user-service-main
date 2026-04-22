@@ -80,6 +80,8 @@ class SubscriptionStatusResponse(BaseModel):
     resets_on: str
     max_input_tokens: int
     max_output_tokens: int
+    requests_per_minute: int = 0
+    tokens_per_minute: int = 0
     plan_expires_at: Optional[datetime]
     categories_allowed: Any = None
     languages: Any = None
